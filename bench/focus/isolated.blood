@@ -1,0 +1,16 @@
+namespace leaner
+
+pub fn isolate(env: Env, cfg: CheckConfig, i: u64, n: u64) -> Vec<u64>
+    needs { Pages } fails { KernelError } {
+    if i >= env.decls.len() { fail KernelError.make("Declaration", "") }
+    let times = Vec.with_capacity<u64>(n)
+    for k in 0..n {
+        let tc = TypeChecker.new(env)
+        let hc = fast_engine(env, cfg, Hc2.off())
+        let start = std.perf.now_ns()
+        check_single_decl(mut tc, mut hc[0], env, i.to_u32(), cfg)?
+        times.push(std.perf.now_ns() - start)
+        if hc[0].gave_up != 0 { fail KernelError.make("Fallback", "") }
+    }
+    times
+}

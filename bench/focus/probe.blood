@@ -1,0 +1,50 @@
+namespace blood_lean
+
+pub fn focus_probe(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError } {
+    if args.len() != 1 && args.len() != 3 { fail leaner.KernelError.make("Arguments", "FILE [ID REPS]") }
+    let file = args[0]
+    let key = file_key(file)?
+    let pick = 0u64
+    let hits = 0u64
+    let reps = 201u64
+    let ids = Vec.new<u64>()
+    if args.len() == 1 {
+        for round in 0..8 {
+            for row in worker_probes(file, 8)? {
+                let peak = 0u64
+                let id = 0u64
+                for lane in row.lanes {
+                    if lane.slowest_ns > peak || (lane.slowest_ns == peak && lane.slowest_id < id) {
+                        peak = lane.slowest_ns
+                        id = lane.slowest_id
+                    }
+                }
+                if peak == 0 { fail leaner.KernelError.make("NoSamples", "") }
+                ids.push(id)
+            }
+        }
+        if ids.len() != 56 { fail leaner.KernelError.make("Probes", "") }
+        for id in ids {
+            let n = 0u64
+            for candidate in ids { if candidate == id { n += 1 } }
+            if hits < n || (hits == n && id < pick) {
+                hits = n
+                pick = id
+            }
+        }
+    } else {
+        pick = std.num.parse_u64(args[1]) ?? 0xffff_ffff_ffff_ffff
+        reps = std.num.parse_u64(args[2]) ?? 0
+        if reps == 0 || reps > 80001 || reps % 2 == 0 { fail leaner.KernelError.make("Repetitions", "odd, 1..80001") }
+    }
+    let env = read_env(file)?
+    let cfg = policy(8)
+    let stats = leaner.run_env(env, cfg)?
+    if stats.total_decls != env.decls.len() { fail leaner.KernelError.make("Count", "") }
+    let times = leaner.isolate(env, cfg, pick, reps)?
+    times.sort()
+    if key != file_key(file)? { fail leaner.KernelError.make("InputChanged", "") }
+    "{\"scope\":\"diagnostic\",\"export_sha256\":\"$key\",\"checked\":${stats.total_decls},\"id\":$pick,\"hits\":$hits,\"probes\":${ids.len()},\"reps\":$reps,\"p10_ns\":${times[reps/10]},\"median_ns\":${times[reps/2]},\"p90_ns\":${times[reps*9/10]}}\n"
+}

@@ -1,0 +1,363 @@
+{
+  "v": 1,
+  "src_sha256": "ba194f5ffdcb91d801c5c1dd196fa68e2a791d19a2bdf0e3fefeedbd77eaec25",
+  "baseline": "4856431805b7151284ce7c3932bdebcd9a86e350",
+  "baseline_src_sha256": "683c00af7c2ab51e8d86586bc67d41fec3bb704b12c107f44ade8d8cba8fad60",
+  "revision": "c152fdc69375577ce020a0320a4591cd9fbd7fd6",
+  "cpu": "Apple M4",
+  "macos": "27.3.1",
+  "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
+  "workers": 8,
+  "rounds": 8,
+  "repetitions": 31,
+  "unit": "ns",
+  "proof_cache": false,
+  "build": "blood build blood_lean.lab.main --release --opt 3 --lto full --offline",
+  "order": [
+    "odd baseline then candidate",
+    "even candidate then baseline"
+  ],
+  "modules": [
+    "Chain",
+    "Budget",
+    "golden",
+    "surface",
+    "step-tests"
+  ],
+  "profile": [
+    "profile",
+    "export.ndjson",
+    "31",
+    "8",
+    "...all roots in index order"
+  ],
+  "interval": "fresh validate_all + snapshot index + attestation of every root per iteration. Fresh parser, reference input and identity comparison timed separately and excluded",
+  "comparison": "before / after, higher is faster. Pooled medians over 248 measurements per version and corpus. Each batch has 31 measurements. WTN versus Lean is measured separately in bench/kernel.json",
+  "rss": "per process macOS /usr/bin/time -l maximum resident set size, includes reference, parser, proofs and identity",
+  "probes": {
+    "argv": [
+      "workers",
+      "export.ndjson",
+      "8",
+      "--raw"
+    ],
+    "samples_per_round": 7,
+    "scope": "separate WTN instrumentation, seven fresh parses and checks per round",
+    "ready": "last start of work across lanes",
+    "slowest_decl": "longest single declaration across lanes",
+    "max_frequency": "for each probe select one slowest declaration, group by ID, descending counts only. Timing includes contention",
+    "target_ns": "Lean reference median / 1000, separate nine-trial run. Instrumented values are diagnostic",
+    "exclude_from_speedup": true
+  },
+  "scheduling": "bench/scheduling.json",
+  "method": "scripts/lanes.blood",
+  "related_work": [
+    "https://www.cs.utexas.edu/~pingali/CS395T/2012sp/papers/stealing.pdf"
+  ],
+  "samples": [
+    {
+      "module": "Chain",
+      "export_sha256": "ae3ac46456e7047683fe406bc1068f44cdb772df9a396ba9c3801f88202d9d33",
+      "checked": 1931,
+      "roots": 17,
+      "exprs": 112273,
+      "weighted": false,
+      "fresh": {
+        "baseline": {
+          "median_ns": 2730291.5,
+          "batch_median_ns": [3028083,2970041,3037584,2563166,2825084,2574958,2533000,2540417]
+        },
+        "candidate": {
+          "median_ns": 2610583.5,
+          "batch_median_ns": [2908208,3188667,2926042,2478417,2541375,2447625,2489000,2504750]
+        },
+        "speedup": 1.0459,
+        "paired_ratio_median": 1.0362,
+        "faster_batches": 7
+      },
+      "peak_rss_bytes": {
+        "baseline": {
+          "median": 103677952,
+          "max": 107823104
+        },
+        "candidate": {
+          "median": 100286464,
+          "max": 104595456
+        }
+      },
+      "ready": {
+        "baseline": {
+          "median_ns": 515375,
+          "batch_median_ns": [494084,553666,532750,516000,487500,514667,495167,499500]
+        },
+        "candidate": {
+          "median_ns": 433916.5,
+          "batch_median_ns": [450084,441083,460041,378375,423750,413083,422709,376417]
+        },
+        "speedup": 1.1877,
+        "paired_ratio_median": 1.2087,
+        "faster_batches": 8
+      },
+      "slowest_decl": {
+        "baseline": {
+          "median_ns": 724792,
+          "batch_median_ns": [745709,738334,727584,746209,710875,698917,703542,791458]
+        },
+        "candidate": {
+          "median_ns": 717854,
+          "batch_median_ns": [775209,752916,722792,719875,699334,725791,694083,704375]
+        },
+        "speedup": 1.0097,
+        "paired_ratio_median": 1.0101,
+        "faster_batches": 5
+      },
+      "max_frequency": {
+        "baseline": [38,17,1],
+        "candidate": [38,18]
+      },
+      "focus": {
+        "hits": 44,
+        "probes": 56,
+        "reps": 201,
+        "p10_ns": 149250,
+        "median_ns": 152250,
+        "p90_ns": 159625,
+        "sampled_reps": 52547,
+        "frames": 2482,
+        "self": {
+          "Hc.eval_app": 860,
+          "Hc.infer_app": 644,
+          "Hc.look_far": 156,
+          "Hc.branch_value": 114,
+          "Hc.unfold": 90,
+          "Hc.eval_other": 75,
+          "Hc.eval_binder": 72,
+          "Hc.whnf": 47,
+          "Hc.whnf_core": 39,
+          "Hc.inst_new": 38
+        },
+        "same_selection_as_paired_mode": false
+      },
+      "target_ns": 186788.458,
+      "slowest_decl_over_target": 3.8431
+    },
+    {
+      "module": "Budget",
+      "export_sha256": "8cca3cfff8ce4d58d89d461c9efff346ce06db6de08aa6566641bfafaf2fbc47",
+      "checked": 1594,
+      "roots": 7,
+      "exprs": 88023,
+      "weighted": true,
+      "fresh": {
+        "baseline": {
+          "median_ns": 2974854.5,
+          "batch_median_ns": [3087833,3135958,3128708,2843542,2976208,2880833,2936708,2972209]
+        },
+        "candidate": {
+          "median_ns": 2707062.5,
+          "batch_median_ns": [2899500,2864375,2829917,2516292,2877833,2492792,2489833,2458750]
+        },
+        "speedup": 1.0989,
+        "paired_ratio_median": 1.1178,
+        "faster_batches": 8
+      },
+      "peak_rss_bytes": {
+        "baseline": {
+          "median": 69296128,
+          "max": 70549504
+        },
+        "candidate": {
+          "median": 64315392,
+          "max": 68550656
+        }
+      },
+      "ready": {
+        "baseline": {
+          "median_ns": 479542,
+          "batch_median_ns": [605250,506541,695916,440958,442500,428333,469000,454833]
+        },
+        "candidate": {
+          "median_ns": 413354.5,
+          "batch_median_ns": [537208,472459,401708,351500,436584,369959,400917,404291]
+        },
+        "speedup": 1.1601,
+        "paired_ratio_median": 1.1422,
+        "faster_batches": 8
+      },
+      "slowest_decl": {
+        "baseline": {
+          "median_ns": 1304708,
+          "batch_median_ns": [1384458,1343958,3133084,1257000,1207542,1358292,1276791,1262584]
+        },
+        "candidate": {
+          "median_ns": 1445104,
+          "batch_median_ns": [1522375,1484750,1426250,1451584,1539292,1348542,1414417,1441000]
+        },
+        "speedup": 0.9028,
+        "paired_ratio_median": 0.9039,
+        "faster_batches": 2
+      },
+      "max_frequency": {
+        "baseline": [32,21,1,1,1],
+        "candidate": [49,5,2]
+      },
+      "focus": {
+        "hits": 48,
+        "probes": 56,
+        "reps": 201,
+        "p10_ns": 772875,
+        "median_ns": 902959,
+        "p90_ns": 1610250,
+        "sampled_reps": 8861,
+        "frames": 3029,
+        "self": {
+          "Hc.eval_app": 866,
+          "Hc.infer_app": 329,
+          "Hc.branch_value": 196,
+          "Hc.look_far": 152,
+          "Hc.unfold": 151,
+          "Hc.project_short": 141,
+          "Hc.eval_binder": 113,
+          "Hc.eval_other": 108,
+          "Hc.eval_beta": 107,
+          "Hc.whnf_core": 89
+        },
+        "same_selection_as_paired_mode": true
+      },
+      "target_ns": 180537.459,
+      "slowest_decl_over_target": 8.0045
+    },
+    {
+      "module": "golden",
+      "export_sha256": "48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11",
+      "checked": 2330,
+      "roots": 112,
+      "exprs": 114430,
+      "weighted": false,
+      "fresh": {
+        "baseline": {
+          "median_ns": 3067229,
+          "batch_median_ns": [3542917,3216834,3202625,2979459,3138791,2842542,3016584,2901833]
+        },
+        "candidate": {
+          "median_ns": 3006312.5,
+          "batch_median_ns": [3230959,3289958,3186083,2899375,3085042,2831667,2835500,2894584]
+        },
+        "speedup": 1.0203,
+        "paired_ratio_median": 1.0113,
+        "faster_batches": 7
+      },
+      "peak_rss_bytes": {
+        "baseline": {
+          "median": 121896960,
+          "max": 125681664
+        },
+        "candidate": {
+          "median": 117604352,
+          "max": 121864192
+        }
+      }
+    },
+    {
+      "module": "surface",
+      "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
+      "checked": 4926,
+      "roots": 256,
+      "exprs": 294377,
+      "weighted": false,
+      "fresh": {
+        "baseline": {
+          "median_ns": 8875937.5,
+          "batch_median_ns": [9376834,9202834,9441792,8270417,9039709,8502375,8491583,8418083]
+        },
+        "candidate": {
+          "median_ns": 8767271,
+          "batch_median_ns": [9251833,9254916,9367708,8266333,8910459,8413500,8262250,8246125]
+        },
+        "speedup": 1.0124,
+        "paired_ratio_median": 1.012,
+        "faster_batches": 7
+      },
+      "peak_rss_bytes": {
+        "baseline": {
+          "median": 170344448,
+          "max": 174391296
+        },
+        "candidate": {
+          "median": 168779776,
+          "max": 170541056
+        }
+      }
+    },
+    {
+      "module": "step-tests",
+      "export_sha256": "ddae7db65d8e84ae5f58873a9b3a0b0a72b59f69da74aae009bf51663999dc19",
+      "checked": 3297,
+      "roots": 70,
+      "exprs": 211110,
+      "weighted": false,
+      "fresh": {
+        "baseline": {
+          "median_ns": 5338541,
+          "batch_median_ns": [5738958,5888959,5690417,5150667,5147417,5195083,5189833,5211750]
+        },
+        "candidate": {
+          "median_ns": 5300770.5,
+          "batch_median_ns": [5607750,5726000,5767958,5063917,5333541,5181083,4979250,5149375]
+        },
+        "speedup": 1.0071,
+        "paired_ratio_median": 1.0146,
+        "faster_batches": 6
+      },
+      "peak_rss_bytes": {
+        "baseline": {
+          "median": 166027264,
+          "max": 169148416
+        },
+        "candidate": {
+          "median": 161579008,
+          "max": 173965312
+        }
+      }
+    }
+  ],
+  "focus": {
+    "argv": [
+      "make",
+      "-s",
+      "-f",
+      "bench/focus/Makefile",
+      "sample",
+      "FILE=export.ndjson"
+    ],
+    "select": [
+      ".build/blood-lean-focus",
+      "export.ndjson"
+    ],
+    "single": [
+      ".build/blood-lean-focus",
+      "export.ndjson",
+      "ID",
+      "ODD_REPS"
+    ],
+    "sources": {
+      "bench/focus/Makefile": "a54dbf65485583f69a909f4d2405ad059ad44fe50b4e384b2a5f50457871eb4a",
+      "bench/focus/entry.blood": "7ae20b89eee6e5100a2ebbe4c9cc9c07a84b2f52fa10bf9491cda0e5ce8651fe",
+      "bench/focus/isolated.blood": "efca4fd52460d03427ae1d32d687edeaa2bfa30f4bac18ecd301288045c03f43",
+      "bench/focus/probe.blood": "f62fb10556beed0417e900f2a2691c3cffc0f947d34fb9a21f6c914651398fe4",
+      "bench/focus/sample.sh": "96e3570ac32e603eba6d38157f41da46504ceea3795edca01256cd3369819a73",
+      "bench/focus/top.awk": "b215e8614827e249f43d387ed85e388cfa6b6c9aa91fa19098a72683c6d7e3c3"
+    },
+    "build": "diagnostic binary, same release flags plus --symbols, entry and isolated check compiled in a private copy of the kernel",
+    "prerequisites": [
+      "macOS sample",
+      "jq",
+      "awk"
+    ],
+    "scope": "separate from all speedups and semantic counts, no reuse of proof state",
+    "selection": "most frequent maximum single declaration time across 56 fresh whole-input checks at 8 workers, smallest index breaks ties. This selection is independent of the paired experiment",
+    "timing": "after another successful whole run, time check_single_decl for that declaration 201 times with fresh TypeChecker and Hc, same parsed input, setup outside interval, no fallback, sorted zero-based indices 20,100,180",
+    "stacks": "another process, same input and selection, one whole check then repeat isolated check. 4 seconds of macOS sample at 1 ms. frames counts samples within check_single_decl on the active stack, self lists up to ten Hc symbols by exclusive count. Inlined operations count toward their callers",
+    "privacy": "aggregate counters only"
+  }
+}

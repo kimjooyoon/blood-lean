@@ -1,0 +1,13 @@
+namespace blood_lean.focus
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        try {
+            std.sys.Stdio.write_out(blood_lean.focus_probe(std.os.args())?)?
+            return 0
+        } catch {
+            leaner.KernelError { kind, msg } => { std.sys.Stdio.eprintln("$kind $msg") },
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("io") },
+        }
+    }
+    1
+}
