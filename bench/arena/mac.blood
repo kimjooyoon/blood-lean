@@ -116,6 +116,10 @@ priv fn case_status(codes: Vec<u8>, expected: u8) -> str {
 }
 
 priv fn reduce_mac(mut row: MacStats, cases: Vec<MacCase>, pos: u64) fails { Failure } {
+    row.correct = 0
+    row.wall_ns = .None
+    row.instructions = .None
+    row.max_rss = .None
     let ticks = 0u64
     let peak = 0u64
     let elapsed = 0u64

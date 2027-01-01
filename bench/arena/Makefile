@@ -58,6 +58,7 @@ verify: $(STANDINGS) controls
 	    $(STANDINGS) "$$FILE" >"$$tmp"; cmp "$$tmp" bench/standings.json; \
 	fi; $(STANDINGS) --verify
 	@$(STANDINGS) --coverage bench/arena | cmp - bench/arena/coverage.json
+	@$(STANDINGS) --local-table bench/arena | cmp - bench/arena/local.tsv
 
 controls: $(STANDINGS)
 	@$(STANDINGS) --controls
@@ -98,12 +99,13 @@ entry:
 	@sh bench/arena/entry.sh
 
 export CORPUS_DIR LEAN_ARENA_BIN
-.PHONY: corpus coverage export-corpus reachability
+LIBRARIES := cedar con-leche
+.PHONY: corpus coverage local-table export-corpus reachability $(LIBRARIES)
 export-corpus:
 	@sh bench/arena/export.sh
 
 reachability: $(EXPORT)
-corpus reachability: local-inputs peers $(STANDINGS)
+corpus reachability $(LIBRARIES): local-inputs peers $(STANDINGS)
 	@set -eu; mkdir -p $(OUT); stage=$$(mktemp -d .build/arena-corpus.XXXXXXXX); \
 	trap 'rm -rf "$$stage"' EXIT; \
 	file=$${FILE:-$(OUT)/results.json}; if test -z "$${FILE:-}" && ! test -f "$$file"; then \
@@ -113,6 +115,8 @@ corpus reachability: local-inputs peers $(STANDINGS)
 	input=$${CORPUS_DIR:-.build/arena-extended}; dest=$(OUT); \
 	if test "$@" = reachability; then \
 	    sh bench/arena/reachability.sh >&2; input=.build/arena-reach; dest=$(OUT)/reachability; \
+	elif test "$@" != corpus; then \
+	    input="$$stage/inputs"; dest=$(OUT)/$@; sh bench/arena/library.sh "$@" "$$input" >&2; \
 	fi; \
 	if test -f "$$input/good/init.ndjson.gz"; then \
 	    mkdir -p "$$stage/inputs/good/perf"; \
@@ -126,8 +130,8 @@ corpus reachability: local-inputs peers $(STANDINGS)
 	$(STANDINGS) --corpus "$$file" "$$input" "$$stage"; \
 	mkdir -p "$$dest"; mv "$$stage"/corpus* "$$dest"/
 
-coverage: $(STANDINGS)
-	@$(STANDINGS) --coverage "$${CORPUS_DIR:-bench/arena}"
+coverage local-table: $(STANDINGS)
+	@$(STANDINGS) --$@ "$${CORPUS_DIR:-bench/arena}"
 
 .PHONY: submission
 export PR
