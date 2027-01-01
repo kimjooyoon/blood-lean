@@ -1,0 +1,54 @@
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -849 +849 @@
+-        packs: [hc_packs()],
++        packs: [FRAME_PERMUTATIONS],
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -24,0 +25,2 @@
++
++const FRAME_PERMUTATIONS: [u32; 4096] = hc_packs()
+@@ -252,0 +255 @@
++    for i in 0u64..4096 { if p[i] != FRAME_PERMUTATIONS[i] { return false } }
+@@ -303,0 +307 @@
++    step: u64,
+@@ -305,0 +310,4 @@
++fn WorkRange.create(from: u64, end: u64) -> WorkRange {
++    WorkRange { next: std.sync.Atomic.new(from), end, step: std.num.min((end - from) / 32, 32u64) }
++}
++
+@@ -363 +371 @@
+-        ranges.push(WorkRange { next: std.sync.Atomic.new(from), end: pos })
++        ranges.push(WorkRange.create(from, pos))
+@@ -366 +374 @@
+-    ranges.push(WorkRange { next: std.sync.Atomic.new(from), end })
++    ranges.push(WorkRange.create(from, end))
+@@ -539 +547 @@
+-        check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, chunk, first_failed, failure)
++        check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, std.num.max(chunk, regions[k].step), first_failed, failure)
+@@ -542 +550 @@
+-        check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, chunk, first_failed, failure)
++        check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, std.num.max(chunk, regions[k].step), first_failed, failure)
+@@ -636,0 +645,2 @@
++                        let stride = std.num.max(chunk_size_for(width, n), ranges[k].step)
++                        if stride == 0 || stride > 32 || (next > at && stride > next - at) { return 0 }
+--- a/src/tc.blood
++++ b/src/tc.blood
+@@ -51,7 +51,7 @@
+-        whnf_cache: FlatMapU32.new(1024, 32_768),
+-        whnf_core_cache: FlatMapU32.new(1024, 16_384),
+-        infer_cache_check: FlatMapU32.new(1024, 32_768),
+-        infer_cache_only: FlatMapU32.new(1024, 32_768),
+-        def_eq_cache: FlatSetU64.new(1024, 32_768),
+-        failure_cache: FlatSetU64.new(512, 8192),
+-        nat_cache: FlatMapU32.new(512, 8192),
++        whnf_cache: FlatMapU32.new(16, 32_768),
++        whnf_core_cache: FlatMapU32.new(16, 16_384),
++        infer_cache_check: FlatMapU32.new(16, 32_768),
++        infer_cache_only: FlatMapU32.new(16, 32_768),
++        def_eq_cache: FlatSetU64.new(16, 32_768),
++        failure_cache: FlatSetU64.new(16, 8192),
++        nat_cache: FlatMapU32.new(16, 8192),
+@@ -59 +59 @@
+-        sd_cache: FlatMapU64U32.new(512, 32_768),
++        sd_cache: FlatMapU64U32.new(16, 32_768),

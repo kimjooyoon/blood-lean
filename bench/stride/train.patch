@@ -1,0 +1,8 @@
+--- a/src/study.blood
++++ b/src/study.blood
+@@ -253,0 +254,5 @@
++    if args.len() == 1 && args[0] == "golden" {
++        let result = replay(".build/golden/kernel.ndjson", ["Golden.beta"])
++        ensure(result.status == "verified" && result.checked == 2330, "study_golden")?
++        return result.status
++    }

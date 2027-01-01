@@ -1,0 +1,209 @@
+namespace blood_lean
+
+priv fn stride_node(key: str) -> str fails { Failure } {
+    return match key {
+        "root" => r#"{"v":1,"opt_in":true,"makefile":"bench/stride/Makefile","next":["stride-gate","stride","stride-check","stride-study","stride-table","Chain","Budget"]}"#,
+        "stride" => r#"{"control":".build/dispatch/blood-lean","binary":".build/stride/blood-lean","modes":["cli","mcp"],"max_workers":10,"patch":"bench/stride/work.patch","next":["layout","training","proof","stride-check"]}"#,
+        "layout" => r#"{"claim":"max(chunk,min(floor((end-start)/32),32))","chunk":"max(1,min(floor(total/(workers*256)),8192))","bounds":"unchanged contiguous half-open ranges","order":"cycle","frame_permutations":"4096 constant u32","initial_type_cache":16,"growth":"unchanged"}"#,
+        "proof" => r#"{"file":"bench/stride/Stride.lean","theorems":["Stride.partition","Stride.bounds","Stride.no_wrap"],"model":"atomic fetch_add returns consecutive tickets per interval","limits":{"index_bits":32,"workers":16,"trailing_claims":"workers+1"},"covers_runtime":false}"#,
+        "training" => r#"{"public":".build/golden/kernel.ndjson","decls":2330,"per_executable":true,"profile_input":"48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11","stale_allowed":0,"wtn":false,"arena_tests":false}"#,
+        "stride-check" => r#"{"tests":["stride-proof","lane-audit","smoke","memo","schedule all","semantics all","stride-local"],"next":["stride-study"]}"#,
+        "stride-local" => r#"{"binary":".build/stride/arena","source":"bench/arena.json","labels":493,"mathlib":false,"official":false,"next":["stride-extra"]}"#,
+        "stride-extra" => r#"{"scope":"12 additions to stride-local","target":"505 labeled","standings":"bench/standings.json","delta":"bench/arena/replay-merged.json","storage":"one at a time","reserve_kib":2097152,"timing":"process with parse","stdout":"json"}"#,
+        "stride-study" => r#"{"host":"Darwin arm64","env":["WTN","WTN_ZYME"],"reference":"Lean.Kernel.Environment.addDeclCore","workers":[8,10],"pairs":16,"fresh_checks":11,"control":"dispatch","candidate":"stride","stdout":"json","next":["stride-table"]}"#,
+        "stride-table" => r#"{"files":["bench/stride/wtn.json","bench/stride/repeat.json"],"binary_order":["control_visit","candidate_visit","control_cli","candidate_cli","candidate_lab","kernel_ref","candidate_arena"],"stat":"upper_median","pair_ppm":"candidate/control","memory":"process_max_bytes","retired":"process_median","ns":["validate_all","index_snapshot","attest"],"excluded_ns":["parse","compare_roots"],"next":["Chain","Budget","stride-gate"]}"#,
+        "stride-gate" => r#"{"pairs_per_cell":32,"order":"balanced","wins":"candidate_ns<control_ns","ppm":"candidate/control","faster":"paired majority and median in each capture","lower_work":"fewer process instructions in a majority of pairs in each capture","goal":"10000x Lean in both captures","next":["verify-stride"]}"#,
+        "verify-stride" => r#"{"expected":["bench/stride/wtn.tsv","bench/stride/repeat.tsv","bench/stride/gate.json"]}"#,
+        _ => { fail Failure { label:"dispatch_node" } },
+    }
+}
+
+@derive(std.Json)
+struct StrideCell {
+    module: str,
+    workers: u64,
+    pairs: u64 = 0,
+    wins: u64 = 0,
+    ties: u64 = 0,
+    pair_ppm: u64 = 0,
+    process_insn_ppm: u64 = 0,
+    peak_bytes: Vec<u64> = [],
+    target_ns: Vec<u64> = [],
+    candidate_ns: Vec<u64> = [],
+    faster: bool = true,
+    lower_work: bool = true,
+    goal: bool = true,
+}
+
+priv fn stride_cell(a: DispatchGroup, b: DispatchGroup, width: u64) -> StrideCell fails { Failure } {
+    let row = StrideCell { module:a.module.clone(), workers:width }
+    let ratios = Vec.new<u64>()
+    let costs = Vec.new<u64>()
+    let control_peak = 0u64
+    let candidate_peak = 0u64
+    for k in 0u64..2 {
+        let g = if k == 0 { a } else { b }
+        let left = Vec.new<u64>()
+        let right = Vec.new<u64>()
+        let wins = 0u64
+        let work_wins = 0u64
+        for i in 0..g.pairs.len() {
+            let (n, _) = dispatch_order(i)
+            if n != width { continue }
+            let p = g.pairs[i]
+            let x = median(p.control.row.recheck_ns)
+            let y = median(p.candidate.row.recheck_ns)
+            for t in p.control.row.recheck_ns { left.push(t) }
+            for t in p.candidate.row.recheck_ns { right.push(t) }
+            if y < x { wins += 1 }
+            if y == x { row.ties += 1 }
+            if p.candidate.retired < p.control.retired { work_wins += 1 }
+            ensure(p.candidate.retired <= std.u64.MAX / 1_000_000, "dispatch_retired")?
+            ratios.push(y * 1_000_000 / x)
+            costs.push(p.candidate.retired * 1_000_000 / p.control.retired)
+            control_peak = std.num.max(control_peak, p.control.peak_bytes)
+            candidate_peak = std.num.max(candidate_peak, p.candidate.peak_bytes)
+        }
+        let lean = median(g.lean.kernel_ns)
+        let took = median(right)
+        row.target_ns.push(lean / GOAL_X)
+        row.candidate_ns.push(took)
+        row.pairs += DISPATCH_ROUNDS
+        row.wins += wins
+        row.faster = row.faster && wins * 2 > DISPATCH_ROUNDS && took < median(left)
+        row.lower_work = row.lower_work && work_wins * 2 > DISPATCH_ROUNDS
+        row.goal = row.goal && reaches_goal(lean, took)
+    }
+    row.pair_ppm = median(ratios)
+    row.process_insn_ppm = median(costs)
+    row.peak_bytes = [control_peak,candidate_peak]
+    row
+}
+
+priv fn stride_read(file: str, pins: SupportStudy) -> DispatchStudy
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let raw = std.sys.Fs.read_regular_bounded_nofollow("bench/stride/$file.json", 262144)?
+    let study = std.json.decode<DispatchStudy>(std.text.from_utf8_lossy(raw.view_of()))?
+    let _ = dispatch_table(study, pins, "")?
+    study
+}
+
+priv fn stride_proof() needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let _ = invoke("lean", ["-DwarningAsError=true","bench/stride/Stride.lean"], 0)?
+}
+
+priv fn stride_gate(pins: SupportStudy) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    stride_proof()?
+    let a = stride_read("wtn", pins)?
+    let b = stride_read("repeat", pins)?
+    ensure(a.binaries == b.binaries && a.cpu == b.cpu && a.os == b.os, "dispatch_rebuild")?
+    let cells = Vec.new<StrideCell>()
+    for j in 0..a.groups.len() {
+        ensure(a.groups[j].lean.kernel_ns != b.groups[j].lean.kernel_ns, "dispatch_duplicate_lean")?
+        for i in 0..a.groups[j].pairs.len() {
+            ensure(a.groups[j].pairs[i].control.row.recheck_ns != b.groups[j].pairs[i].control.row.recheck_ns &&
+                a.groups[j].pairs[i].candidate.row.recheck_ns != b.groups[j].pairs[i].candidate.row.recheck_ns, "dispatch_duplicate_visit")?
+        }
+        for n in [8u64,10u64] { cells.push(stride_cell(a.groups[j], b.groups[j], n)?) }
+    }
+    std.json.encode(cells)
+}
+
+@derive(std.Json)
+struct StrideInput {
+    name: str,
+    size: u64,
+    sha256: str,
+}
+
+@derive(std.Json)
+struct StrideAddition {
+    file: str,
+    sha256: str,
+    label_sha256: str,
+    submitted: str,
+    local: str,
+    expected: str,
+}
+
+@derive(std.Json)
+struct StrideRun {
+    input: str,
+    sha256: str,
+    exit: u8,
+    wall_ns: u64,
+    retired: u64,
+    peak_bytes: u64,
+    rss_bytes: u64,
+}
+
+@derive(std.Json)
+struct StrideExtra {
+    official: bool = false,
+    revision: str,
+    binary_sha256: str,
+    reserve_kib: u64 = 2_097_152,
+    skipped_space: Vec<str> = [],
+    runs: Vec<StrideRun> = [],
+}
+
+priv fn stride_run(mut report: StrideExtra, name: str, file: str, expected: u8, digest: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, Failure } {
+    ensure(file_key(file)? == digest, "dispatch_extra_input")?
+    let cmd = std.sys.command("/usr/bin/time")
+    cmd.args = ["-l","$DISPATCH_TOOLS/arena",file.clone()]
+    std.sys.timeout(mut cmd, 240_000_000_000)
+    let start = std.perf.now_ns()
+    let run = std.sys.Process.run_status(cmd)?
+    let elapsed = std.perf.now_ns() - start
+    ensure(run.status == (.Code { code: expected }), "dispatch_extra_exit")?
+    report.runs.push(StrideRun { input:name.clone(), sha256:digest.clone(), exit:expected, wall_ns:elapsed,
+        retired:visit_metric(run.stderr, " instructions retired")?,
+        peak_bytes:visit_metric(run.stderr, " peak memory footprint")?,
+        rss_bytes:visit_metric(run.stderr, " maximum resident set size")? })
+}
+
+priv fn stride_extra(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(tmp.starts_with(".build/stride/extra.") && !tmp.contains(".."), "dispatch_extra_dir")?
+    let base = "bench/standings.json"
+    let merged = "bench/arena/replay-merged.json"
+    ensure(file_key(base)? == "c71af3ea536d87e0d23f021cf4c80982c7a981062028bb5c0c61724c6b2e7e39" &&
+        file_key(merged)? == "3c0b7ad7a3ebe7a143b10a850db4e56db1c6d97af00f94a8b2c94e2ecd251066", "dispatch_extra_labels")?
+    let first = std.sys.Fs.read_text(base)?
+    let last = std.sys.Fs.read_text(merged)?
+    let a = std.json.Cursor.new(first)
+    let b = std.json.Cursor.new(last)
+    let rev = b.field("revision")?.as_str()?.clone()
+    let report = StrideExtra { revision:rev.clone(), binary_sha256:file_key("$DISPATCH_TOOLS/arena")? }
+    let changes = std.json.decode<Vec<StrideAddition>>(std.text.from_utf8_lossy(b.field("added")?.raw()?))?
+    for change in changes {
+        ensure(change.expected == "reject", "dispatch_extra_verdict")?
+        let file = "$tmp/negative.ndjson"
+        for ext in ["yaml","ndjson"] {
+            let url = "https://raw.githubusercontent.com/leanprover/lean-kernel-arena/$rev/tests/${change.file}.$ext"
+            let _ = invoke("curl", ["-q","-fsSL","--retry","2","--max-time","30","--max-filesize","131072",
+                url,"-o","$tmp/negative.$ext"], 0)?
+        }
+        ensure(file_key("$tmp/negative.yaml")? == change.label_sha256, "dispatch_extra_label")?
+        stride_run(mut report, change.file, file, 1, change.sha256)?
+    }
+    let tasks = std.json.decode<Vec<StrideInput>>(std.text.from_utf8_lossy(a.field("missing")?.raw()?))?
+    for task in tasks {
+        let amount = invoke("sh", ["-c",r#"df -k . | awk 'END{print $4}'"#], 0)?
+        let free = std.num.parse_u64(amount.trim()) ?? 0
+        ensure(free > 0, "dispatch_space")?
+        if free <= (task.size + 1023) / 1024 + report.reserve_kib {
+            report.skipped_space.push(task.name.clone())
+            continue
+        }
+        let _ = invoke("sh", ["bench/arena/replay-input.sh",task.name.clone(),tmp.clone()], 0)?
+        let file = "$tmp/good/${task.name}.ndjson"
+        stride_run(mut report, task.name, file, 0, task.sha256)?
+        std.sys.Fs.remove(file)?
+    }
+    ensure(report.runs.len() + report.skipped_space.len() == 12 &&
+        report.binary_sha256 == file_key("$DISPATCH_TOOLS/arena")?, "dispatch_extra_counts")?
+    std.json.encode(report)
+}

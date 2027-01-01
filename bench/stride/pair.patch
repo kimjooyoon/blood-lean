@@ -1,0 +1,93 @@
+--- a/src/dispatch.blood
++++ b/src/dispatch.blood
+@@ -3 +3,2 @@
+-const DISPATCH_TOOLS: str = ".build/dispatch"
++const CONTROL_TOOLS: str = ".build/dispatch"
++const DISPATCH_TOOLS: str = ".build/stride"
+@@ -8,3 +9,3 @@
+-    cycle_first: bool,
+-    forward: Visit,
+-    cycle: Visit,
++    candidate_first: bool,
++    control: Visit,
++    candidate: Visit,
+@@ -40 +41,3 @@
+-              "packed/wtn.json", "semantics.json", "scheduling.json"] {
++              "packed/wtn.json", "semantics.json", "scheduling.json", "arena.json",
++              "stride/Makefile", "stride/work.patch", "stride/pair.patch", "stride/train.patch", "stride/gate.blood",
++              "stride/Stride.lean", "arena/replay-input.sh", "arena/library.sh", "arena/replay-merged.json", "standings.json"] {
+@@ -48,2 +51,3 @@
+-    for exe in ["$PACK_TOOLS/variant", "$DISPATCH_TOOLS/variant", "$PACK_TOOLS/blood-lean-10",
+-                "$DISPATCH_TOOLS/blood-lean", "$DISPATCH_TOOLS/lab", REF] {
++    for exe in ["$CONTROL_TOOLS/variant", "$DISPATCH_TOOLS/variant", "$CONTROL_TOOLS/blood-lean",
++                "$DISPATCH_TOOLS/blood-lean", "$DISPATCH_TOOLS/lab", REF,
++                "$DISPATCH_TOOLS/arena"] {
+@@ -55 +59 @@
+-priv fn cycle_visit(module: str, workers: u64, alternate: str) -> Visit
++priv fn paired_visit(module: str, workers: u64, alternate: str, path: str) -> Visit
+@@ -58 +62 @@
+-    cmd.args = ["-l","$DISPATCH_TOOLS/variant","visit",module.clone(),"$workers",alternate.clone()]
++    cmd.args = ["-l","$path/variant","visit",module.clone(),"$workers",alternate.clone()]
+@@ -93 +97 @@
+-    let tools: Vec<str> = ["$PACK_TOOLS/blood-lean-10","$DISPATCH_TOOLS/blood-lean"]
++    let tools: Vec<str> = ["$CONTROL_TOOLS/blood-lean","$DISPATCH_TOOLS/blood-lean"]
+@@ -110,4 +114,4 @@
+-        let (n, cycle_first) = dispatch_order(i)
+-        let (forward, cycle) = if cycle_first {
+-            let v = cycle_visit(module, n, alternate)?
+-            (visit_worker(module, n, true, alternate)?, move v)
++        let (n, candidate_first) = dispatch_order(i)
++        let (control, candidate) = if candidate_first {
++            let v = paired_visit(module, n, alternate, DISPATCH_TOOLS)?
++            (paired_visit(module, n, alternate, CONTROL_TOOLS)?, move v)
+@@ -115,2 +119,2 @@
+-            let v = visit_worker(module, n, true, alternate)?
+-            (move v, cycle_visit(module, n, alternate)?)
++            let v = paired_visit(module, n, alternate, CONTROL_TOOLS)?
++            (move v, paired_visit(module, n, alternate, DISPATCH_TOOLS)?)
+@@ -118 +122 @@
+-        group.pairs.push(DispatchPair { cycle_first, forward:move forward, cycle:move cycle })
++        group.pairs.push(DispatchPair { candidate_first, control:move control, candidate:move candidate })
+@@ -156 +160 @@
+-        study.groups.len() == pins.groups.len() && study.cli_mcp == 2 && study.binaries.len() == 6 &&
++        study.groups.len() == pins.groups.len() && study.cli_mcp == 2 && study.binaries.len() == 7 &&
+@@ -160 +164 @@
+-    let out = "module\tworkers\tdecls\troots\tpairs\twins\tpair_ppm\truns\tlean_ns\tforward_ns\tcycle_ns\tforward_p90\tcycle_p90\tlean_x\tforward_rss\tcycle_rss\tforward_peak\tcycle_peak\tforward_retired\tcycle_retired\n"
++    let out = "module\tworkers\tdecls\troots\tpairs\twins\tpair_ppm\truns\tlean_ns\tcontrol_ns\tcandidate_ns\tcontrol_p90\tcandidate_p90\tlean_x\tcontrol_rss\tcandidate_rss\tcontrol_peak\tcandidate_peak\tcontrol_retired\tcandidate_retired\n"
+@@ -168 +172 @@
+-        for ns in g.lean.kernel_ns { ensure(ns > 0, "dispatch_oracle")? }
++        for ns in g.lean.kernel_ns { ensure(ns > 0 && ns < 30_000_000_000, "dispatch_oracle")? }
+@@ -176 +180 @@
+-                let (workers, cycle_first) = dispatch_order(i)
++                let (workers, candidate_first) = dispatch_order(i)
+@@ -179,3 +183,3 @@
+-                ensure(p.cycle_first == cycle_first, "dispatch_order")?
+-                let left = a.add(p.forward, pin, width)?
+-                let right = b.add(p.cycle, pin, width)?
++                ensure(p.candidate_first == candidate_first, "dispatch_order")?
++                let left = a.add(p.control, pin, width)?
++                let right = b.add(p.candidate, pin, width)?
+@@ -205,11 +209,2 @@
+-    if args[0] == "node" && key != "Chain" && key != "Budget" {
+-        return match key {
+-            "root" => r#"{"v":1,"opt_in":true,"makefile":"bench/dispatch/Makefile","next":["dispatch","dispatch-check","dispatch-study","dispatch-table","Chain","Budget"]}"#,
+-            "dispatch" => r#"{"binary":".build/dispatch/blood-lean","modes":["cli","mcp"],"max_workers":10,"patch":"bench/dispatch/cycle.patch","base":"packed-10","next":["dispatch-check"]}"#,
+-            "dispatch-check" => r#"{"checks":["lane-audit","smoke","schedule all","semantics all"],"next":["dispatch-study"]}"#,
+-            "dispatch-study" => r#"{"host":"Darwin arm64","env":["WTN","WTN_ZYME"],"reference":"Lean.Kernel.Environment.addDeclCore","workers":[8,10],"pairs":16,"fresh_checks":11,"comparison":["packed_forward","packed_cycle"],"stdout":"json","next":["dispatch-table"]}"#,
+-            "dispatch-table" => r#"{"file":"bench/dispatch/wtn.json","stat":"upper_median","pair_ppm":"cycle/forward","memory":"process_max_bytes","retired":"process_median","ns":["validate_all","index_snapshot","attest"],"excluded_ns":["parse","compare_roots"],"next":["Chain","Budget","verify-dispatch"]}"#,
+-            "verify-dispatch" => r#"{"expected":"bench/dispatch/wtn.tsv"}"#,
+-            _ => { fail Failure { label:"dispatch_node" } },
+-        }
+-    }
++    if args[0] == "node" && key != "Chain" && key != "Budget" { return stride_node(key)? }
++    if args[0] == "extra" { return stride_extra(key)? }
+@@ -217,0 +213 @@
++    if args[0] == "gate" { return stride_gate(pins)? }
+@@ -220 +216 @@
+-        let file = if node { "bench/dispatch/wtn.json" } else { key.clone() }
++        let file = if node { "bench/stride/wtn.json" } else { key.clone() }
+@@ -225,0 +222 @@
++    stride_proof()?
+@@ -230 +227 @@
+-    for tool in ["$PACK_TOOLS/blood-lean-10","$DISPATCH_TOOLS/blood-lean"] {
++    for tool in ["$CONTROL_TOOLS/blood-lean","$DISPATCH_TOOLS/blood-lean"] {
