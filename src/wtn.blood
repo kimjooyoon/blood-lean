@@ -236,7 +236,7 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool, mut kinds: Set<
     ensure(checked == snapshot.count && std.text.from_utf8_lossy(doc.field("roots")?.raw()?) == std.json.encode(roots), "inventory")?
     let manifest = "$tmp/$module.json"
     std.sys.write_text(manifest, "{\"roots\":${std.json.encode(roots)}}")?
-    let pairs = audit_pairs(snapshot, roots, invoke(REF, ["--pairs",path.clone(),manifest], 0)?)?
+    let pairs = audit_pairs(snapshot, roots, invoke(REF, ["--transfers",path.clone(),manifest], 0)?)?
     let edges = edge_count(snapshot, target)?
     let bad = "$tmp/$module-bad.ndjson"
     args[1] = bad.clone()
@@ -285,21 +285,34 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool, mut kinds: Set<
     std.json.encode(trial)
 }
 
+priv fn wtn_source(name: str) -> Source needs { std.sys.Env } {
+    if name == "Chain" {
+        let dir = std.sys.Env.var("WTN") ?? "../wtn"
+        return Source { file: "$dir/spec/lean/Chain.lean", module: "Chain", target: "Chain.safe" }
+    }
+    let dir = std.sys.Env.var("WTN_ZYME") ?? "../wtn-zyme"
+    Source { file: "$dir/proof/Budget.lean", module: "Budget", target: "Budget.cumulative" }
+}
+
 priv fn wtn(tmp: str, bench: bool) -> str
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
     if !std.sys.Fs.exists(STORE)? { std.sys.Fs.create_dir_mode(STORE, 448)? }
+    if bench {
+        let report = semantics(tmp, TransferQuery { mode: "all" })?
+        let checks = contexts(tmp)?
+        std.sys.Fs.write_atomic(".build/semantics.json", "$report\n")?
+        std.sys.Fs.write_atomic(".build/contexts.json", "$checks\n")?
+    }
     let lean = invoke("lean", ["--version"], 0)?.trim()
     let tools = "${file_key(EXPORTER)?} $lean"
-    let chain = std.sys.Env.var("WTN") ?? "../wtn"
-    let budget = std.sys.Env.var("WTN_ZYME") ?? "../wtn-zyme"
     let kinds = Set.new<str>()
-    let a = corpus(tmp, Source { file: "$chain/spec/lean/Chain.lean", module: "Chain", target: "Chain.safe" }, tools, bench, mut kinds)?
-    let b = corpus(tmp, Source { file: "$budget/proof/Budget.lean", module: "Budget", target: "Budget.cumulative" }, tools, bench, mut kinds)?
+    let a = corpus(tmp, wtn_source("Chain"), tools, bench, mut kinds)?
+    let b = corpus(tmp, wtn_source("Budget"), tools, bench, mut kinds)?
     if !bench { return "[$a,$b]" }
     let cpu = invoke("sysctl", ["-n","machdep.cpu.brand_string"], 0)?.trim()
     let os = invoke("sw_vers", ["-productVersion"], 0)?.trim()
     let compiler = invoke(".tools/blood/blood", ["--version"], 0)?.trim()
     let header = r#"{"v":1,"unit":"ns","goal":1000,"stat":"median","reference":"Lean.Kernel.Environment.addDeclCore in export order + roots","candidate":"leaner.validate_all + index + roots","parse":"separate per iteration","worker_profile":"instrumented, seven independent probes, medians, excluded from speedup","branch_audit":"default loader, three serial rechecks outside timing","branch_serial":"same checks with serial loader","proof_cache":false,"agent":"in-process MCP JSON-RPC with LF, both snapshots prechecked, one graph call per distinct reachable declaration (first page), term and universe on each side versus one compare call, no handshake","identity":"same source, reversed root order, both verified, excluded from speedup""#
-    "$header,\"syntax\":{\"baseline\":\"tests/Golden.lean\",\"scope\":\"all parser categories loaded after imports, registered category and node pairs before expansion, excluding quotation contents\",\"distinct\":${kinds.len()},\"uncovered\":0},\"src_sha256\":\"${source_key()?}\",\"macos\":${std.json.encode(os)},\"cpu\":${std.json.encode(cpu)},\"compiler\":${std.json.encode(compiler)},\"lean\":${std.json.encode(lean)},\"samples\":[$a,$b]}"
+    "$header,\"semantics_sha256\":\"${file_key(".build/semantics.json")?}\",\"contexts_sha256\":\"${file_key(".build/contexts.json")?}\",\"syntax\":{\"baseline\":\"tests/Golden.lean\",\"scope\":\"all parser categories loaded after imports, registered category and node pairs before expansion, excluding quotation contents\",\"distinct\":${kinds.len()},\"uncovered\":0},\"src_sha256\":\"${source_key()?}\",\"macos\":${std.json.encode(os)},\"cpu\":${std.json.encode(cpu)},\"compiler\":${std.json.encode(compiler)},\"lean\":${std.json.encode(lean)},\"samples\":[$a,$b]}"
 }

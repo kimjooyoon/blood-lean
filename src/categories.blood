@@ -138,38 +138,87 @@ priv fn check_categories(full: bool) -> CategoryStats
                     edges: nodes - pins.len(), lexical, covered: seen.len(), essential }
 }
 
-priv fn category_links(tmp: str, count: u64) -> str
-    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
-    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
-    let seen = Set.new<str>()
-    let proofs = Set.new<str>()
-    let commands = Set.new<str>()
-    for row in witnesses()? { for k in row.extra { let _ = proofs.insert(k.clone()) } }
-    for row in command_anchors()? { for k in row.extra { let _ = commands.insert(k.clone()) } }
+struct AuxEvidence {
+    local_proof: Set<str>,
+    step_proof: Set<str>,
+    command: Set<str>,
+    linked: Set<str>,
+    control: Set<str>,
+    traced: Set<str>,
+}
+
+priv fn aux_evidence() -> AuxEvidence
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let e = AuxEvidence { local_proof: Set.new<str>(), step_proof: Set.new<str>(), command: Set.new<str>(),
+                          linked: Set.new<str>(), control: Set.new<str>(), traced: Set.new<str>() }
+    for row in witnesses()? { for k in row.extra { let _ = e.local_proof.insert(k.clone()) } }
+    for row in command_anchors()? { for k in row.extra { let _ = e.command.insert(k.clone()) } }
     let index = std.json.decode<SurfaceIndex>(std.sys.Fs.read_text("$SURFACE/index.json")?)?
     for row in index.rows {
         for k in row.kinds {
-            if row.root.is_empty() { let _ = commands.insert(k.clone()) }
-            else { let _ = proofs.insert(k.clone()) }
+            if row.root.is_empty() { let _ = e.command.insert(k.clone()) }
+            else { let _ = e.local_proof.insert(k.clone()) }
         }
     }
+    let steps = step_index()?
+    for row in steps.rows {
+        for k in row.kinds {
+            if row.root.is_empty() { let _ = e.command.insert(k.clone()) }
+            else { let _ = e.step_proof.insert(k.clone()) }
+        }
+        for k in row.traced { let _ = e.traced.insert(k.clone()) }
+    }
+    let plan = std.json.decode<SourcePlan>(std.sys.Fs.read_text(WITNESSES)?)?
+    for c in plan.selected { for k in c.kinds { let _ = e.linked.insert(k.clone()) } }
+    for c in step_controls()? { ensure(e.control.insert(c.kind.clone()), "duplicate_step_control")? }
+    ensure(e.control.insert(GRIND_CERT.clone()), "duplicate_grind_cert")?
+    move e
+}
+
+priv fn aux_phase(e: AuxEvidence, k: str) -> str {
+    if e.local_proof.contains(k) || e.step_proof.contains(k) { "proof" }
+    else if e.linked.contains(k) { "linked" }
+    else if e.command.contains(k) { "commands" }
+    else if e.control.contains(k) { "controls" }
+    else if lexical_kind(k) { "lexical" }
+    else { "parser_only" }
+}
+
+priv fn category_links(tmp: str, count: u64) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    let e = aux_evidence()?
+    let seen = Set.new<str>()
     let proof = 0u64
+    let linked = 0u64
     let command = 0u64
-    let parser = 0u64
+    let controls = 0u64
+    let lexical = 0u64
+    let traced = 0u64
     for row in category_spec()? {
         for k in row.kinds {
             if !seen.insert(k.clone()) { continue }
-            if proofs.contains(k) {
-                field_is(golden_unit(tmp, k)?, "mutation", "TypeMismatch")?
-                proof += 1
-            } else if commands.contains(k) {
-                field_is(golden_unit(tmp, k)?, "mode", "cached_elaboration")?
-                command += 1
-            } else { parser += 1 }
+            if e.traced.contains(k) { traced += 1 }
+            match aux_phase(e, k) {
+                "proof" => {
+                    proof += 1
+                    if e.local_proof.contains(k) { field_is(golden_unit(tmp, k)?, "mutation", "TypeMismatch")? }
+                },
+                "linked" => { linked += 1 },
+                "commands" => {
+                    command += 1
+                    field_is(golden_unit(tmp, k)?, "mode", "cached_elaboration")?
+                },
+                "controls" => { controls += 1 },
+                "lexical" => { lexical += 1 },
+                _ => { fail Failure { label: "no_context $k" } },
+            }
         }
     }
-    ensure(proof + command + parser == count, "category_links")?
-    "{\"scope\":\"additional registrations present in Golden or Surface before expansion, theorem commands first\",\"units\":${proof + command},\"theorem\":$proof,\"other_command\":$command,\"parser_only\":$parser}"
+    ensure(proof + command + linked + controls + lexical == count && lexical == 4 && controls == 4 &&
+        traced == e.traced.len(), "category_links")?
+    let scope = "Init auxiliary registrations, one primary observation each, theorem command presence before expansion, Steps InfoTree span matches overlap"
+    "{\"scope\":\"$scope\",\"registrations\":$count,\"theorem\":$proof,\"linked\":$linked,\"other_command\":$command,\"controls_only\":$controls,\"lexical_only\":$lexical,\"parser_only\":0,\"traced\":$traced}"
 }
 
 priv fn category_unit(query: str) -> Option<str>
@@ -190,7 +239,9 @@ priv fn category_unit(query: str) -> Option<str>
 
 priv fn category_page(category: str, offset: u64, route: str, view: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
-    ensure(route == "all" && (view == "parser" || view == "lexical" || view == "remaining" || view == "direct"), "view")?
+    let views: Vec<str> = ["parser","lexical","direct","proof","commands","linked","controls","remaining","traced","parser_only"]
+    ensure(route == "all" && views.contains(view), "view")?
+    let extra: Option<AuxEvidence> = if view == "parser" || view == "direct" || view == "lexical" { .None } else { .Some(aux_evidence()?) }
     let suite = category_cache()?
     let usage = golden_usage()?
     for group in suite.registry {
@@ -204,8 +255,16 @@ priv fn category_page(category: str, offset: u64, route: str, view: str) -> str
                 if r.category == category && r.kinds.contains(k) { break i + 1 }
             } else { 0u64 }
             ensure(line > 0, "missing_input $k")?
-            if view == "remaining" || view == "lexical" && !lexical_kind(k) { continue }
+            if view == "lexical" && !lexical_kind(k) { continue }
             if view == "direct" && !usage.kinds.contains(KindUse { category: category.clone(), kind: k.clone() }) { continue }
+            if extra is .Some(e) {
+                let phase = aux_phase(e, k)
+                if view == "remaining" {
+                    if phase != "controls" && phase != "lexical" && phase != "parser_only" { continue }
+                } else if view == "traced" {
+                    if !e.traced.contains(k) { continue }
+                } else if view != phase { continue }
+            }
             total += 1
             if total <= offset || keys.len() == 6 { continue }
             keys.push(k.clone())

@@ -1,0 +1,121 @@
+namespace blood_lean
+
+const STEPS: str = ".build/step-tests"
+const GRIND_CERT: str = "Lean.Parser.Tactic.Grind.bvCheck"
+
+@derive(std.Json)
+struct StepRow {
+    root: str,
+    line: u64,
+    kinds: Vec<str>,
+    traced: Vec<str>,
+}
+
+@derive(std.Json)
+struct StepIndex {
+    roots: Vec<str>,
+    rows: Vec<StepRow>,
+}
+
+priv fn step_index() -> StepIndex
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let input = std.sys.Fs.read_text("$STEPS/index.json")?
+    ensure(hex32(std.crypto.sha256(input)) == std.sys.Fs.read_text("tests/fixtures/steps.sha256")?.trim(), "trace_drift")?
+    std.json.decode<StepIndex>(input)?
+}
+
+priv fn step_controls() -> Vec<Control>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let controls = std.json.decode<Vec<Control>>(std.sys.Fs.read_text("$STEPS/controls.json")?)?
+    let pins = std.sys.Fs.read_text("tests/fixtures/step_controls.ndjson")?
+    let i = 0u64
+    for raw in pins.lines() {
+        let row = std.json.decode<Control>(raw)?
+        ensure(i < controls.len() && std.json.encode(row) == std.json.encode(controls[i]), "step_control")?
+        i += 1
+    }
+    ensure(i == 3 && controls.len() == i, "step_count")?
+    move controls
+}
+
+priv fn step_snapshot() -> Snapshot
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, Failure, leaner.KernelError } {
+    let path = "$STEPS/kernel.ndjson"
+    fixture_snapshot(stream_witness(path, file_key(path)?)?, false)?
+}
+
+priv fn step_unit(tmp: str, query: str) -> Option<str>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    if query.is_empty() { return .None }
+    if query == GRIND_CERT { return .Some(check_certificate(tmp, true)?) }
+    for control in step_controls()? {
+        if control.kind != query { continue }
+        let result = invoke("/usr/bin/env", ["-u","LEAN_PATH",EXPORTER,"--step-controls",tmp.clone(),query.clone()], 0)?
+        let rows = std.json.decode<Vec<Control>>(result)?
+        ensure(rows.len() == 1 && std.json.encode(rows[0]) == std.json.encode(control), "step_diagnostic")?
+        if control.phase == "axiom" { policy_control("$tmp/$query.ndjson", control.expect)? }
+        return .Some("{\"status\":\"matched\",\"control\":${std.json.encode(control)}}")
+    }
+    let index = step_index()?
+    for proof in [true, false] {
+        for trace in [true, false] {
+            for row in index.rows {
+                if proof == row.root.is_empty() || query != row.root && !row.kinds.contains(query) { continue }
+                if trace != row.traced.contains(query) { continue }
+                let head = "{\"file\":\"tests/Steps.lean\",\"line\":${row.line},\"traced\":$trace"
+                if !proof { return .Some("$head,\"mode\":\"cached_elaboration\"}") }
+                let snap = step_snapshot()?
+                let .Some(i) = lookup(snap, row.root) else { fail Failure { label: "step_root" } }
+                ensure(negative_cases(mut snap.env, [i])? == 1, "step_mutant")?
+                return .Some("$head,\"mode\":\"kernel\",\"root\":${std.json.encode(row.root)},\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}")
+            }
+        }
+    }
+    .None
+}
+
+priv fn step_tests(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    let index = step_index()?
+    let oracle = std.json.decode<NativeCount>(std.sys.Fs.read_text("$STEPS/oracle.json")?)?
+    let snap = step_snapshot()?
+    ensure(snap.count == oracle.checked && oracle.mutants == index.roots.len() &&
+        attest(snap, index.roots).status == "verified", "step_inventory")?
+    let theorems = 0u64
+    for d in snap.env.decls { if d.kind == leaner.DECL_THM { theorems += 1 } }
+    ensure(theorems == oracle.theorems, "step_theorems")?
+    let pairs = audit_pairs(snap, index.roots, std.sys.Fs.read_text("$STEPS/pairs.json")?)?
+    let ids = Vec.new<u64>()
+    let kinds = Set.new<str>()
+    let traces = Set.new<str>()
+    let skip = false
+    let hit = false
+    let rfl = "Lean.Parser.Tactic.Conv.convRfl"
+    for row in index.rows {
+        for k in row.kinds { let _ = kinds.insert(k.clone()) }
+        for k in row.traced {
+            ensure(row.kinds.contains(k), "trace_kind")?
+            let _ = traces.insert(k.clone())
+        }
+        if row.root.is_empty() { continue }
+        ensure(ids.len() < index.roots.len() && row.root == index.roots[ids.len()], "step_order")?
+        let .Some(i) = lookup(snap, row.root) else { fail Failure { label: "step_root" } }
+        ids.push(i)
+        if row.root == "Steps.directed" { skip = row.kinds.contains(rfl) && !row.traced.contains(rfl) }
+        if row.root == "Steps.anonymous" { hit = row.traced.contains(rfl) }
+    }
+    ensure(skip && hit && ids.len() == index.roots.len() && negative_cases(mut snap.env, ids)? == ids.len(), "step_controls")?
+    let denied = 0u64
+    for control in step_controls()? {
+        if control.phase == "axiom" {
+            policy_control("$STEPS/${control.kind}.ndjson", control.expect)?
+            denied += 1
+        } else { ensure(control.phase == "elaboration", "step_phase")? }
+    }
+    ensure(denied == 2, "step_denied")?
+    let head = "{\"source_sha256\":\"${file_key("tests/Steps.lean")?}\",\"index_sha256\":\"${file_key("$STEPS/index.json")?}\",\"export_sha256\":\"${file_key("$STEPS/kernel.ndjson")?}\""
+    "$head,\"roots\":${ids.len()},\"checked\":${snap.count},\"theorems\":$theorems,\"rejected_mutants\":${oracle.mutants},\"pairs\":${std.json.encode(pairs)},\"kinds\":${kinds.len()},\"traced\":${traces.len()},\"skipped_branch_control\":true,\"axioms_rejected\":$denied,\"elaboration_errors\":1}"
+}

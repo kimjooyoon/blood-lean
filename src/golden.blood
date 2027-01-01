@@ -178,6 +178,7 @@ priv fn command_anchors() -> Vec<CommandAnchor>
 priv fn golden_unit(tmp: str, query: str) -> str
     needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError, std.json.Bad } {
+    ensure(!query.is_empty(), "unit_query")?
     let rows = witnesses()?
     for row in rows {
         if row.root != query && !row.kinds.contains(query) && !row.extra.contains(query) { continue }
@@ -192,8 +193,19 @@ priv fn golden_unit(tmp: str, query: str) -> str
         if row.kinds.contains(query) { return evidence }
         break evidence
     } else { "" }
+    let aux = for pin in category_spec()? { if pin.kinds.contains(query) { break true } } else { false }
+    if aux {
+        let e = aux_evidence()?
+        let phase = aux_phase(e, query)
+        if phase == "linked" { return witness_unit(tmp, query)? }
+        if phase == "controls" || phase == "proof" && !e.local_proof.contains(query) {
+            let .Some(hit) = step_unit(tmp, query)? else { fail Failure { label: "step_missing" } }
+            return hit.clone()
+        }
+    }
     if surface_unit(tmp, query)? is .Some(result) { return result.clone() }
     if !local.is_empty() { return local }
+    if step_unit(tmp, query)? is .Some(result) { return result.clone() }
     if category_unit(query)? is .Some(result) { return result.clone() }
     witness_unit(tmp, query)?
 }

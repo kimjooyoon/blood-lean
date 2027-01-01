@@ -1,0 +1,118 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct ContextCase {
+    target: str,
+    donor: str,
+    form: u64,
+    tail: str,
+}
+
+priv fn context_case(snap: Snapshot, target: str, donor: str, form: u64) -> ContextCase fails { Failure } {
+    let .Some(i) = lookup(snap, target) else { fail Failure { label: "context_target" } }
+    let .Some(j) = lookup(snap, donor) else { fail Failure { label: "context_donor" } }
+    let a = snap.env.decls[i]
+    let b = snap.env.decls[j]
+    ensure(a.kind == leaner.DECL_THM && b.kind == leaner.DECL_THM && a.lparams_len == 0 &&
+        b.lparams_len == 0 && form <= 6 && (i == j || form == 0), "context_domain")?
+    let n = snap.env.names.len()
+    let next = snap.env.base_exprs.len()
+    let ty = leaner.expr_index(a.type_expr.to_u64())
+    let proof = leaner.expr_index(b.value_expr.to_u64())
+    let tail = "{\"in\":$n,\"str\":{\"pre\":0,\"str\":\"bloodLeanPairTrial\"}}\n"
+    let result = proof
+    if form > 0 {
+        let body = proof
+        if form <= 2 {
+            tail.push("{\"ie\":$next,\"bvar\":0}\n")
+            body = next
+            next += 1
+        }
+        let value = if form >= 5 { ty } else { proof }
+        if form % 2 == 1 {
+            tail.push("{\"ie\":$next,\"lam\":{\"binderInfo\":\"default\",\"body\":$body,\"name\":0,\"type\":$ty}}\n")
+            result = next + 1
+            tail.push("{\"ie\":$result,\"app\":{\"arg\":$value,\"fn\":$next}}\n")
+        } else {
+            result = next
+            tail.push("{\"ie\":$result,\"letE\":{\"body\":$body,\"name\":0,\"nondep\":false,\"type\":$ty,\"value\":$value}}\n")
+        }
+    }
+    tail.push("{\"thm\":{\"all\":[$n],\"levelParams\":[],\"name\":$n,\"type\":$ty,\"value\":$result}}\n")
+    ContextCase { target: target.clone(), donor: donor.clone(), form, tail: move tail }
+}
+
+priv fn context_result(input: [u8], c: ContextCase, expected: u64) -> str
+    needs { std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { Failure, leaner.KernelError } {
+    let parser = leaner.StreamParser.new(input.len() + c.tail.len())
+    parser.feed_chunk(input)?
+    parser.feed_chunk(std.bytes.of_str(c.tail))?
+    let env = leaner.StreamParser.finish(move parser)?
+    ensure(env.decls.len() == expected, "context_size")?
+    let result = try {
+        let snap = checked_env(move env)?
+        if snap.count == expected && attest(snap, ["bloodLeanPairTrial"]).status == "verified" { "1" } else { "?" }
+    } catch {
+        e => {
+            if e.kind != "TypeMismatch" || !e.msg.starts_with("in bloodLeanPairTrial (thm): ") {
+                fail Failure { label: "context_unknown ${e.kind} ${e.msg}" }
+            }
+            if e.msg.ends_with("application argument type mismatch") { "A" }
+            else if e.msg.ends_with("let-binding value type mismatch") { "L" }
+            else if e.msg.ends_with("value type is not definitionally equal to declared type") { "0" }
+            else { "?" }
+        },
+    }
+    result
+}
+
+priv fn context_suite(tmp: str, pin: TransferPin) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let name = pin.module.clone()
+    let roots = scoped_export(tmp, name)?
+    let path = "$STORE/$name.ndjson"
+    let input = std.sys.Fs.read_regular_bounded_nofollow(path, EXPORT_LIMIT)?
+    ensure(roots.len() == pin.roots && hex32(std.crypto.sha256(input.view_of())) == pin.export_sha256, "context_input")?
+    let snap = fixture_snapshot(leaner.parse_ndjson(input.view_of())?, false)?
+    let cases = Vec.new<ContextCase>()
+    let expect = ""
+    for target in roots {
+        for donor in roots {
+            cases.push(context_case(snap, target, donor, 0)?)
+            expect.push(if target == donor { "1" } else { "0" })
+        }
+        for form in 1..7 { cases.push(context_case(snap, target, target, form)?) }
+        expect.push("1111AL")
+    }
+    let manifest = "$tmp/$name-contexts.json"
+    std.sys.write_text(manifest, std.json.encode(cases))?
+    ensure(file_key(manifest)? == pin.contexts_sha256, "context_fixture $name")?
+    let oracle = invoke(REF, ["--contexts",path.clone(),manifest.clone()], 0)?
+    ensure(oracle == "$expect\n" && expect.len() == cases.len() && file_key(path)? == pin.export_sha256, "context_oracle")?
+    let rows = ""
+    for i in 0..cases.len() {
+        let c = cases[i]
+        let got = context_result(input.view_of(), c, snap.count + 1)?
+        if got.byte(0) != oracle.byte(i) {
+            fail Failure { label: "context ${c.target} ${c.donor} ${c.form} lean=${oracle[i..i+1]} blood=$got" }
+        }
+        rows.push(got)
+    }
+    ensure(rows == expect && hex32(std.crypto.sha256(rows)) == pin.verdicts_sha256, "context_verdicts")?
+    let n = roots.len()
+    let head = "{\"module\":\"$name\",\"roots\":$n,\"export_sha256\":\"${pin.export_sha256}\",\"cases_sha256\":\"${file_key(manifest)?}\""
+    "$head,\"verdicts_sha256\":\"${hex32(std.crypto.sha256(rows))}\",\"trials\":${cases.len()},\"matched\":${rows.len()},\"direct\":${n*n},\"identity_app\":$n,\"identity_let\":$n,\"constant_app\":$n,\"constant_let\":$n,\"invalid_unused_argument\":$n,\"invalid_unused_let\":$n}"
+}
+
+priv fn contexts(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let pins = std.json.decode<Vec<TransferPin>>(std.sys.Fs.read_text(SEMANTIC_PINS)?)?
+    ensure(pins.len() == 5 && pins[3].module == "Chain" && pins[4].module == "Budget", "context_pins")?
+    let a = context_suite(tmp, pins[3])?
+    let b = context_suite(tmp, pins[4])?
+    let head = r#"{"v":1,"scope":"WTN monomorphic roots in each verified export","lean":"parse same NDJSON suffix against immutable prefix, validate exact body then addDeclCore","blood":"parse prefix and suffix, validate_all from scratch for every trial","overlap":"direct duplicates WTN body transfer cells","order":"per target, donors then identity app, identity let, constant app, constant let, ill-typed unused argument, ill-typed unused let","codes":{"1":"accept","0":"declaration type mismatch","A":"application type mismatch","L":"let type mismatch"}"#
+    "$head,\"src_sha256\":\"${source_key()?}\",\"samples\":[$a,$b]}"
+}

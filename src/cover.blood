@@ -35,43 +35,60 @@ struct Minimum {
     minimum: u64,
 }
 
+@derive(Copy)
+struct CoverChoice {
+    cost: u64,
+    row: u64,
+}
+
+priv fn solve_cover(remaining: u64, bits: Vec<u64>, columns: Vec<Vec<u64>>, mut memo: Map<u64,CoverChoice>) -> u64 {
+    if memo.lookup(remaining) is .Some(hit) { return hit.cost }
+    let pivot = std.u64.trailing_zeros(remaining)
+    let todo = remaining & (remaining - 1)
+    while todo != 0 {
+        let k = std.u64.trailing_zeros(todo)
+        if columns[k].len() < columns[pivot].len() { pivot = k }
+        todo &= todo - 1
+    }
+    let best = CoverChoice { cost: columns.len() + 1, row: 0 }
+    for i in columns[pivot] {
+        let cost = 1 + solve_cover(remaining & ~bits[i], bits, columns, mut memo)
+        if cost < best.cost { best = CoverChoice { cost, row: i } }
+        if cost == 1 { break }
+    }
+    memo.insert(remaining, best)
+    best.cost
+}
+
 priv fn finish_cover(rows: Vec<Incidence>, active: Vec<u64>, mut chosen: Vec<u64>) -> Minimum fails { Failure } {
     ensure(active.len() <= 20, "cover_state_limit")?
     let bits = Vec.new<u64>()
-    for row in rows {
+    let columns = Vec.new<Vec<u64>>()
+    for _ in active { columns.push(Vec.new<u64>()) }
+    for i in 0..rows.len() {
         let mask = 0u64
-        for i in 0..active.len() {
-            if row.set.contains(active[i]) { mask |= 1u64 << i }
+        for k in 0..active.len() {
+            if !rows[i].set.contains(active[k]) { continue }
+            mask |= 1u64 << k
+            columns[k].push(i)
         }
         bits.push(mask)
     }
-    let states = 1u64 << active.len()
-    let cost = Vec.filled<u8>(states, 255)
-    let parent = Vec.filled<u32>(states, 0)
-    let pick = Vec.filled<u32>(states, 0)
-    cost[0] = 0
-    for s in 0..states {
-        if cost[s] == 255 { continue }
-        let step = cost[s] + 1
-        for i in 0..bits.len() {
-            let next = s | bits[i]
-            if cost[next] <= step { continue }
-            cost[next] = step
-            parent[next] = s.to_u32()
-            pick[next] = i.to_u32()
-        }
-    }
+    for col in columns { ensure(!col.is_empty(), "uncovered_kind")? }
+    let memo = Map.new<u64,CoverChoice>()
+    memo.insert(0, CoverChoice { cost: 0, row: 0 })
+    let remaining = (1u64 << active.len()) - 1
     let forced = chosen.len()
-    let s = states - 1
-    ensure(cost[s] != 255, "uncovered_kind")?
-    let size = forced + cost[s].to_u64()
-    while s > 0 {
-        chosen.push(rows[pick[s].to_u64()].index)
-        s = parent[s].to_u64()
+    let size = forced + solve_cover(remaining, bits, columns, mut memo)
+    while remaining != 0 {
+        let .Some(hit) = memo.lookup(remaining) else { fail Failure { label: "missing_choice" } }
+        ensure((remaining & bits[hit.row]) != 0, "empty_choice")?
+        chosen.push(rows[hit.row].index)
+        remaining &= ~bits[hit.row]
     }
     ensure(chosen.len() == size, "cover_size")?
     chosen.sort()
-    Minimum { reduced: forced, residual_kinds: active.len(), residual_rows: rows.len(), states, minimum: size }
+    Minimum { reduced: forced, residual_kinds: active.len(), residual_rows: rows.len(), states: memo.len(), minimum: size }
 }
 
 priv fn minimum_cover(input: Vec<Incidence>, width: u64, mut chosen: Vec<u64>) -> Minimum fails { Failure } {

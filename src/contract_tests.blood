@@ -31,6 +31,7 @@ test "agent graph" {
             }
         }
     }
+    assert seen.contains("semantics") && seen.contains("contexts") && seen.contains("steps") && seen.contains("implementations")
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
     assert seen.contains("surface") && seen.contains("controls") && seen.contains("imports")
@@ -211,4 +212,37 @@ test "registered alternatives require a proof and a matching syntax node" {
         Failure { label } => label == "alternative_node bad",
     }
     assert rejected
+}
+
+test "sparse cover on an even cycle" {
+    let rows = Vec.new<Incidence>()
+    for i in 0..12 { rows.push(Incidence { index: i, set: [i,(i+1)%12] }) }
+    let ids = Vec.new<u64>()
+    let cover = minimum_cover(rows, 12, mut ids)?
+    assert cover.minimum == 6 && ids.len() == 6 && cover.residual_kinds == 12
+    assert cover.states > 6 && cover.states < 4096
+    let seen = Set.new<u64>()
+    for id in ids {
+        for k in rows[id].set { assert seen.insert(k) }
+    }
+    assert seen.len() == 12
+}
+
+test "semantic gate rejects omissions, unknowns, flipped bits and unsafe fast accepts" {
+    let score = TransferScore {}
+    assert !transfer_pass(score, 0, 0, 0)
+    record_transfer(mut score, '1', '1', true)
+    assert !transfer_pass(score, 2, 1, 1)
+    record_transfer(mut score, '0', '0', false)
+    assert transfer_pass(score, 2, 1, 1)
+    assert !transfer_pass(score, 2, 2, 0)
+    record_transfer(mut score, '0', '0', true)
+    assert score.fast_disagreement == 1 && !transfer_pass(score, 3, 1, 2)
+    let bad = TransferScore {}
+    record_transfer(mut bad, '1', '0', false)
+    record_transfer(mut bad, '0', '1', true)
+    assert bad.false_accept == 1 && bad.false_reject == 1 && !transfer_pass(bad, 2, 1, 1)
+    record_transfer(mut bad, '1', '?', false)
+    record_transfer(mut bad, '-', '1', false)
+    assert bad.unknown == 2 && !transfer_pass(bad, 4, 2, 2)
 }

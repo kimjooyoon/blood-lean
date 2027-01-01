@@ -199,9 +199,9 @@ priv fn check_sources(tmp: str, roots: u64) -> str
     fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
     let plan = discover(tmp)?
     ensure(std.json.encode(plan) == std.sys.Fs.read_text(WITNESSES)?.trim(), "witness_drift")?
-    let index = std.json.decode<GoldIndex>(std.sys.Fs.read_text("$GOLD/index.json")?)?
+    let index = golden_usage()?
     let stats = plan.stats
-    ensure(plan.roots == roots && stats.registered == index.grammar.registered && stats.direct == index.grammar.seen, "witness_inventory")?
+    ensure(plan.roots == roots && stats.registered == index.registered && stats.direct == index.kinds.len(), "witness_inventory")?
     let checked = verify_cases(tmp, plan.selected, false)?
     let scope = "Init parser on exact source and name spans, theorem declarations only, rechecked compiled proofs"
     "{\"scope\":\"$scope\",\"manifest_sha256\":\"${file_key(WITNESSES)?}\",\"roots\":$roots,\"stats\":${std.json.encode(stats)},\"union\":${stats.direct + stats.extra},\"cover\":${std.json.encode(plan.cover)},\"checks\":${std.json.encode(checked)}}"

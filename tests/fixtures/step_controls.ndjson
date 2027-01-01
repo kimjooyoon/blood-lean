@@ -1,0 +1,3 @@
+{"kind":"Lean.Parser.Tactic.Grind.grind_ref__1","phase":"elaboration","source":"theorem Probe (a : Nat) (h : a = 0 ∨ a = 1) : a*a = a := by grind => cases a = 0 ∨ a = 1","expect":"Unexpected syntax"}
+{"kind":"Lean.Parser.Tactic.Grind.sorry","phase":"axiom","source":"theorem Probe : False := by sym => sorry","expect":"sorryAx"}
+{"kind":"Lean.Parser.Tactic.Grind.grindAdmit","phase":"axiom","source":"theorem Probe : False := by sym => admit","expect":"sorryAx"}

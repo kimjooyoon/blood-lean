@@ -73,7 +73,7 @@ private def check (data : Export.ExportedEnv) (roots : List Name) (direct : Bool
   validate m env roots
   return (← IO.monoNanosNow) - t
 
-private def pairOracle (path manifest : String) : IO Unit := do
+private def pairOracle (path manifest : String) (total : Bool) : IO Unit := do
   let data ← IO.FS.withFile path .read fun f => Export.parseStream (.ofHandle f)
   unless data.constMap.size == data.constOrder.size do throw <| IO.userError "duplicate"
   let report ← IO.ofExcept <| Json.parse (← IO.FS.readFile manifest)
@@ -91,10 +91,11 @@ private def pairOracle (path manifest : String) : IO Unit := do
   for target in thms do
     let mut row := ""
     for donor in thms do
-      if donor.levelParams.length != target.levelParams.length then
+      if !total && donor.levelParams.length != target.levelParams.length then
         row := row.push '-'
         continue
-      let levels := target.levelParams.map mkLevelParam
+      let levels := donor.levelParams.zipIdx.map fun (_, i) =>
+        (target.levelParams[i]?.map mkLevelParam).getD Level.zero
       let value := donor.value.instantiateLevelParams donor.levelParams levels
       let test := Declaration.thmDecl { target with name := testName, all := [testName], value }
       match env.addDeclCore 0 0 test (cancelTk? := none) with
@@ -104,8 +105,55 @@ private def pairOracle (path manifest : String) : IO Unit := do
     rows := rows.push row
   IO.println (Json.mkObj [("roots", toJson roots), ("rows", toJson rows)]).compress
 
+private structure ContextCase where
+  target : String
+  donor : String
+  form : Nat
+  tail : String
+  deriving FromJson
+
+private def contextOracle (path manifest : String) : IO Unit := do
+  let (_, st) ← IO.FS.withFile path .read fun h =>
+    Export.Parse.M.run Export.Parse.parseFile (.ofHandle h)
+  let data : Export.ExportedEnv := ⟨st.constMap, st.constOrder⟩
+  let trial := `bloodLeanPairTrial
+  unless data.constMap.size == data.constOrder.size && !data.constMap.contains trial do
+    throw <| IO.userError "context inventory"
+  let env ← ordered data (← mkEmptyEnvironment).toKernelEnv false
+  let tests : Array ContextCase ← IO.ofExcept <| (Json.parse (← IO.FS.readFile manifest)).bind fromJson?
+  let mut verdicts := ""
+  for c in tests do
+    let some (.thmInfo t) := st.constMap[c.target.toName]? | throw <| IO.userError "context target"
+    let some (.thmInfo d) := st.constMap[c.donor.toName]? | throw <| IO.userError "context donor"
+    unless t.levelParams.isEmpty && d.levelParams.isEmpty && c.form ≤ 6 &&
+        (c.form == 0 || t.name == d.name) do throw <| IO.userError "context domain"
+    let mut ext := st
+    for line in c.tail.splitOn "\n" do
+      if !line.isEmpty then
+        let (_, out) ← StateT.run (Export.Parse.parseItem line) ext
+        ext := out
+    let some (.thmInfo added) := ext.constMap[trial]? | throw <| IO.userError "context trial"
+    let val := if c.form ≥ 5 then t.type else d.value
+    let body := if c.form ≤ 2 then mkBVar 0 else d.value
+    let expect := if c.form == 0 then d.value else if c.form % 2 == 1 then
+        mkApp (mkLambda .anonymous .default t.type body) val
+      else mkLet .anonymous t.type val body
+    unless added.type == t.type && added.value == expect && added.levelParams.isEmpty &&
+        added.all == [trial] && ext.constOrder.size == st.constOrder.size + 1 do
+      throw <| IO.userError s!"context shape {c.target} {c.donor} {c.form}"
+    let tag ← match env.addDeclCore 0 0 (.thmDecl added) (cancelTk? := none) with
+      | .ok _ => pure '1'
+      | .error (.declTypeMismatch ..) => pure '0'
+      | .error (.appTypeMismatch ..) => pure 'A'
+      | .error (.letTypeMismatch ..) => pure 'L'
+      | .error ex => throw <| IO.userError (← ex.toMessageData {} |>.toString)
+    verdicts := verdicts.push tag
+  IO.println verdicts
+
 def main (args : List String) : IO Unit := do
-  if let ["--pairs", path, manifest] := args then return ← pairOracle path manifest
+  if let ["--contexts", path, manifest] := args then return ← contextOracle path manifest
+  if let ["--pairs", path, manifest] := args then return ← pairOracle path manifest false
+  if let ["--transfers", path, manifest] := args then return ← pairOracle path manifest true
   if let mode :: path :: names := args then
     if ["--environment", "--golden", "--witnesses", "--surface", "--library"].contains mode then
       let roots ← match mode, names with

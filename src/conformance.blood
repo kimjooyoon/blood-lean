@@ -162,6 +162,8 @@ priv fn conformance(tmp: str) -> str
     ensure(defeq_row(snap, "bl_identity", donors).code == "shape"
         && batch.status == "verified" && batch.checked == 257, "defeq_limits")?
     let extension = surface()?
+    let steps = step_tests(tmp)?
+    let grind = check_certificate(tmp, true)?
     let links = category_links(tmp, categories.covered)?
     ensure(extension == surface(false)?, "fixture_memory_disagreement")?
     let cert = check_certificate(tmp)?
@@ -178,7 +180,7 @@ priv fn conformance(tmp: str) -> str
     for batch in batches { roots += batch.inventory.roots }
     let sources = check_sources(tmp, roots)?
     let head = r#"{"v":1,"library_source":"Lean 4.34.1 import Init, Std, Lean grouped by module owner including generated and private theorems","overlap":"dependency closures overlap, roots disjoint","reference":"ordered Kernel.Environment.addDeclCore, all declarations","arena_scope":"archived downloadable good/bad only, allow typed axioms, no sum across rounds","controls":["deep application type mismatch","restricted deployment axioms","typed name components","universe position","opaque boundary","CLI and MCP conversion","surface compact and default checks agree"],"pairs":"Lean addDeclCore with transplanted proof vs Blood definitional equality, directed, same snapshot, distinct arities excluded""#
-    "$head,\"src_sha256\":\"${source_key()?}\",\"memo\":$memo,\"categories\":${std.json.encode(categories)},\"category_links\":$links,\"golden\":$small,\"surface\":$extension,\"bv_check\":$cert,\"source_witnesses\":$sources,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
+    "$head,\"src_sha256\":\"${source_key()?}\",\"memo\":$memo,\"categories\":${std.json.encode(categories)},\"category_links\":$links,\"golden\":$small,\"surface\":$extension,\"bv_check\":$cert,\"steps\":$steps,\"grind_bv_check\":$grind,\"source_witnesses\":$sources,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
 }
 
 @derive(std.Json)
@@ -209,11 +211,18 @@ priv fn audit_pairs(snap: Snapshot, roots: Vec<str>, lines: str) -> PairStats
         for j in 0..n {
             let b = r.verdicts.byte(j)
             let a = ref.rows[i].byte(j)
+            ensure(a == '0' || a == '1', "oracle_bit")?
+            if b == '-' {
+                let .Some(t) = lookup(snap, target) else { fail Failure { label: "pair_target" } }
+                let .Some(d) = lookup(snap, roots[j]) else { fail Failure { label: "pair_donor" } }
+                ensure(snap.env.decls[t].lparams_len != snap.env.decls[d].lparams_len, "pair_arity")?
+                counts.arity_mismatch += 1
+                continue
+            }
             if a != b { fail Failure { label: "matrix $target ${roots[j]} oracle=$a blood=$b" } }
             if i == j { ensure(b == '1', "reflexivity")?; counts.self_checks += 1 }
             else if b == '1' { counts.accepted_swaps += 1 }
             else if b == '0' { counts.rejected_swaps += 1 }
-            else { ensure(b == '-', "verdict")?; counts.arity_mismatch += 1 }
         }
     }
     counts

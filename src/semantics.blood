@@ -1,0 +1,201 @@
+namespace blood_lean
+
+const SEMANTIC_PINS: str = "tests/fixtures/semantics.json"
+
+@derive(std.Json)
+struct TransferPin {
+    module: str,
+    roots: u64,
+    accept: u64,
+    reject: u64,
+    export_sha256: str,
+    oracle_sha256: str,
+    rows_sha256: str,
+    contexts_sha256: str = "",
+    verdicts_sha256: str = "",
+}
+
+@derive(std.Json)
+struct TransferScore {
+    trials: u64 = 0,
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    false_accept: u64 = 0,
+    false_reject: u64 = 0,
+    unknown: u64 = 0,
+    arity_changed: u64 = 0,
+    fast_attempted: u64 = 0,
+    fast_accepted: u64 = 0,
+    fast_disagreement: u64 = 0,
+}
+
+priv fn record_transfer(mut score: TransferScore, ref: u8, actual: u8, fast: bool) {
+    score.trials += 1
+    if fast {
+        score.fast_accepted += 1
+        if actual != '1' { score.fast_disagreement += 1 }
+    }
+    if (ref != '1' && ref != '0') || (actual != '1' && actual != '0') { score.unknown += 1 }
+    else if actual != ref {
+        if actual == '1' { score.false_accept += 1 }
+        else { score.false_reject += 1 }
+    } else if actual == '1' { score.accepted += 1 }
+    else { score.rejected += 1 }
+}
+
+priv fn transfer_pass(s: TransferScore, expected: u64, positive: u64, negative: u64) -> bool {
+    expected > 0 && positive + negative == expected && s.trials == expected &&
+    s.accepted == positive && s.rejected == negative && s.false_accept == 0 &&
+    s.false_reject == 0 && s.unknown == 0 && s.fast_disagreement == 0
+}
+
+priv fn body_trial(mut tc: leaner.TypeChecker, env: leaner.Env, target: leaner.DeclEntry,
+                   donor: leaner.DeclEntry) -> (bool, bool) fails { leaner.KernelError } {
+    let i = target.lparams_off.to_u64()
+    let j = donor.lparams_off.to_u64()
+    let a = env.decl_lparams_pool.view_of()[i..i+target.lparams_len.to_u64()]
+    let b = env.decl_lparams_pool.view_of()[j..j+donor.lparams_len.to_u64()]
+    tc.reset(std.u32.MAX, a)
+    let same = a.len() == b.len()
+    let proof = donor.value_expr
+    if !b.is_empty() {
+        let args = Vec.with_capacity<u32>(b.len())
+        for k in 0..b.len() {
+            if k >= a.len() { args.push(leaner.LevelStore.mk_zero()) }
+            else {
+                if a[k] != b[k] { same = false }
+                args.push(tc.ls.mk_param(env, a[k]))
+            }
+        }
+        if !same { proof = tc.es.subst_level_params(mut tc.ls, env, proof, b, args.view_of()) }
+    }
+    let actual = tc.infer_type(env, proof, false)?
+    (tc.is_def_eq(env, actual, target.type_expr)?, same)
+}
+
+priv fn transfer_matrix(snap: Snapshot, pin: TransferPin, oracle: PairOracle, lhs: str, rhs: str) -> str
+    fails { Failure } {
+    let n = pin.roots
+    ensure(n > 0 && oracle.rows.len() == n && oracle.roots.len() == n && pin.accept + pin.reject == n*n, "transfer_size")?
+    let ids = Vec.new<u64>()
+    let selected = !lhs.is_empty()
+    for i in 0..n {
+        let root = oracle.roots[i]
+        let .Some(id) = lookup(snap, root) else { fail Failure { label: "transfer_missing $root" } }
+        ensure(snap.env.decls[id].kind == leaner.DECL_THM && !ids.contains(id) &&
+               oracle.rows[i].len() == n && oracle.rows[i].byte(i) == '1', "transfer_index $root")?
+        ids.push(id)
+    }
+    let tc = leaner.TypeChecker.new(snap.env)
+    let hc = leaner.Hc.for_region(snap.env, .None, leaner.Window.none())
+    let score = TransferScore {}
+    let verdict = std.crypto.Sha256.new()
+    let want = std.crypto.Sha256.new()
+    for i in 0..n {
+        if selected && oracle.roots[i] != lhs { continue }
+        let row = ""
+        let target = snap.env.decls[ids[i]]
+        for j in 0..n {
+            if selected && oracle.roots[j] != rhs { continue }
+            let body = snap.env.decls[ids[j]]
+            let ref = oracle.rows[i].byte(j)
+            let (yes, direct) = try {
+                body_trial(mut tc, snap.env, target, body)?
+            } catch { e => { fail Failure { label: "transfer_error ${pin.module} ${oracle.roots[i]} ${oracle.roots[j]} ${e.kind}" } } }
+            if target.lparams_len != body.lparams_len { score.arity_changed += 1 }
+            let fast = false
+            if direct {
+                let trial = target
+                trial.value_expr = body.value_expr
+                score.fast_attempted += 1
+                fast = hc.check_decl(snap.env, trial, std.u32.MAX - 1)
+            }
+            let actual = if yes { '1' } else { '0' }
+            record_transfer(mut score, ref, actual, fast)
+            if actual != ref || fast && !yes {
+                fail Failure { label: "transfer_disagreement ${pin.module} ${oracle.roots[i]} ${oracle.roots[j]} ${std.json.encode(score)}" }
+            }
+            if selected {
+                let accepted = ref == '1'
+                return "{\"module\":${std.json.encode(pin.module)},\"target\":${std.json.encode(lhs)},\"donor\":${std.json.encode(rhs)},\"lean\":$accepted,\"blood\":$yes,\"fast_attempt\":$direct,\"fast_accept\":$fast}"
+            }
+            row.push(if yes { "1" } else { "0" })
+        }
+        verdict.update("$row\n")
+        want.update("${oracle.rows[i]}\n")
+    }
+    ensure(!selected, "transfer_roots")?
+    let actual = hex32(verdict.finish())
+    let expected = hex32(want.finish())
+    ensure(actual == expected && expected == pin.rows_sha256 && transfer_pass(score, n*n, pin.accept, pin.reject) && score.fast_attempted >= n, "transfer_score")?
+    "{\"pin\":${std.json.encode(pin)},\"checked\":${snap.count},\"score\":${std.json.encode(score)},\"lean_rows_sha256\":\"$expected\",\"blood_rows_sha256\":\"$actual\"}"
+}
+
+priv fn scoped_export(tmp: str, name: str) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
+    ensure(name == "Chain" || name == "Budget", "wtn_dataset")?
+    if !std.sys.Fs.exists(STORE)? { std.sys.Fs.create_dir_mode(STORE, 448)? }
+    let src = wtn_source(name)
+    let data = std.sys.Fs.read_text(src.file)?
+    let roots = inventory(name, data, src.target)?
+    let tools = "${file_key(EXPORTER)?} ${invoke("lean", ["--version"], 0)?.trim()}"
+    let key = hex32(std.crypto.sha256("pack2 ${hex32(std.crypto.sha256(data))} $tools ${std.json.encode(roots)}"))
+    let _ = prepare(tmp, name, data, roots, key)?
+    move roots
+}
+
+priv fn transfer_sample(tmp: str, pin: TransferPin, lhs: str, rhs: str) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let name = pin.module.clone()
+    let file = ".build/$name/kernel.ndjson"
+    let raw = ""
+    if name == "Chain" || name == "Budget" {
+        let roots = scoped_export(tmp, name)?
+        file = "$STORE/$name.ndjson"
+        let manifest = "$tmp/$name.json"
+        std.sys.write_text(manifest, "{\"roots\":${std.json.encode(roots)}}")?
+        raw = invoke(REF, ["--transfers",file.clone(),manifest], 0)?
+    } else {
+        raw = std.sys.Fs.read_text(".build/$name/pairs.json")?
+    }
+    ensure(hex32(std.crypto.sha256(raw)) == pin.oracle_sha256, "oracle_drift $name")?
+    let snap = fixture_snapshot(stream_witness(file, pin.export_sha256)?, false)?
+    transfer_matrix(snap, pin, std.json.decode<PairOracle>(raw)?, lhs, rhs)?
+}
+
+struct TransferQuery {
+    mode: str,
+    target: str = "",
+    donor: str = "",
+}
+
+priv fn semantics(tmp: str, query: TransferQuery) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let mode = query.mode
+    let pins = std.json.decode<Vec<TransferPin>>(std.sys.Fs.read_text(SEMANTIC_PINS)?)?
+    let ids = ["golden","surface","step-tests","Chain","Budget"]
+    ensure(pins.len() == ids.len() && std.sys.Fs.read_text("lean-toolchain")?.trim() == "leanprover/lean4:v4.34.1", "transfer_version")?
+    let samples = ""
+    let total = 0u64
+    let accept = 0u64
+    let reject = 0u64
+    for i in 0..ids.len() {
+        let pin = pins[i]
+        ensure(pin.module == ids[i], "transfer_inventory")?
+        if mode == "public" && i >= 3 { continue }
+        if mode != "all" && mode != "public" && mode != pin.module { continue }
+        let row = transfer_sample(tmp, pin, query.target, query.donor)?
+        if !query.target.is_empty() { return row }
+        if !samples.is_empty() { samples.push(",") }
+        samples.push(row)
+        total += pin.roots * pin.roots
+        accept += pin.accept
+        reject += pin.reject
+    }
+    ensure(total > 0 && total == accept + reject, "transfer_set")?
+    let head = r#"{"v":1,"lean":"4.34.1","domain":"all ordered theorem body transfers within each pinned verified environment","universe":"positionally instantiate donor parameters, surplus donor levels become zero","oracle":"Lean Kernel.Environment.addDeclCore, fresh theorem per cell","blood":"infer_type with checking, reset per cell, is_def_eq against target, audit fast accepts for identical parameter lists","digest":"ASCII verdict rows in root order, LF per row","universal_equivalence":"unproved""#
+    "$head,\"src_sha256\":\"${source_key()?}\",\"manifest_sha256\":\"${file_key(SEMANTIC_PINS)?}\",\"trials\":$total,\"matched\":$total,\"accepted\":$accept,\"rejected\":$reject,\"samples\":[$samples]}"
+}

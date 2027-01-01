@@ -121,11 +121,15 @@ private def scanSources (file : String) : IO Unit := do
   unsafe enableInitializersExecution
   let env ← importModules #[{module := `Init}] {} (loadExts := true)
   let mut registered : NameSet := {}
-  for cat in [`command, `term, `tactic] do
-    let some spec := Parser.getParserCategory? env cat | throw <| IO.userError "category"
+  for (_, spec) in (Parser.parserExtension.getState env).categories.toList do
     registered := spec.kinds.foldl (fun old k _ => old.insert k) registered
-  let baseline ← IO.ofExcept <| Json.parse (← IO.FS.readFile "tests/fixtures/syntax.json")
-  let direct : Array String ← IO.ofExcept <| fromJson? baseline
+  let baseline ← IO.ofExcept <| Json.parse (← IO.FS.readFile ".build/golden/usage.json")
+  let items : Array Json ← IO.ofExcept <| baseline.getObjValAs? _ "kinds"
+  let mut direct : Std.HashSet String := {}
+  for item in items do
+    let kind : String ← IO.ofExcept <| item.getObjValAs? _ "kind"
+    direct := direct.insert kind
+  unless direct.size == items.size do throw <| IO.userError "duplicate usage"
   let rows ← IO.FS.Handle.mk file .read
   let mut current := ""
   let mut ctx := Parser.mkInputContext "" ""
@@ -306,9 +310,10 @@ private structure Control where
   expect : String
   deriving FromJson, ToJson
 
-private def controlRows : IO (Array Control) := do
-  let diagnostics ← IO.FS.lines "tests/fixtures/diagnostics.ndjson"
-  let cases := diagnostics ++ (← IO.FS.lines "tests/fixtures/parser.ndjson")
+private def controlRows (steps : Bool) : IO (Array Control) := do
+  let cases ← if steps then IO.FS.lines "tests/fixtures/step_controls.ndjson" else do
+    let diagnostics ← IO.FS.lines "tests/fixtures/diagnostics.ndjson"
+    pure (diagnostics ++ (← IO.FS.lines "tests/fixtures/parser.ndjson"))
   cases.mapM fun line => IO.ofExcept <| (Json.parse line).bind fromJson?
 
 private partial def matchesForm (ctx : Parser.InputContext) (s : Syntax) (c : Control) : Bool := Id.run do
@@ -332,10 +337,12 @@ private def stableOutput (cmd : Syntax) (text : String) : IO String := do
     return "Lean.Elab.Command.elabCheck"
   return line
 
-private def certificate (dir : System.FilePath) : IO Unit := do
-  let some c := (← controlRows).find? (·.kind == "Lean.Parser.Tactic.bvCheck")
+private def certificate (dir : System.FilePath) (grind : Bool) : IO Unit := do
+  let some c := (← controlRows false).find? (·.kind == "Lean.Parser.Tactic.bvCheck")
     | throw <| IO.userError "missing bvCheck"
-  let source := "import Std.Tactic.BVDecide\n" ++ c.source
+  let kind := if grind then "Lean.Parser.Tactic.Grind.bvCheck" else c.kind
+  let src := if grind then c.source.replace "by bv_check" "by grind => bv_check" else c.source
+  let source := "import Std.Tactic.BVDecide\n" ++ src
   let ctx := Parser.mkInputContext source (dir / "Carry.lean").toString
   unsafe enableInitializersExecution
   let (head, start, log) ← Parser.parseHeader ctx
@@ -349,7 +356,7 @@ private def certificate (dir : System.FilePath) : IO Unit := do
     let st ← Elab.IO.processCommands ctx start (Elab.Command.mkState base msgs {})
     let errors := st.commandState.messages.toList.filter (·.severity == .error)
     let env := st.commandState.env
-    unless st.commands.any (fun cmd => (visitSyntax cmd {}).toList.any (·.toString == c.kind)) do
+    unless st.commands.any (fun cmd => (visitSyntax cmd {}).toList.any (·.toString == kind)) do
       throw <| IO.userError "bvCheck parser"
     if bad then
       let [err] := errors | throw <| IO.userError s!"bvCheck error count {errors.length}"
@@ -365,19 +372,18 @@ private def certificate (dir : System.FilePath) : IO Unit := do
           dumpMetadata
           dumpConstant `Probe
 
-private def controls (dir : System.FilePath) (only : String) : IO Unit := do
+private def controls (dir : System.FilePath) (only : String) (steps : Bool) : IO Unit := do
   unsafe enableInitializersExecution
   let init := Parser.mkInputContext "" "Control.lean"
   let (head, _, msgs) ← Parser.parseHeader init
   let (base, msgs) ← Elab.processHeader head {} msgs init (mainModule := `Control)
   if msgs.hasErrors then throw <| IO.userError "control imports"
   let mut registered : Std.HashMap String Name := {}
-  for cat in [`command, `term, `tactic] do
-    let some spec := Parser.getParserCategory? base cat | throw <| IO.userError "category"
+  for (cat, spec) in (Parser.parserExtension.getState base).categories.toList do
     registered := spec.kinds.foldl (fun acc k _ => acc.insert k.toString cat) registered
   let mut seen : Std.HashSet String := {}
   let mut checked := #[]
-  for c in ← controlRows do
+  for c in ← controlRows steps do
     if !only.isEmpty && only != c.kind then continue
     let some cat := registered[c.kind]? | throw <| IO.userError s!"not registered {c.kind}"
     unless !seen.contains c.kind && !c.expect.isEmpty do
@@ -474,7 +480,7 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
     (ctx : Parser.InputContext) (msgs : MessageLog) : IO Unit := do
   let mut roots := #[]
   let mut rows := #[]
-  let cases ← controlRows
+  let cases ← controlRows false
   let mut generated := #[]
   for (n, ci) in env.constants.map₂ do
     if ci.isTheorem && [`Surface.Unsigned.UInt8, `Surface.Signed.Int8].contains n.getPrefix then
@@ -604,6 +610,66 @@ private def categories (line : Nat) : IO Unit := do
   if shapes.isEmpty then throw <| IO.userError "category line"
   IO.println (Json.mkObj [("registry", .arr registry), ("shapes", toJson shapes)]).compress
 
+private abbrev Span := Name × Nat × Nat
+
+private def keyOf (s : Syntax) : Option Span := do
+  let .node _ k _ := s | none
+  return (k, (← s.getPos?).byteIdx, (← s.getTailPos?).byteIdx)
+
+private partial def traceSpans (t : Elab.InfoTree) (acc : Std.HashSet Span) : Std.HashSet Span :=
+  match t with
+  | .context _ t => traceSpans t acc
+  | .node i cs =>
+    let more := match i with
+      | .ofTacticInfo _ | .ofMacroExpansionInfo _ | .ofTermInfo _ | .ofCommandInfo _ =>
+        if let some p := keyOf i.stx then acc.insert p else acc
+      | _ => acc
+    cs.foldl (fun out c => traceSpans c out) more
+  | .hole _ => acc
+
+private partial def stepKinds (keys : NameSet) (hits : Std.HashSet Span) (s : Syntax)
+    (acc : NameSet × NameSet) : NameSet × NameSet := Id.run do
+  let .node _ k children := s | return acc
+  if quotation k then return acc
+  let mut (used, traced) := acc
+  if keys.contains k then
+    used := used.insert k
+    if let some p := keyOf s then
+      if hits.contains p then traced := traced.insert k
+  return children.foldl (fun out child => stepKinds keys hits child out) (used, traced)
+
+private def stepsIndex (base : Environment) (st : Elab.Frontend.State) (ctx : Parser.InputContext) : IO (Array Name × Json) := do
+  let mut reg : NameSet := {}
+  for (cat, spec) in (Parser.parserExtension.getState base).categories.toList do
+    if [`command, `term, `tactic].contains cat then continue
+    reg := spec.kinds.foldl (fun a k _ => a.insert k) reg
+  let trees := st.commandState.infoState.trees
+  let spans := trees.foldl (fun a t => traceSpans t a) {}
+  let env := st.commandState.env
+  let mut roots := #[]
+  let mut rows := #[]
+  for cmd in st.commands do
+    let (kinds, traced) := stepKinds reg spans cmd ({}, {})
+    let ns := theoremNames cmd #[] `Steps
+    if ns.size > 1 then throw <| IO.userError "compound proof"
+    if kinds.isEmpty && ns.isEmpty then continue
+    let some pos := cmd.getPos? | throw <| IO.userError "position"
+    let line := (ctx.fileMap.toPosition pos).line
+    let root ← if let some n := ns[0]? then do
+        unless (env.constants.map₂.contains n && (env.find? n).any (·.isTheorem)) do
+          throw <| IO.userError s!"proof {n}"
+        pure n.toString
+      else pure ""
+    roots := roots ++ ns
+    rows := rows.push <| Json.mkObj [("root", toJson root), ("line", toJson line),
+      ("kinds", toJson ((kinds.toList.map Name.toString).mergeSort)),
+      ("traced", toJson ((traced.toList.map Name.toString).mergeSort))]
+  unless !roots.isEmpty && roots.toList.eraseDups.length == roots.size do throw <| IO.userError "step roots"
+  let actual := env.constants.map₂.foldl (fun a n c =>
+    if c.isTheorem && n.getPrefix == `Steps then a.insert n else a) ({} : NameSet)
+  unless actual.toList.length == roots.size && roots.all actual.contains do throw <| IO.userError "step inventory"
+  return (roots, Json.mkObj [("rows", .arr rows), ("roots", toJson (roots.map Name.toString))])
+
 private def exampleSource (path : String) (mod : Name) (target : Option System.FilePath) : IO Unit := do
   let ctx := Parser.mkInputContext (← IO.FS.readFile path) path
   let opts := ({} : Options).setBool `warningAsError target.isSome
@@ -615,6 +681,13 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
     for m in st.commandState.messages.toList do IO.eprintln (← m.toString)
     throw <| IO.userError "source elaboration"
   let env := st.commandState.env
+  if mod == `Steps && target.isSome then
+    let (roots, index) ← stepsIndex base st ctx
+    IO.FS.writeFile (target.get! / "index.json") (index.compress ++ "\n")
+    return ← smallExport env do
+      initState env
+      dumpMetadata
+      for n in roots do dumpConstant n
   if mod == `Surface then
     if let some dir := target then return ← surface dir env st.commands ctx st.commandState.messages
   let syntaxKinds := st.commands.foldl (fun ks s => visitSyntax s ks) ({} : NameSet)
@@ -645,8 +718,11 @@ def main (args : List String) : IO Unit := do
   if let ["--ranges", file] := args then return ← dumpRanges file
   if let ["--scan", file] := args then return ← scanSources file
   if let ["--witnesses", file] := args then return ← exportCases file
-  if let ["--certificate", dir] := args then return ← certificate dir
-  if let ["--controls", dir, query] := args then return ← controls dir query
+  if let ["--certificate", dir] := args then return ← certificate dir false
+  if let ["--grind-certificate", dir] := args then return ← certificate dir true
+  if let ["--controls", dir, query] := args then return ← controls dir query false
+  if let ["--step-controls", dir, query] := args then return ← controls dir query true
+  if let ["--steps", dir] := args then return ← exampleSource "tests/Steps.lean" `Steps (some dir)
   if let ["--surface", dir] := args then return ← exampleSource "tests/Surface.lean" `Surface (some dir)
   if let ["--golden", dir] := args then return ← exampleSource "tests/Golden.lean" `Golden (some dir)
   if let ["--usage", mod, path] := args then return ← exampleSource path mod.toName none

@@ -109,12 +109,13 @@ priv fn policy_control(file: str, expected: str)
     ensure(r.status == "rejected" && r.code == "UnpermittedAxiom" && r.detail.contains("in $expected (axiom)"), "policy_axiom $expected")?
 }
 
-priv fn check_certificate(tmp: str) -> str
+priv fn check_certificate(tmp: str, grind: bool = false) -> str
     needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, Failure } {
     let file = "$tmp/certificate.ndjson"
     let axiom = "Probe._native.bv_decide.ax_1"
-    let _ = invoke("/usr/bin/env", ["-u","LEAN_PATH",EXPORTER,"--certificate",tmp.clone()], 0)?
+    let mode = if grind { "--grind-certificate" } else { "--certificate" }
+    let _ = invoke("/usr/bin/env", ["-u","LEAN_PATH",EXPORTER,mode,tmp.clone()], 0)?
     policy_control(file, axiom)?
     std.sys.Fs.remove(file)?
     "{\"sha256\":\"${file_key(CERTIFICATE)?}\",\"lean\":\"accepted\",\"corrupt\":\"rejected\",\"deployment\":\"UnpermittedAxiom\",\"axiom\":\"$axiom\"}"
@@ -370,7 +371,11 @@ priv fn surface(compact: bool = true) -> str
     observed_forms.sort()
     ensure(observed_forms == spec.mapped && mapped.len() == observed_forms.len() && mapped.len() == counts.lexical + counts.normalized + counts.quotation, "form_coverage")?
     ensure(std.json.encode(present) == std.json.encode(spec.proof) && std.json.encode(other) == std.json.encode(spec.commands), "surface_drift")?
-    ensure(direct == plan.stats.direct && imported == plan.stats.extra && registry.len() == plan.stats.registered
+    let gold = golden_usage()?
+    let gold_main = 0u64
+    for k in gold.kinds { if main_category(k.category) { gold_main += 1 } }
+    ensure(direct == gold_main && plan.stats.direct == gold.kinds.len() && linked.len() == plan.stats.extra
+        && registry.len() == 616 && plan.stats.registered == gold.registered
         && controls_seen + overlap + installed + mapped.len() + effect_hits == tests.len()
         && effect_hits == effects.len() && installed == aliases.len() && installed <= paired.len(), "registry_count")?
     let total = direct + imported + present.len() + other.len()

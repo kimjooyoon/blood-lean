@@ -2,7 +2,7 @@ namespace blood_lean
 
 priv fn source_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let files: Vec<str> = ["ExportRoots.lean","KernelRef.lean","Makefile","lean-toolchain","package.blood",
-                           "tests/Golden.lean","tests/Surface.lean",SURFACE_SPEC,CATEGORY_SPEC,DIAGNOSTICS,PARSER_SPEC,CERTIFICATE,"tests/fixtures/syntax.json",WITNESSES,"tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
+                           "tests/Golden.lean","tests/Surface.lean","tests/Steps.lean","tests/fixtures/steps.sha256","tests/fixtures/step_controls.ndjson",SEMANTIC_PINS,SURFACE_SPEC,CATEGORY_SPEC,DIAGNOSTICS,PARSER_SPEC,CERTIFICATE,"tests/fixtures/syntax.json",WITNESSES,"tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
     for dir in ["src", "scripts"] {
         for entry in std.sys.Fs.list(dir)? {
             if !entry.hidden { files.push("$dir/${entry.name}") }
@@ -122,11 +122,58 @@ priv fn check_branches(branches: leaner.BranchAudit, decls: u64) -> bool {
         && shadow.fired == shadow.compared && shadow.fired > 0 && shadow.skipped > 0
 }
 
+priv fn semantic_report(data: str, hash: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let run = std.json.Cursor.new(data)
+    for part in ["semantics","contexts"] {
+        ensure(run.field("${part}_sha256")?.as_str()? == file_key("bench/$part.json")?, "stale_$part")?
+    }
+    let matrix = std.json.Cursor.new(std.sys.Fs.read_text("bench/semantics.json")?)
+    let contexts = std.json.Cursor.new(std.sys.Fs.read_text("bench/contexts.json")?)
+    ensure(matrix.field("src_sha256")?.as_str()? == hash && contexts.field("src_sha256")?.as_str()? == hash &&
+        matrix.field("manifest_sha256")?.as_str()? == file_key(SEMANTIC_PINS)?, "semantic_sources")?
+    let pins = std.json.decode<Vec<TransferPin>>(std.sys.Fs.read_text(SEMANTIC_PINS)?)?
+    ensure(pins.len() == 5, "transfer_inventory")?
+    let rows = matrix.field("samples")?
+    let full = contexts.field("samples")?
+    let total = 0u64
+    let accept = 0u64
+    let direct = 0u64
+    let replay = 0u64
+    for pin in pins {
+        let .Some(row) = rows.next_elem()? else { fail Failure { label: "missing_transfers" } }
+        let s = std.json.decode<TransferScore>(std.text.from_utf8_lossy(row.field("score")?.raw()?))?
+        let id = row.field("pin")?
+        let n = pin.roots
+        ensure(id.field("module")?.as_str()? == pin.module && id.field("export_sha256")?.as_str()? == pin.export_sha256 &&
+            row.field("lean_rows_sha256")?.as_str()? == pin.rows_sha256 && row.field("blood_rows_sha256")?.as_str()? == pin.rows_sha256 &&
+            transfer_pass(s, n*n, pin.accept, pin.reject) && s.fast_attempted >= n, "semantic_score")?
+        total += n*n
+        accept += s.accepted
+        if pin.module == "Chain" || pin.module == "Budget" {
+            let .Some(c) = full.next_elem()? else { fail Failure { label: "missing_contexts" } }
+            let count = n*n + 6*n
+            ensure(c.field("module")?.as_str()? == pin.module && c.field("export_sha256")?.as_str()? == pin.export_sha256 &&
+                c.field("trials")?.as_u64()? == count && c.field("matched")?.as_u64()? == count &&
+                c.field("cases_sha256")?.as_str()? == pin.contexts_sha256 &&
+                c.field("verdicts_sha256")?.as_str()? == pin.verdicts_sha256, "context_score")?
+            direct += n*n
+            replay += count
+        }
+    }
+    ensure(rows.next_elem()? is .None && full.next_elem()? is .None && matrix.field("trials")?.as_u64()? == total &&
+        matrix.field("matched")?.as_u64()? == total && matrix.field("accepted")?.as_u64()? == accept &&
+        matrix.field("rejected")?.as_u64()? == total - accept && replay > direct && direct > 0, "semantic_totals")?
+    "{\"matched_transfers\":$total,\"accepted\":$accept,\"rejected\":${total-accept},\"wtn_full_replays\":$replay,\"overlap\":$direct,\"universal_equivalence\":\"unproved\"}"
+}
+
 priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let data = std.sys.Fs.read_text(file)?
     let doc = std.json.Cursor.new(data)
-    ensure(doc.field("src_sha256")?.as_str()? == source_key()?, "stale_sample")?
+    let source = source_key()?
+    ensure(doc.field("src_sha256")?.as_str()? == source, "stale_sample")?
+    let evidence = semantic_report(data, source)?
     let samples = doc.field("samples")?
     let seen = Set.new<str>()
     let scores = Vec.new<Score>()
@@ -162,5 +209,5 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
     ensure(seen.contains("Chain") && seen.contains("Budget"), "missing_corpus")?
     if action == "gate" { ensure(kernel, "kernel_below_1000x")? }
     if action == "agent-gate" { ensure(agent, "agent_below_1000x")? }
-    "{\"goal\":1000,\"kernel_met\":$kernel,\"agent_met\":$agent,\"samples\":${std.json.encode(scores)}}"
+    "{\"goal\":1000,\"semantics\":$evidence,\"kernel_met\":$kernel,\"agent_met\":$agent,\"samples\":${std.json.encode(scores)}}"
 }
