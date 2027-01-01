@@ -1,4 +1,4 @@
 file	expected_exit	checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	sha256	status	exit_codes
-good/con-leche.ndjson	0	blood-lean	true	981.412	18162142966	1031.203	1.000	1.000	1.000	18657ec210a349c4d817057beba0a827c10dcb23c500e79787fa3f1cf4e5c468	correct	[0,0,0]
+good/con-leche.ndjson	0	blood-lean	true	1007.433	17747250015	1278.547	1.000	1.000	1.000	18657ec210a349c4d817057beba0a827c10dcb23c500e79787fa3f1cf4e5c468	correct	[0,0,0]
 good/con-leche.ndjson	0	leaner	false							18657ec210a349c4d817057beba0a827c10dcb23c500e79787fa3f1cf4e5c468	error	[101,101,101]
-good/con-leche.ndjson	0	blean	true	1149.803	53071902571	1385.141	1.172	2.922	1.343	18657ec210a349c4d817057beba0a827c10dcb23c500e79787fa3f1cf4e5c468	correct	[0,0,0]
+good/con-leche.ndjson	0	blean	true	1194.195	53139284021	1346.234	1.185	2.994	1.053	18657ec210a349c4d817057beba0a827c10dcb23c500e79787fa3f1cf4e5c468	correct	[0,0,0]

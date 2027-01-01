@@ -61,6 +61,7 @@ verify: $(STANDINGS) controls
 	@$(STANDINGS) --local-table bench/arena | cmp - bench/arena/local.tsv
 	@$(STANDINGS) --bottleneck bench/arena | cmp - bench/arena/bottleneck.tsv
 	@$(STANDINGS) --memory-table bench/arena | cmp - bench/arena/memory.tsv
+	@$(STANDINGS) --cost-table bench/arena | cmp - bench/arena/cost.tsv
 
 controls: $(STANDINGS)
 	@$(STANDINGS) --controls
@@ -164,12 +165,14 @@ $(PHASES): $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/Makefile bench/arena/phases
 	cp bench/arena/phases.blood bench/arena/trace.blood bench/arena/layout.blood "$$temp/src/"; \
 	(cd "$$temp" && "$$root/$(BLOOD)" build blood_lean.phases.main $(FLAGS) -o "$$root/$@") >&2
 
-.PHONY: phases layout memory readers
+.PHONY: phases layout memory readers cost cost-table
+cost-table: $(STANDINGS)
+	@$(STANDINGS) --cost-table bench/arena
 export SUITE
 memory: local-inputs peers $(STANDINGS)
-readers: $(STANDINGS)
-phases layout readers: $(PHASES)
-phases layout memory readers:
+readers cost: $(STANDINGS)
+phases layout readers cost: $(PHASES)
+phases layout memory readers cost:
 	@set -eu; stage=$$(mktemp -d .build/arena-phases.XXXXXXXX); trap 'rm -rf "$$stage"' EXIT; \
 	suite=$${SUITE:-cslib}; \
 	sha=$$(jq -er --arg n "$$suite" '.missing[] | select(.name == $$n) | .sha256' bench/standings.json); \
@@ -179,8 +182,8 @@ phases layout memory readers:
 	else sh bench/arena/library.sh "$$suite" "$$stage" >&2; fi; \
 	if test "$@" = memory; then \
 	    $(STANDINGS) --memory "bench/arena/$$suite/corpus.json" "$$input/good/$$suite.ndjson"; \
-	elif test "$@" = readers; then \
-	    $(STANDINGS) --readers "$$input/good/$$suite.ndjson" "$$sha"; \
+	elif test "$@" = readers || test "$@" = cost; then \
+	    $(STANDINGS) --$@ "$$input/good/$$suite.ndjson" "$$sha"; \
 	else $(PHASES) $(if $(filter layout,$@),--layout,) "$$input/good/$$suite.ndjson" "$$sha"; fi
 
 .PHONY: layout-archive verify-layout
@@ -190,6 +193,32 @@ layout-archive: $(PHASES) .build/arena-2027-01-01/sha256
 verify-layout: $(PHASES) .build/arena-2027-01-01/sha256
 	@$(PHASES) --layout-archive | cmp - bench/arena/layout.json
 
+.PHONY: pgo replay-pgo pgo-table verify-pgo
+pgo-table: $(STANDINGS)
+	@$(STANDINGS) --pgo-table "$${FILE:-bench/arena/replay-pgo.json}"
+verify-pgo: $(STANDINGS)
+	@$(STANDINGS) --pgo-table "$${FILE:-bench/arena/replay-pgo.json}" | cmp - bench/arena/pgo.tsv
+
+PGO := .build/arena-pgo
+$(PGO)/sha256: $(SOURCES) $(BLOOD) $(KERNEL) $(GOLD) bench/arena/Makefile
+	@set -eu; test "$$(uname -sm)" = "Darwin arm64"; \
+	tmp=$$(mktemp -d .build/arena-pgo.XXXXXXXX); trap 'rm -rf "$$tmp"' EXIT; \
+	(cd .build/golden && shasum -a 256 -c -s sha256); \
+	mkdir -p "$$tmp/raw" $(PGO); \
+	$(BLOOD) build blood_lean.arena.main $(FLAGS) --pgo generate="$$PWD/$$tmp/raw" -o "$$tmp/train" >&2; \
+	LLVM_PROFILE_FILE="$$PWD/$$tmp/raw/kernel.profraw" "$$tmp/train" .build/golden/kernel.ndjson; \
+	xcrun llvm-profdata merge -o "$$tmp/kernel.profdata" "$$tmp/raw/kernel.profraw"; \
+	$(BLOOD) build blood_lean.arena.main $(FLAGS) --pgo use="$$PWD/$$tmp/kernel.profdata" -o "$$tmp/kernel" >&2; \
+	"$$tmp/kernel" .build/golden/kernel.ndjson; \
+	(cd .build/golden && shasum -a 256 -c -s sha256); \
+	mv "$$tmp/kernel" $(PGO)/kernel; \
+	shasum -a 256 $(PGO)/kernel .build/golden/kernel.ndjson > "$$tmp/sha256"; mv "$$tmp/sha256" "$@"
+
+pgo: $(PGO)/sha256
+	@shasum -a 256 -c -s $(PGO)/sha256
+	@printf '%s\n' '$(PGO)/kernel' >&2
+
+replay-pgo: pgo
 .PHONY: replay replay-merged replay-archive replay-inputs
 replay-inputs: $(EXPORT)
 	@set -eu; dir=$$(mktemp -d .build/replay-input.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
@@ -207,8 +236,8 @@ replay-inputs: $(EXPORT)
 	    sh bench/arena/library.sh --prepare navier-stokes-euler >&2; \
 	fi
 
-replay replay-merged: replay-inputs
-replay replay-merged replay-archive: local-inputs $(STANDINGS)
+replay replay-merged replay-pgo: replay-inputs
+replay replay-merged replay-archive replay-pgo: local-inputs $(STANDINGS)
 	@sh bench/arena/replay.sh "$(STANDINGS)" "$@"
 
 .PHONY: index verify-index index-time
@@ -245,3 +274,24 @@ published verify-published: $(STANDINGS) .build/arena-2027-01-01/sha256
 	else \
 		mkdir -p "$$cache"; mv "$$dir/results.json" "$$cache/"; mv "$$dir"/published.* bench/arena/; cat bench/arena/published.json; \
 	fi
+
+LIBRARY_BASE := 00666b3daee5e6b97d68873644e1ad6bd6cf294f
+.PHONY: library-delta verify-library-delta paired-library verify-library
+paired-library: $(ARENA_BIN) $(if $(filter-out reachability,$(SUITE)),,$(EXPORT))
+library-delta verify-library-delta paired-library verify-library: $(STANDINGS)
+	@set -eu; stage=$$(mktemp -d .build/library-delta.XXXXXXXX); trap 'rm -rf "$$stage"' EXIT; \
+	base=.; if ! git cat-file -e "$(LIBRARY_BASE)^{commit}" 2>/dev/null; then \
+	    base=$$stage/history; git init -q "$$base"; \
+	    git -C "$$base" fetch -q --depth 1 https://github.com/kimjooyoon/blood-lean.git "$(LIBRARY_BASE)"; \
+	    test "$$(git -C "$$base" rev-parse FETCH_HEAD)" = "$(LIBRARY_BASE)"; \
+	fi; \
+	for n in reachability $(LIBRARIES); do \
+	    git -C "$$base" show "$(LIBRARY_BASE):bench/arena/$$n/corpus.json" > "$$stage/$$n.json"; \
+	done; \
+	if test "$@" = paired-library || test "$@" = verify-library; then \
+	    n=$${SUITE:-reachability}; case " reachability $(LIBRARIES) " in *" $$n "*) ;; *) exit 2 ;; esac; \
+	    if test "$@" = paired-library; then sh bench/arena/paired.sh "$@" "$(LIBRARY_BASE)" "$$stage/$$n.json" "$(STANDINGS)"; \
+	    else $(STANDINGS) --verify-paired "$$stage/$$n.json" "$${FILE:-bench/arena/$$n/paired.json}"; fi; exit; \
+	fi; \
+	$(STANDINGS) --library-delta "$$stage" "$(LIBRARY_BASE)" >"$$stage/delta.tsv"; \
+	if test "$@" = library-delta; then cat "$$stage/delta.tsv"; else cmp "$$stage/delta.tsv" bench/arena/library-delta.tsv; fi

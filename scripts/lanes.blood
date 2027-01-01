@@ -51,6 +51,24 @@ pub struct MemoAudit {
     rehashed_nodes: u64 = 0,
 }
 
+@inline(always)
+@overflow(wrap)
+fn Hc.sparse_words(h: Hc, m: u64, fr: u64) -> simd<u32, 4> {
+    let from = fr_at(fr) + 1
+    let v0 = h.stk[0][from + (std.u64.trailing_zeros(m) & 63)]
+    let rest = m & (m - 1)
+    let v1 = h.stk[0][from + (std.u64.trailing_zeros(rest) & 63)]
+    rest &= rest - 1
+    let v2 = 0u32
+    let v3 = 0u32
+    if rest != 0 {
+        v2 = h.stk[0][from + (std.u64.trailing_zeros(rest) & 63)]
+        rest &= rest - 1
+        if rest != 0 { v3 = h.stk[0][from + (std.u64.trailing_zeros(rest) & 63)] }
+    }
+    std.simd.u32x4.from_array([v0, v1, v2, v3])
+}
+
 fn probe_support(mut h: Hc, mut out: MemoAudit, fr: u64, mask: u64) -> bool {
     let n = std.u64.popcount(mask)
     let params = (mask & 2) != 0
@@ -112,6 +130,21 @@ pub fn audit_memo() -> MemoAudit fails { KernelError } {
             let last = 1u64 << (width - 1)
             for bits in [(last << 1) - 1, last | 21, last | 85, last | (last >> 2)] {
                 if !probe_support(mut h, mut out, fr, bits) { fail KernelError.make("MemoSpan", "$base/$bits") }
+            }
+        }
+        for a in 0u64..62 {
+            let x = 1u64 << a
+            for b in a+1..62 {
+                let y = x | (1u64 << b)
+                if !probe_support(mut h, mut out, fr, y) { fail KernelError.make("MemoPair", "$base/$y") }
+                for c in b+1..62 {
+                    let z = y | (1u64 << c)
+                    if !probe_support(mut h, mut out, fr, z) { fail KernelError.make("MemoTriple", "$base/$z") }
+                    for d in c+1..62 {
+                        let q = z | (1u64 << d)
+                        if !probe_support(mut h, mut out, fr, q) { fail KernelError.make("MemoQuad", "$base/$q") }
+                    }
+                }
             }
         }
         out.frames += 1

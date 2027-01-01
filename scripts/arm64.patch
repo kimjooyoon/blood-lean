@@ -17,7 +17,7 @@
 +    v.push(if second.on { Hc.for_rest(env, cfg.num_threads) }
 +        else if cfg.compact && cfg.num_threads == 1 { Hc.for_region(env, .None, Window.none()) }
 +        else if cfg.num_threads > 1 && env.base_exprs.len() > 2_097_152 {
-+            let h = Hc.for_work(env, cfg.num_threads, 2_097_152, env.base_exprs.len())
++            let h = Hc.for_work(env, cfg.num_threads, if env.base_exprs.len() > 4_194_304 { 4_194_304 } else { 2_097_152 }, env.base_exprs.len())
 +            h.keep_nodes = node_limit(h.tab.len()) / 16 * 15
 +            h
 +        }
@@ -113,8 +113,8 @@
 +    if std.u64.popcount(m) > 4 {
 @@ -264 +273,2 @@
 -    h.found_many(a, h.gather_wide(m, fr))
-+    let row = std.simd.u32x8.to_array(h.gather_wide(m, fr).lo)
-+    h.found_many(a, std.simd.u32x4.from_array([row[0], row[1], row[2], row[3]]))
++    let row = h.sparse_words(m, fr)
++    h.found_many(a, row)
 @@ -302,3 +312,3 @@
 -    let lo = std.simd.u32x8.load_slice(h.stk[0..65800u64], from)
 -    let hi = std.simd.u32x8.load_slice(h.stk[0..65800u64], from + 8)
@@ -867,6 +867,9 @@
 +const COPY_WORDS: u64 = 4
 +const COPY_PROJ: u32 = 1
 +const COPY_WIDE: u32 = 2
+@@ -1014 +1009 @@
+-    let places = if n > 134_217_728 { 67_108_864 } else { n / 2 }
++    let places = if n > 178_956_970 { 67_108_864 } else { n * 3 / 8 }
 @@ -1072 +1067 @@
 -fn entry_slot(c: [u32], last: u64) -> u64 { copy_slot(two_words(c, COPY_KEY), c[COPY_MORE], last) }
 +fn entry_slot(c: [u32], last: u64) -> u64 { copy_slot(two_words(c, COPY_KEY), if (c[COPY_ID] & COPY_PROJ) != 0 { c[COPY_MORE] } else { 0 }, last) }

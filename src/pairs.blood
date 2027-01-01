@@ -64,6 +64,50 @@ priv fn load_pairs(data: [u8]) -> PairBatch
     pairs
 }
 
+priv fn scope_names(snap: Snapshot, module: str, mut roots: Set<str>) fails { Failure } {
+    for i in 0..snap.env.decls.len() {
+        let d = snap.env.decls[i]
+        if d.kind != leaner.DECL_THM || d.name == 0 { continue }
+        let pre = snap.env.names[d.name.to_u64()].pre
+        if !matches(snap.env, pre, module) { continue }
+        let name = show_name(snap.env, d.name)
+        let .Some(j) = lookup(snap, name) else { fail Failure { label:"scope_name" } }
+        ensure(i == j, "scope_name")?
+        let _ = roots.insert(move name)
+        ensure(roots.len() <= 256, "scope_limit")?
+    }
+}
+
+priv fn scope_roots(left: Snapshot, right: Snapshot, module: str) -> Vec<str> fails { Failure } {
+    let names = Set.new<str>()
+    scope_names(left, module, mut names)?
+    scope_names(right, module, mut names)?
+    let roots = names.items()
+    ensure(!roots.is_empty(), "scope_empty")?
+    roots.sort()
+    move roots
+}
+
+priv fn load_scopes(args: Vec<str>) -> PairBatch
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { Failure, leaner.KernelError } {
+    ensure(args.len() >= 4 && args.len() <= 11 && !args[1].is_empty() && !args[2].is_empty(), "scope_args")?
+    let modules = Set.new<str>()
+    for i in 3..args.len() {
+        ensure(plain_name(args[i], true) && modules.insert(args[i].clone()), "scope_module")?
+    }
+    let pairs = PairBatch {}
+    let paths = Vec.new<str>()
+    for i in 3..args.len() {
+        let module = args[i]
+        let left = load_side(mut pairs, mut paths, "${args[1]}/$module.ndjson")?
+        let right = load_side(mut pairs, mut paths, "${args[2]}/$module.ndjson")?
+        let roots = scope_roots(pairs.snapshots[left], pairs.snapshots[right], module)?
+        pairs.items.push(BoundPair { left, right, roots:move roots })
+    }
+    pairs
+}
+
 priv fn compare_set(pairs: PairBatch, start: u64, stop: u64) -> (str, u8) {
     if start >= stop || stop > pairs.items.len() { return (r#"{"status":"unknown","code":"pair_index"}"#, 2) }
     let total = 0u64
@@ -79,13 +123,16 @@ priv fn compare_set(pairs: PairBatch, start: u64, stop: u64) -> (str, u8) {
     ("{\"status\":\"verified\",\"pairs\":${stop-start},\"roots\":$total}", 0)
 }
 
-priv fn set_cli(file: str, server: bool) -> u8
+priv fn set_cli(args: Vec<str>, server: bool, scoped: bool) -> u8
     needs { std.sys.Stdio, std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError } {
     let error = ""
     let pairs = try {
-        let buf = std.sys.Fs.read_regular_bounded_nofollow(file, 1048576)?
-        load_pairs(buf.view_of())?
+        if scoped { load_scopes(args)? }
+        else {
+            let buf = std.sys.Fs.read_regular_bounded_nofollow(args[1], 1048576)?
+            load_pairs(buf.view_of())?
+        }
     } catch {
         leaner.KernelError { kind, msg } => {
             let reply = kernel_problem(leaner.KernelError.make(kind, msg))

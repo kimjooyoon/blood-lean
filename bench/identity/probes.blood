@@ -113,6 +113,48 @@ priv fn id_sets(file: str, a: str, b: str, invalid: str, plan: IdPlan)
     field_is(error, "code", "TypeMismatch")?
 }
 
+priv fn scope_variants(tmp: str, module: str, input: str, base: Snapshot, roots: Vec<str>, plan: IdPlan)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let .Some(i) = lookup(base, roots[0]) else { fail Failure { label:"scope_first" } }
+    let parent = base.env.names[base.env.decls[i].name.to_u64()].pre
+    ensure(matches(base.env, parent, module), "scope_parent")?
+    let left = "$tmp/$module-ref"
+    let right = "$tmp/$module-current"
+    std.sys.Fs.create_dir_mode(left, 448)?
+    std.sys.Fs.create_dir_mode(right, 448)?
+    let a = "$left/$module.ndjson"
+    let b = "$right/$module.ndjson"
+    for form in 0..3 {
+        let old = "\"pre\":0,\"str\":\"blProbe$form"
+        let new = "\"pre\":$parent,\"str\":\"blProbe$form"
+        let other = "\"pre\":0,\"str\":\"blProbe${(form+1)%3}"
+        let literal = "\"pre\":0,\"str\":\"$module.blProbe${(form+1)%3}"
+        let ref = plan.reference.replace(old, new).replace(other, literal)
+        let cand = plan.candidate.replace(old, new).replace(other, literal)
+        std.sys.write_text(a, "$input$ref")?
+        std.sys.write_text(b, "$input$cand")?
+        for file in [a.clone(), b.clone()] {
+            let row = invoke(REF, ["--environment",file.clone()], 0)?
+            ensure(std.json.Cursor.new(row).field("checked")?.as_u64()? == base.count + 3*roots.len(), "scope_lean")?
+        }
+        let found = scope_roots(open_snapshot(a)?, open_snapshot(b)?, module)?
+        let want = roots.clone()
+        for alias in plan.forms[form] { want.push("$module.$alias") }
+        want.sort()
+        ensure(found == want, "scope_names")?
+        let status = if form == 0 { 0u8 } else { 1u8 }
+        let reply = invoke(BIN, ["compare-scope",left.clone(),right.clone(),module.clone()], status)?
+        let mcp = exchange(["mcp-scope",right.clone(),left.clone(),module.clone()], "$INIT\n$READY\n$SET_CALL\n", 0)?
+        if form == 0 {
+            ensure(std.json.Cursor.new(reply).field("roots")?.as_u64()? == 2*roots.len() &&
+                   reply.contains("verified") && mcp.contains("verified"), "scope_proof")?
+        } else {
+            ensure(reply.contains("different_structure") && mcp.contains("different_structure"), "scope_statement")?
+        }
+    }
+}
+
 priv fn id_audit_module(tmp: str, pin: TransferPin) -> str
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
@@ -170,10 +212,11 @@ priv fn id_audit_module(tmp: str, pin: TransferPin) -> str
         }
     }
     id_sets(spec, a, b, bad, p)?
+    scope_variants(tmp, module, text, base, roots, p)?
     let head = "{\"module\":\"$module\",\"roots\":$n,\"export_sha256\":\"${pin.export_sha256}\",\"checked_per_export\":$expected"
     let keys = "\"reference_sha256\":\"${file_key(a)?}\",\"candidate_sha256\":\"${file_key(b)?}\",\"oracle_sha256\":\"${hex32(std.crypto.sha256(raw))}\""
     let cases = "\"same_type_new_proof\":$n,\"reducible_type\":$n,\"different_type\":$n,\"invalid_proof\":1"
-    "$head,$keys,$cases,\"structural_directions\":$directions,\"pairs\":${std.json.encode(cells)},\"matched\":${16*n*n},\"bindings\":6,\"snapshots\":2,\"cli_mcp\":true}"
+    "$head,$keys,$cases,\"structural_directions\":$directions,\"pairs\":${std.json.encode(cells)},\"matched\":${16*n*n},\"bindings\":6,\"snapshots\":2,\"cli_mcp\":true,\"scope\":{\"roots_per_case\":${2*n},\"literal_prefix_excluded\":$n,\"cli\":[0,1,1],\"reverse_mcp\":[0,1,1],\"lean_accepted\":6}}"
 }
 
 pub fn identity_audit(tmp: str) -> str

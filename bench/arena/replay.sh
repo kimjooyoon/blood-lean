@@ -9,7 +9,7 @@ head=8d0b497a98d91b40ba71fb0e98c228df25f7feee
 curl -qfsSL --retry 3 --max-time 25 --max-filesize 65536 \
     "https://raw.githubusercontent.com/leanprover/lean-kernel-arena/$head/checkers/blood-lean.yaml" -o "$stage/entry.yaml"
 printf '%s  %s\n' 4fffdc0dddbdcabb66a0f33081f451429d362db44b57e42c4f3099354292e706 "$stage/entry.yaml" | shasum -a 256 -c -s
-if test "$2" = replay-merged; then
+if test "$2" = replay-merged || test "$2" = replay-pgo; then
     a=af4cbec9706232708f9f113970d0c1cf4160cef3
     b=c6685e8bb0e1c6d368d36708b14fcda440ec6b01
     curl -qfsSL --retry 2 --max-time 35 --max-filesize 4194304 \

@@ -1,0 +1,132 @@
+namespace blood_lean
+
+const PGO_EXE: str = ".build/arena-pgo/kernel"
+const PGO_TRAIN: str = ".build/golden/kernel.ndjson"
+
+@derive(std.Json)
+struct ProfileCost {
+    exe: str,
+    sha256: str,
+    samples: MacSamples,
+    footprints: Vec<u64> = [],
+    wall_ns: u64 = 0,
+    retired: u64 = 0,
+    max_rss_bytes: u64 = 0,
+    peak_bytes: u64 = 0,
+}
+
+@derive(std.Json)
+struct ProfilePair {
+    input: str,
+    sha256: str,
+    native: ProfileCost,
+    trained: ProfileCost,
+    retired_ratio: f64,
+    wall_ratio: f64,
+}
+
+@derive(std.Json)
+struct ProfileReplay {
+    official: bool = false,
+    training: str = PGO_TRAIN,
+    training_sha256: str,
+    flags: str = "--release --opt 3 --lto full --offline --pgo use",
+    timing: str = "inputs over 1 GB, 3 fresh processes per build, reverse order by round, time -l medians, maximum bytes",
+    trials: Vec<ProfilePair>,
+    replay: MergedReplay,
+}
+
+priv fn new_profile(path: str, name: str) -> ProfileCost
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    ProfileCost { exe:path.clone(), sha256:file_key(path)?, samples:MacSamples { checker:name.clone() } }
+}
+
+priv fn profile_round(mut row: ProfileCost, file: str)
+    needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let args: Vec<str> = [row.exe.clone(), file.clone()]
+    let log = measured_run(mut row.samples, file, args)?
+    ensure(case_status(row.samples.exit, 0) == "correct", "profile_exit")?
+    row.footprints.push(read_counter(log, " peak memory footprint")?)
+}
+
+priv fn profile_summary(mut row: ProfileCost)
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure } {
+    ensure(row.sha256 == file_key(row.exe)?, "profile_exe")?
+    summarize_profile(mut row)?
+}
+
+priv fn summarize_profile(mut row: ProfileCost) fails { Failure } {
+    let r = row.samples
+    ensure(r.exit.len() == ARENA_ROUNDS && r.wall_ns.len() == ARENA_ROUNDS &&
+        r.instructions.len() == ARENA_ROUNDS && r.max_rss.len() == ARENA_ROUNDS &&
+        row.footprints.len() == ARENA_ROUNDS && case_status(r.exit, 0) == "correct", "profile_runs")?
+    row.max_rss_bytes = 0
+    row.peak_bytes = 0
+    row.wall_ns = median(row.samples.wall_ns)
+    row.retired = median(row.samples.instructions)
+    for i in 0..ARENA_ROUNDS {
+        ensure(row.samples.wall_ns[i] > 0 && row.samples.instructions[i] > 0 &&
+            row.samples.max_rss[i] > 0 && row.footprints[i] > 0, "profile_counter")?
+        row.max_rss_bytes = std.num.max(row.max_rss_bytes, row.samples.max_rss[i])
+        row.peak_bytes = std.num.max(row.peak_bytes, row.footprints[i])
+    }
+}
+
+priv fn profile_pair(file: str, task: ArenaCase) -> ProfilePair
+    needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, Failure } {
+    let native = new_profile(arena_exe("blood-lean")?, "blood-lean")?
+    let trained = new_profile(PGO_EXE, "blood-lean-pgo")?
+    ensure(native.sha256 != trained.sha256 && task.sha256 != file_key(PGO_TRAIN)?, "profile_inputs")?
+    for i in 0..ARENA_ROUNDS {
+        if i % 2 == 0 {
+            profile_round(mut native, file)?
+            profile_round(mut trained, file)?
+        } else {
+            profile_round(mut trained, file)?
+            profile_round(mut native, file)?
+        }
+    }
+    profile_summary(mut native)?
+    profile_summary(mut trained)?
+    ensure(task.sha256 == file_key(file)?, "profile_changed")?
+    let retired_ratio = native.retired.to_f64()/trained.retired.to_f64()
+    let wall_ratio = native.wall_ns.to_f64()/trained.wall_ns.to_f64()
+    ProfilePair { input:task.name.clone(), sha256:task.sha256.clone(), native:move native, trained:move trained, retired_ratio, wall_ratio }
+}
+
+pub fn arena_pgo_table(file: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, 65536)?
+    let study = std.json.decode<ProfileReplay>(std.text.from_utf8_lossy(bytes.view_of()))?
+    let saved = std.json.decode<MergedReplay>(std.sys.Fs.read_text("bench/arena/replay-merged.json")?)?
+    let baseline = saved.base.local_binary_sha256.clone()
+    let trained = study.replay.base.local_binary_sha256
+    ensure(!study.official && !saved.official && saved.local_correct == saved.labeled && saved.labeled == 505 &&
+        saved.processes == 2 * saved.labeled && saved.base.local_source_sha256 == source_key()? &&
+        trained.len() == 64 && baseline.len() == 64 && trained != baseline &&
+        study.training == PGO_TRAIN && study.training_sha256.len() == 64, "profile_source")?
+    saved.base.scope = "replay-pgo"
+    saved.base.local_binary_sha256 = trained.clone()
+    ensure(std.json.encode(study.replay) == std.json.encode(saved), "profile_replay")?
+    let board = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
+    let out = "suite\tnative_retired\tpgo_retired\tnative_ns\tpgo_ns\tnative_rss\tpgo_rss\tnative_peak\tpgo_peak\n"
+    let n = 0u64
+    for t in board.missing {
+        if t.size <= 1_000_000_000 { continue }
+        ensure(n < study.trials.len(), "profile_missing")?
+        let p = study.trials[n]
+        let a = p.native.clone()
+        let b = p.trained.clone()
+        summarize_profile(mut a)?
+        summarize_profile(mut b)?
+        ensure(p.input == t.name && p.sha256 == t.sha256 && p.sha256 != study.training_sha256 &&
+            a.sha256 == baseline && b.sha256 == trained && a.exe == arena_exe("blood-lean")? && b.exe == PGO_EXE &&
+            a.samples.checker == "blood-lean" && b.samples.checker == "blood-lean-pgo" &&
+            p.retired_ratio == a.retired.to_f64()/b.retired.to_f64() && p.wall_ratio == a.wall_ns.to_f64()/b.wall_ns.to_f64() &&
+            std.json.encode(a) == std.json.encode(p.native) && std.json.encode(b) == std.json.encode(p.trained), "profile_pair")?
+        out.push("${p.input}\t${a.retired}\t${b.retired}\t${a.wall_ns}\t${b.wall_ns}\t${a.max_rss_bytes}\t${b.max_rss_bytes}\t${a.peak_bytes}\t${b.peak_bytes}\n")
+        n += 1
+    }
+    ensure(n == study.trials.len() && n > 0, "profile_count")?
+    out
+}

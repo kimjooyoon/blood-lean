@@ -1,4 +1,4 @@
 file	expected_exit	checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	sha256	status	exit_codes
-good/cedar.ndjson	0	blood-lean	true	1402.854	23281778223	1256.219	1.000	1.000	1.000	787b0e0790186f14f79f450896650fe120cd64efcdb4ca9220667612519f0a79	correct	[0,0,0]
+good/cedar.ndjson	0	blood-lean	true	1383.310	22200705793	1435.734	1.000	1.000	1.000	787b0e0790186f14f79f450896650fe120cd64efcdb4ca9220667612519f0a79	correct	[0,0,0]
 good/cedar.ndjson	0	leaner	false							787b0e0790186f14f79f450896650fe120cd64efcdb4ca9220667612519f0a79	error	[101,101,101]
-good/cedar.ndjson	0	blean	true	1109.652	62533220458	1034.641	0.791	2.686	0.824	787b0e0790186f14f79f450896650fe120cd64efcdb4ca9220667612519f0a79	correct	[0,0,0]
+good/cedar.ndjson	0	blean	true	1120.279	62593410546	1030.656	0.810	2.819	0.718	787b0e0790186f14f79f450896650fe120cd64efcdb4ca9220667612519f0a79	correct	[0,0,0]

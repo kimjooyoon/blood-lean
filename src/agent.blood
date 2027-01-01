@@ -10,6 +10,7 @@ struct Wire {
 @derive(Copy, std.Json)
 struct AgentTrial {
     graph: Wire,
+    edges: Wire,
     batch: Wire,
     byte_ratio: f64,
     call_ratio: u64,
@@ -28,7 +29,7 @@ priv fn rpc_size(a: Option<Snapshot>, b: Option<Snapshot>, tool: str, args: str,
     w.response_bytes += reply.len() + 1
 }
 
-priv fn pages(a: Option<Snapshot>, b: Option<Snapshot>, pairs: Set<u64>, kind: str, mut w: Wire)
+priv fn pages(a: Option<Snapshot>, b: Option<Snapshot>, pairs: Set<u64>, kind: str, mut w: Wire, files: Vec<str>, mut edges: Wire)
     fails { std.json.Bad, Failure } {
     let ids = pairs.items()
     let .Some(left) = a else { fail Failure { label: "reference" } }
@@ -44,11 +45,22 @@ priv fn pages(a: Option<Snapshot>, b: Option<Snapshot>, pairs: Set<u64>, kind: s
             } else if kind == "expr" { expr_link(id) } else { "level/$id" }
             let args = if candidate { "{\"node\":\"$key\",\"side\":\"candidate\"}" } else { "{\"node\":\"$key\"}" }
             rpc_size(a, b, "graph", args, mut w)?
+            let page = if candidate { snapshot_node(right, key, 0) } else { snapshot_node(left, key, 0) }
+            ensure(!page.starts_with("{\"error"), "edges_probe")?
+            edges.calls += 1
+            edges.request_bytes += argv_bytes(["edges", files[if candidate { 1 } else { 0 }].clone(), key.clone()])
+            edges.response_bytes += page.len() + 1
         }
     }
 }
 
-priv fn agent_trial(a: Option<Snapshot>, b: Option<Snapshot>, roots: Vec<str>) -> AgentTrial
+priv fn argv_bytes(args: Vec<str>) -> u64 {
+    let n = BIN.len() + 1
+    for arg in args { n += arg.len() + 1 }
+    n
+}
+
+priv fn agent_trial(a: Option<Snapshot>, b: Option<Snapshot>, roots: Vec<str>, files: Vec<str>) -> AgentTrial
     fails { std.json.Bad, Failure } {
     let .Some(left) = a else { fail Failure { label: "reference" } }
     let .Some(right) = b else { fail Failure { label: "candidate" } }
@@ -56,20 +68,32 @@ priv fn agent_trial(a: Option<Snapshot>, b: Option<Snapshot>, roots: Vec<str>) -
     let r = compare_core(left, right, roots, mut c)
     ensure(r.status == "verified", "agent_pair")?
     let graph = Wire {}
-    pages(a, b, c.visited, "ref", mut graph)?
-    pages(a, b, c.expressions, "expr", mut graph)?
-    pages(a, b, c.universes, "level", mut graph)?
+    let edges = Wire {}
+    pages(a, b, c.visited, "ref", mut graph, files, mut edges)?
+    pages(a, b, c.expressions, "expr", mut graph, files, mut edges)?
+    pages(a, b, c.universes, "level", mut graph, files, mut edges)?
     let batch = Wire {}
     rpc_size(a, b, "compare", "{\"roots\":${std.json.encode(roots)}}", mut batch)?
     let original = graph.request_bytes + graph.response_bytes
     let compact = batch.request_bytes + batch.response_bytes
-    AgentTrial { graph, batch, byte_ratio: original.to_f64() / compact.to_f64(), call_ratio: graph.calls / batch.calls }
+    AgentTrial { graph, edges, batch, byte_ratio: original.to_f64() / compact.to_f64(), call_ratio: graph.calls / batch.calls }
 }
 
 const SET_CALL: str = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compare_set","arguments":{}}}"#
 
 @derive(std.Json)
+struct ScopeTrial {
+    edges: Wire,
+    batch: Wire,
+    mcp_argv_bytes: u64,
+    mcp_setup_x: f64,
+    byte_ratio: f64,
+    call_ratio: u64,
+}
+
+@derive(std.Json)
 struct SetTrial {
+    scope: ScopeTrial,
     pairs: u64,
     roots: u64,
     graph: Wire,
@@ -93,12 +117,16 @@ priv fn set_trial(tmp: str, a: str, b: str) -> SetTrial
     let specs = Vec.new<PairSpec>()
     let graph = Wire {}
     let count = 0u64
+    let edges = Wire {}
+    let argv: Vec<str> = ["compare-scope", "$tmp/reversed", STORE]
     for raw in [a.clone(),b.clone()] {
         let trial = std.json.decode<KernelTrial>(raw)?
         let module = trial.corpus.module
         let roots = std.json.Cursor.new(std.sys.Fs.read_text("$tmp/$module.json")?).field("roots")?.decode<Vec<str>>()?
         ensure(roots.len() == trial.corpus.roots && trial.corpus.export_sha256 == file_key("$STORE/$module.ndjson")?, "set_targets")?
-        specs.push(PairSpec { reference: "$tmp/$module-reversed.ndjson", candidate: "$STORE/$module.ndjson", roots: move roots })
+        argv.push(module.clone())
+        edges = wire_sum(edges, trial.agent.edges)
+        specs.push(PairSpec { reference: "$tmp/reversed/$module.ndjson", candidate: "$STORE/$module.ndjson", roots: move roots })
         count += trial.corpus.roots
         graph = wire_sum(graph, trial.agent.graph)
     }
@@ -120,13 +148,30 @@ priv fn set_trial(tmp: str, a: str, b: str) -> SetTrial
     let after = batch.request_bytes + batch.response_bytes
     let total = after + config.len()
     ensure(pairs.snapshots.len() == 4, "set_inputs")?
-    SetTrial { pairs:pairs.items.len(), roots:count, graph, batch, manifest_bytes:config.len(), setup_bytes:setup,
+    for i in 0..pairs.items.len() {
+        let p = pairs.items[i]
+        let selected = scope_roots(pairs.snapshots[p.left], pairs.snapshots[p.right], argv[3+i])?
+        let expected = p.roots.clone()
+        expected.sort()
+        ensure(selected == expected, "scope_inventory")?
+    }
+    let verdict = invoke(BIN, argv.clone(), 0)?
+    ensure(verdict == "$body\n" && edges.calls == graph.calls, "scope_cli")?
+    let one = Wire { calls:1, request_bytes:argv_bytes(argv), response_bytes:verdict.len() }
+    argv[0] = "mcp-scope"
+    let startup = argv_bytes(argv)
+    ensure(exchange(argv, "$INIT\n$READY\n$SET_CALL\n", 0)? == exchange_text, "scope_stdio")?
+    let scope = ScopeTrial { edges, batch:one, call_ratio:edges.calls, mcp_argv_bytes:startup,
+        mcp_setup_x:before/(startup + setup + after).to_f64(),
+        byte_ratio:(edges.request_bytes + edges.response_bytes).to_f64() / (one.request_bytes + one.response_bytes).to_f64() }
+    SetTrial { scope, pairs:pairs.items.len(), roots:count, graph, batch, manifest_bytes:config.len(), setup_bytes:setup,
         warm_x:before/after.to_f64(), with_manifest_x:before/total.to_f64(), with_setup_x:before/(total+setup).to_f64(),
         call_ratio:graph.calls }
 }
 
 priv fn set_check(tmp: str) needs { std.sys.Fs, std.sys.Process }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    scope_check(tmp)?
     let file = "$tmp/Matrix.json"
     let pair = PairSpec { reference: ID_FILE, candidate: ID_FILE, roots: ["bl_identity"] }
     let spec = std.json.encode(pair)
@@ -162,4 +207,34 @@ priv fn set_check(tmp: str) needs { std.sys.Fs, std.sys.Process }
         std.sys.write_text(file, bad)?
         field_is(invoke(BIN, ["compare-set",file.clone()], 2)?, "status", "unknown")?
     }
+}
+
+priv fn scope_check(tmp: str) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let fixture = std.sys.Fs.read_text(ID_FILE)?
+    let id = r#"{"in":1,"str":{"pre":0,"str":"bl_identity"}}"#
+    let prefix = r#"{"in":1,"str":{"pre":0,"str":"Demo"}}"#
+    let leaf = r#"{"in":9,"str":{"pre":1,"str":"fact"}}"#
+    let thm = r#"{"thm":{"all":[9],"levelParams":[],"name":9,"type":4,"value":6}}"#
+    let base = fixture.replace(id, prefix)
+    let valid = "${base.trim()}\n$leaf\n$thm\n"
+    let other = "$tmp/right"
+    std.sys.Fs.create_dir_mode(other, 448)?
+    std.sys.write_text("$tmp/Demo.ndjson", valid)?
+    std.sys.write_text("$other/Demo.ndjson", valid)?
+    let args: Vec<str> = ["compare-scope", tmp.clone(), other.clone(), "Demo"]
+    let ok = invoke(BIN, args.clone(), 0)?
+    ensure(ok == "{\"status\":\"verified\",\"pairs\":1,\"roots\":1}\n", "scope_single")?
+    ensure(exchange(["mcp-scope",tmp.clone(),other.clone(),"Demo"], "$INIT\n$READY\n$SET_CALL\n", 0)?.contains("verified"), "scope_mcp")?
+    std.sys.write_text("$other/Demo.ndjson", base)?
+    for order in [args.clone(), ["compare-scope",other.clone(),tmp.clone(),"Demo"]] {
+        ensure(invoke(BIN, order.clone(), 1)?.contains("missing_theorem"), "scope_missing")?
+    }
+    field_is(invoke(BIN, ["compare-scope",other.clone(),other.clone(),"Demo"], 2)?, "code", "scope_empty")?
+    for bad in ["../Demo", "Demo.", "Demo/Fact", ""] {
+        field_is(invoke(BIN, ["compare-scope",tmp.clone(),other.clone(),bad.clone()], 2)?, "code", "scope_module")?
+    }
+    field_is(invoke(BIN, ["compare-scope",tmp.clone(),other.clone(),"Demo","Demo"], 2)?, "code", "scope_module")?
+    std.sys.write_text("$other/Demo.ndjson", std.sys.Fs.read_text("$tmp/Invalid.ndjson")?)?
+    field_is(invoke(BIN, args, 1)?, "engine", "kernel")?
 }

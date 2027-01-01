@@ -207,6 +207,7 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
     let kernel = true
     let agent = true
     let aggregate = Wire {}
+    let edge_total = Wire {}
     let bound_roots = 0u64
     loop {
         let .Some(item) = samples.next_elem()? else { break }
@@ -232,6 +233,9 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
         let a = trial.agent.graph
         let b = trial.agent.batch
         aggregate = wire_sum(aggregate, a)
+        let edges = trial.agent.edges
+        ensure(edges.calls == a.calls && edges.request_bytes > edges.calls && edges.response_bytes > edges.calls, "scope_edges")?
+        edge_total = wire_sum(edge_total, edges)
         bound_roots += trial.corpus.roots
         let before = a.request_bytes + a.response_bytes
         let after = b.request_bytes + b.response_bytes
@@ -261,9 +265,20 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
         suite.manifest_bytes > 0 && suite.manifest_bytes <= 1048576 && suite.setup_bytes > INIT.len() + READY.len() &&
         suite.warm_x == original.to_f64()/compact.to_f64() && suite.with_manifest_x == original.to_f64()/provisioned.to_f64() &&
         suite.with_setup_x == original.to_f64()/started.to_f64(), "set_cost")?
+    let scope = suite.scope
+    let before = edge_total.request_bytes + edge_total.response_bytes
+    let after = scope.batch.request_bytes + scope.batch.response_bytes
+    ensure(scope.edges.calls == edge_total.calls && scope.edges.request_bytes == edge_total.request_bytes &&
+        scope.edges.response_bytes == edge_total.response_bytes && scope.call_ratio == edge_total.calls &&
+        scope.batch.calls == 1 && scope.batch.response_bytes == payload.len()+1 &&
+        scope.mcp_argv_bytes > argv_bytes(["mcp-scope", "", "", "Chain", "Budget"]) &&
+        scope.batch.request_bytes == scope.mcp_argv_bytes + "compare-scope".len() - "mcp-scope".len() &&
+        scope.byte_ratio == before.to_f64() / after.to_f64() &&
+        scope.mcp_setup_x == original.to_f64() / (scope.mcp_argv_bytes + suite.setup_bytes + compact).to_f64(), "scope_cost")?
+    let cli = reaches_goal(edge_total.calls, 1) && reaches_goal(before, after)
     let eligible = reaches_goal(aggregate.calls, 1) && reaches_goal(original, compact)
     let cold = reaches_goal(aggregate.calls, 1) && reaches_goal(original, started)
-    let bound = "{\"prebound_met\":$eligible,\"with_setup_met\":$cold,\"cost\":${std.json.encode(suite)}}"
+    let bound = "{\"scope_cli_met\":$cli,\"prebound_met\":$eligible,\"with_setup_met\":$cold,\"cost\":${std.json.encode(suite)}}"
     if action == "gate" { ensure(kernel, "kernel_below_${GOAL_X}x")? }
     if action == "agent-gate" { ensure(agent, "agent_below_${GOAL_X}x")? }
     "{\"goal\":$GOAL_X,\"semantics\":$evidence,\"kernel_met\":$kernel,\"agent_met\":$agent,\"comparison_set\":$bound,\"samples\":${std.json.encode(scores)}}"

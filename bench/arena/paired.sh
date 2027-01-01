@@ -29,7 +29,16 @@ if test -z "${BEFORE:-}" && ! test -x "$exe"; then
     mv "$stage/base/.build/blood-lean-arena" "$exe"
 fi
 input=.build/arena-2027-01-01
-if test "$mode" = paired; then
+if test "$mode" = paired-library; then
+    name=${SUITE:-reachability}
+    if test "$name" = reachability; then
+        sh bench/arena/reachability.sh >&2
+        input=.build/arena-reach
+    else
+        input=$stage/inputs
+        sh bench/arena/library.sh "$name" "$input" >&2
+    fi
+elif test "$mode" = paired; then
     input=${CORPUS_DIR:-.build/arena-extended}
     if test -f "$input/good/init.ndjson.gz"; then
         mkdir -p "$stage/inputs/good/perf"

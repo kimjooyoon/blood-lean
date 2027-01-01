@@ -2,6 +2,7 @@ namespace blood_lean
 
 priv fn board_controls() needs { std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    cost_controls()?
     let peers = arena_peers()?
     ensure(!peers.is_empty(), "peers")?
     let lead = peers[0]
@@ -93,4 +94,32 @@ priv fn mac_controls() fails { Failure } {
         false
     } catch { Failure { label } => label == "missing_counter" }
     ensure(broken, "zero_counter")?
+}
+
+priv fn cost_controls() fails { Failure } {
+    let rows = Vec.new<PassRecord>()
+    for i in 0..6 {
+        let kind = pass_kind(i)
+        let check = kind == "check"
+        let work = FreshPass { mode:move kind, workers:8, declarations:120, expressions:12000, read_ns:500+i,
+            kernel_ns:if check { 1000+i } else { 0 }, checked:if check { 120 } else { 0 } }
+        rows.push(PassRecord { work:move work, retired:if check { 1000+i } else { 200+i },
+            rss_bytes:6000+i, peak_bytes:if check { 8000+i } else { 9000 } })
+    }
+    let s = cost_summary(rows)?
+    ensure(s.read_ns == 502 && s.kernel_ns == 1002 && s.parse_retired == 203 &&
+           s.full_retired == 1002 && s.kernel_retired_estimate == 799 && s.peak_bytes == 8005 &&
+           s.rss_bytes == 6005 && s.kernel_share_ppm == 797405, "cost_median")?
+    for i in 0..7 {
+        let bad = rows.clone()
+        if i == 0 { bad[0].work.mode = "check" }
+        if i == 1 { bad[1].work.checked -= 1 }
+        if i == 2 { bad[2].work.expressions += 1 }
+        if i == 3 { bad[3].work.checked = 1 }
+        if i == 4 { bad[4].rss_bytes = 0 }
+        if i == 5 { bad[5].work.workers = 4 }
+        if i == 6 { bad[1].retired = 150; bad[5].retired = 120 }
+        let rejected = try { let _ = cost_summary(bad)?; false } catch { Failure { .. } => true }
+        ensure(rejected, "cost_control $i")?
+    }
 }

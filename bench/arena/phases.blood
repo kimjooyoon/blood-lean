@@ -65,3 +65,35 @@ pub fn arena_phases(file: str, digest: str, reader: str) -> str
     if reader.is_empty() { return std.json.encode(report) }
     std.json.encode(ReaderProbe { policy:reader.clone(), measurement:move report })
 }
+
+@derive(std.Json)
+struct FreshPass {
+    mode: str,
+    workers: u64,
+    expressions: u64,
+    declarations: u64,
+    checked: u64 = 0,
+    read_ns: u64,
+    kernel_ns: u64 = 0,
+}
+
+pub fn fresh_pass(file: str, mode: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, std.sys.Threads, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure } {
+    ensure(mode == "parse" || mode == "check", "pass_mode")?
+    let start = std.perf.now_ns()
+    let env = read_env(file)?
+    let read = std.perf.now_ns() - start
+    let row = FreshPass { mode:mode.clone(), workers:worker_count(env), expressions:env.base_exprs.len(),
+        declarations:env.decls.len(), read_ns:read }
+    if mode == "check" {
+        let cfg = policy(row.workers)
+        cfg.permit_all_axioms = true
+        let begin = std.perf.now_ns()
+        let out = leaner.validate_all(move env, move cfg)?
+        row.kernel_ns = std.perf.now_ns() - begin
+        row.checked = out.stats.total_decls
+        ensure(!out.deep && row.checked == row.declarations && out.env.decls.len() == row.checked, "incomplete_pass")?
+    }
+    std.json.encode(row)
+}

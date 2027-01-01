@@ -35,12 +35,15 @@ priv fn replay_input(paths: Vec<str>, file: str, expected: u8, mut result: Arena
 
 pub fn arena_replay(stage: str, scope: str, head: str) -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
-    ensure(scope == "replay" || scope == "replay-merged" || scope == "replay-archive", "replay_scope")?
+    let pgo = scope == "replay-pgo"
+    ensure(pgo || scope == "replay" || scope == "replay-merged" || scope == "replay-archive", "replay_scope")?
     let base = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
     let entry = "$stage/entry.yaml"
     let rev = entry_rev(std.sys.Fs.read_text(entry)?)?
     ensure(rev == PR691_REV && std.sys.Fs.read_text("$stage/pr/bench/arena/build.sh")?.contains("\nversion=$PR691_BLOOD\n"), "submitted_build")?
-    let paths: Vec<str> = ["$stage/pr/.build/blood-lean-arena", arena_exe("blood-lean")?]
+    let paths: Vec<str> = ["$stage/pr/.build/blood-lean-arena", if pgo { PGO_EXE } else { arena_exe("blood-lean")? }]
+    let training = if pgo { file_key(PGO_TRAIN)? } else { "" }
+    let trials = Vec.new<ProfilePair>()
     let r = ArenaReplay { entry_head:head.clone(), entry_sha256:file_key(entry)?, submitted_rev:move rev,
         submitted_binary_sha256:file_key(paths[0])?, local_source_sha256:source_key()?,
         local_binary_sha256:file_key(paths[1])?, compiler:invoke(".tools/blood/blood", ["--version"], 0)?.trim(),
@@ -76,6 +79,7 @@ pub fn arena_replay(stage: str, scope: str, head: str) -> str
             let file = "$dir/$key"
             ensure(file_key(file)? == task.sha256, "replay_input ${task.name}")?
             replay_input(paths, file, 0, mut r)?
+            if pgo && task.size > 1_000_000_000 { trials.push(profile_pair(file, task)?) }
             std.sys.Fs.remove(file)?
             r.extras.push(ArenaTask { file:move key, sha256:task.sha256.clone() })
         }
@@ -83,7 +87,17 @@ pub fn arena_replay(stage: str, scope: str, head: str) -> str
     }
     ensure(r.processes == 2 * (r.accepted + r.rejected) && file_key(paths[0])? == r.submitted_binary_sha256 &&
            file_key(paths[1])? == r.local_binary_sha256 && r.local_source_sha256 == source_key()?, "replay_build")?
-    if scope == "replay-merged" { return replay_merged(stage, paths, r)? }
+    if scope == "replay-merged" || pgo {
+        let report = replay_merged(stage, paths, r)?
+        if !pgo { return "${std.json.encode(report)}\n" }
+        ensure(!trials.is_empty() && training == file_key(PGO_TRAIN)?, "training_input")?
+        for row in trials {
+            ensure(row.trained.sha256 == report.base.local_binary_sha256 &&
+                   row.native.sha256 == file_key(arena_exe("blood-lean")?)?, "profile_pin")?
+        }
+        let profiled = ProfileReplay { training_sha256:move training, trials:move trials, replay:move report }
+        return "${std.json.encode(profiled)}\n"
+    }
     "${std.json.encode(r)}\n"
 }
 
@@ -111,7 +125,7 @@ struct MergedReplay {
     base: ArenaReplay,
 }
 
-priv fn replay_merged(stage: str, paths: Vec<str>, replay: ArenaReplay) -> str
+priv fn replay_merged(stage: str, paths: Vec<str>, replay: ArenaReplay) -> MergedReplay
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
     let digest = file_key("$stage/diff")?
     ensure(replay.snapshot == "af4cbec9706232708f9f113970d0c1cf4160cef3" &&
@@ -154,5 +168,5 @@ priv fn replay_merged(stage: str, paths: Vec<str>, replay: ArenaReplay) -> str
     ensure(report.processes == 2 * report.labeled && report.local_correct == report.labeled &&
            file_key(paths[0])? == replay.submitted_binary_sha256 && file_key(paths[1])? == replay.local_binary_sha256 &&
            source_key()? == replay.local_source_sha256, "replay_complete")?
-    "${std.json.encode(report)}\n"
+    report
 }

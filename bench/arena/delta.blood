@@ -93,3 +93,23 @@ priv fn compare_boards(a: MacBoard, b: MacBoard, left: str, right: str) -> Kerne
     out.cases.sort_by { x, y => y.before.wall_ns.cmp(x.before.wall_ns) }
     move out
 }
+
+pub fn library_delta(dir: str, rev: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let key = source_key()?
+    let out = "suite\tbase_rev\tinput_sha256\tbase_retired\tcurrent_retired\tbase_ns\tcurrent_ns\tbase_rss\tcurrent_rss\n"
+    for n in extra_suites() {
+        let left = "$dir/$n.json"
+        let right = "bench/arena/$n/corpus.json"
+        let a = mac_board_read(left)?
+        let b = mac_board_read(right)?
+        ensure(a.rows.len() == b.rows.len() && a.tests == 1 && b.tests == 1 &&
+            a.cases[0].task.file == "good/$n.ndjson" && b.source_sha256 == key && a.source_sha256 != key &&
+            b.rows[0].checker == "blood-lean" && a.rows[0].checker == "blood-lean", "library_scope $n")?
+        let diff = compare_boards(a, b, left, right)?
+        let x = diff.aggregate.before
+        let y = diff.aggregate.after
+        out.push("$n\t$rev\t${a.cases[0].task.sha256}\t${x.instructions}\t${y.instructions}\t${x.wall_ns}\t${y.wall_ns}\t${x.max_rss}\t${y.max_rss}\n")
+    }
+    out
+}

@@ -41,6 +41,11 @@ priv fn pair_summary(move cases: Vec<MacCase>, move result: KernelChange, board:
     result.command = if board.command == "make -s -f bench/arena/Makefile corpus" {
         "make -s -f bench/arena/Makefile paired"
     } else { "make -s -f bench/arena/Makefile paired-archive" }
+    for n in extra_suites() {
+        if board.command == "make -s -f bench/arena/Makefile $n" {
+            result.command = "make -s -f bench/arena/Makefile paired-library SUITE=$n"
+        }
+    }
     result.repetitions = PAIR_ROUNDS
     for i in 0..cases.len() {
         let raw = cases[i]
@@ -65,6 +70,9 @@ pub fn arena_paired(old: str, action: PairAction) -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
     let before = mac_board_read(old)?
     let current = if before.command == "make -s -f bench/arena/Makefile corpus" { "bench/arena/corpus.json" } else { "bench/arena/mac.json" }
+    for n in extra_suites() {
+        if before.command == "make -s -f bench/arena/Makefile $n" { current = "bench/arena/$n/corpus.json" }
+    }
     let after = mac_board_read(current)?
     let result = compare_boards(before, after, old, current)?
     ensure(before.cases.len() == after.cases.len() && after.tests == after.cases.len(), "pair_coverage")?

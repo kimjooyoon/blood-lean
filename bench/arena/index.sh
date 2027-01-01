@@ -10,10 +10,10 @@ cp bench/arena/copy_audit.blood "$stage/src/"
     cd "$stage"
     compiler=$root/.tools/blood/blood
     src=vendor/leaner/src/parser.blood
-    printf '%s  %s\n' 287d0e979a2cd262791ef063fd2b65af24df79e6736792a95d7408d48d88a025 "$src" | shasum -a 256 -c -s
+    printf '%s  %s\n' d1ca31b65e57ed4ddc3a80f8c335b967978bb6fa5eab7fbe400bc5cabeb7d71f "$src" | shasum -a 256 -c -s
     "$compiler" build blood_lean.copy_audit.main --release --opt 1 --offline -o reference
     patch -s -f -F0 -d vendor/leaner -p1 <"$root/bench/arena/index.patch"
-    printf '%s  %s\n' 5828f96acce074cd1f2383cbc34007566111b135c57b047646867e88e0ec3f35 "$src" | shasum -a 256 -c -s
+    printf '%s  %s\n' 6dd7886cb83e2c41687619c05fb1ed833a9ec47725484ebdc2630d0f02cc0673 "$src" | shasum -a 256 -c -s
     "$compiler" build blood_lean.arena.main --release --opt 3 --lto full --offline -o kernel
     "$compiler" build blood_lean.copy_audit.main --release --opt 1 --offline -o compact
     sed -E 's/^    \(\(\(n >> 2\).*/    (n \& 0).to_u32()/' "$src" >collision

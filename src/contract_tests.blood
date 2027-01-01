@@ -32,6 +32,7 @@ test "agent graph" {
         }
     }
     assert seen.contains("copies") && seen.contains("storage") && seen.contains("arena-compare") && seen.contains("arena-replay")
+    assert seen.contains("compare-scope") && seen.contains("arena-cost")
     assert seen.contains("compare-set") && seen.contains("pins") && seen.contains("arena-score")
     assert seen.contains("blocks") && seen.contains("scheduling") && seen.contains("tables")
     assert seen.contains("semantics") && seen.contains("contexts") && seen.contains("steps") && seen.contains("implementations")

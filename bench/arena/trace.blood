@@ -6,9 +6,11 @@ pub fn main() -> u8 {
         let layout = args.len() == 3 && args[0] == "--layout"
         let archive = args.len() == 1 && args[0] == "--layout-archive"
         let reader = args.len() == 4 && args[0] == "--reader" && !args[1].is_empty()
-        if !archive && !layout && !reader && args.len() != 2 { return 2 }
+        let pass = args.len() == 3 && args[0] == "--pass"
+        if !pass && !archive && !layout && !reader && args.len() != 2 { return 2 }
         try {
-            let result = if archive { blood_lean.arena_archive_layout()? }
+            let result = if pass { blood_lean.fresh_pass(args[2], args[1])? }
+                         else if archive { blood_lean.arena_archive_layout()? }
                          else if layout { blood_lean.arena_layout(args[1], args[2])? }
                          else if reader { blood_lean.arena_phases(args[2], args[3], args[1])? }
                          else { blood_lean.arena_phases(args[0], args[1], "")? }
