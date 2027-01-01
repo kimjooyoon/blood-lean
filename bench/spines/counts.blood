@@ -1,0 +1,75 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct SpineCounts {
+    pub eval_arity: Vec<u64> = Vec.filled<u64>(16, 0),
+    pub const_head: u64 = 0,
+    pub closed: u64 = 0,
+    pub shared: u64 = 0,
+    pub copy_id: u64 = 0,
+    pub short: u64 = 0,
+    pub beta: u64 = 0,
+    pub long: u64 = 0,
+    pub expected_args: u64 = 0,
+    pub indexed: u64 = 0,
+    pub eval_tags: Vec<u64> = Vec.filled<u64>(13, 0),
+    pub eval_reads: u64 = 0,
+    pub eval_misses: u64 = 0,
+    pub atoms: u64 = 0,
+    pub infer_arity: Vec<u64> = Vec.filled<u64>(16, 0),
+    pub infer_heads: Vec<u64> = Vec.filled<u64>(13, 0),
+    pub infer_tags: Vec<u64> = Vec.filled<u64>(13, 0),
+    pub dependent: Vec<u64> = Vec.filled<u64>(13, 0),
+    pub infer_reads: Vec<u64> = Vec.filled<u64>(8, 0),
+    pub abstract_args: u64 = 0,
+    pub wide_args: u64 = 0,
+    pub reads: Vec<u64> = Vec.filled<u64>(28, 0),
+    pub growth: u64 = 0,
+    pub nodes_at_growth: u64 = 0,
+    pub fallback: u64 = 0,
+    pub checked: u64 = 0,
+}
+
+fn spine_state(value: u32, ty: u32) -> u64 {
+    (if value == 0 { 0u64 } else { 2u64 }) + (if ty == 0 { 0u64 } else { 1u64 })
+}
+
+fn spine_bucket(m: u64, inline_key: bool) -> u64 {
+    if m == 0 { return 0 }
+    let n = std.u64.popcount(m)
+    if n == 1 { return 1 }
+    if n <= 4 { return if (m >> (std.u64.trailing_zeros(m) & 63)) < 16 { 2 } else { 3 } }
+    if n <= 8 { return if inline_key { 4 } else { 5 } }
+    6
+}
+
+pub fn spine_counts(env: Env, cfg: CheckConfig) -> SpineCounts
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let n = cfg.num_threads
+    if n < 2 || n > env.decls.len() || !env.regions.list.is_empty() || env.bare_apps || hc2_there(true) {
+        fail KernelError.make("SpineLayout", "")
+    }
+    let stats = run_env(env, cfg)?
+    let order = work_ranges(env, 0, env.decls.len(), n)
+    let out = SpineCounts {}
+    for i in 0..n {
+        let tc = TypeChecker.new(env)
+        let hc = fast_engine(env, cfg, Hc2.off())
+        let start = range_start(order[i])
+        let end = order[i].end
+        if start != out.checked || end <= start || end > env.decls.len() {
+            fail KernelError.make("SpinePartition", "")
+        }
+        std.mem.swap(mut hc[0].tally, mut out)
+        for j in start..end {
+            check_single_decl(mut tc, mut hc[0], env, j.to_u32(), cfg)?
+            hc[0].tally.checked += 1
+        }
+        std.mem.swap(mut hc[0].tally, mut out)
+        out.fallback += hc[0].gave_up
+    }
+    if out.checked != stats.total_decls || out.checked != env.decls.len() {
+        fail KernelError.make("SpineCount", "")
+    }
+    out
+}
