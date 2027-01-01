@@ -28,5 +28,8 @@ inject hc 's/if h.bigs.is_result(i) {/if h.bigs.is_result(i) || h.bigs.len > 128
 collision='s/let x = hc_done(key + hc_mix8(v))/let x = if tag == V_LAM { hc_done(key) } else { hc_done(key + hc_mix8(v)) }/'
 inject retained "$collision" healthy
 inject retained "$collision; s/let need = (1 << n.to_u32()) - 1/let need = 0u32/" ClosureEquality
+inject parser 's/if wide == 0 || same_wide_copy(xs, stored, left, right)/if wide == 0 || wide == COPY_WIDE/' CopyEquality
+inject parser 's/if e.a == name \&\& e.b == field { return stored }/if e.tag == EXPR_PROJ { return stored }/' CopyEquality
+inject parser 's/if (c\[COPY_ID\] \& COPY_PROJ) != 0 { c\[COPY_MORE\] } else { 0 }/0/' CopyEquality
 .build/blood-lean-lab storage | cmp "$dir/healthy" -
-printf '%s\n' '{"controls":5,"detected":5,"forced_collisions":true,"clean":true}'
+printf '%s\n' '{"controls":8,"detected":8,"forced_collisions":true,"clean":true}'

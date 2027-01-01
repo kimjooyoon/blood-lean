@@ -43,13 +43,13 @@ cp scripts/lanes.blood scripts/joint.blood scripts/restore.blood scripts/prelude
         mv "$f.tmp" "$f"
     done
 )
-expected=fa7a9bf1f69e558306827ca95b0fd6378cd3ec54654eef3103bb39081c2fbc01
+expected=fadf00a7134fb43dee4d3fc2c9dd745ec356a4aa1c489e8177366fc6a78473d5
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1
 fi
 if test "$upgrade" = 1; then
-    for name in check hc big_nats regions primitives lanes joint restore preludes branches depth byte_array tc recursor inductive retained storage; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
+    for name in check parser hc big_nats regions primitives lanes joint restore preludes branches depth byte_array tc recursor inductive retained storage; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
 fi
 if test -e vendor/leaner; then
     diff -r vendor/leaner "$stage/lib"

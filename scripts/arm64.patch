@@ -12,49 +12,54 @@
 +) fails { KernelError } {
 @@ -204,0 +208 @@
 +    if cfg.retry_depth && hc.depth < 0 { fail KernelError.make("ResourceLimit", "max typechecker recursion depth exceeded") }
-@@ -235 +239,4 @@
+@@ -235 +239,9 @@
 -    v.push(if second.on { Hc.for_rest(env, cfg.num_threads) } else { Hc.for_workers(env, cfg.num_threads) })
 +    v.push(if second.on { Hc.for_rest(env, cfg.num_threads) }
 +        else if cfg.compact && cfg.num_threads == 1 { Hc.for_region(env, .None, Window.none()) }
++        else if cfg.num_threads > 1 && env.base_exprs.len() > 2_097_152 {
++            let h = Hc.for_work(env, cfg.num_threads, 2_097_152, env.base_exprs.len())
++            h.keep_nodes = node_limit(h.tab.len()) / 16 * 15
++            h
++        }
 +        else if cfg.num_threads > 1 && env.base_exprs.len() > 1_048_576 { Hc.for_work(env, cfg.num_threads, 1_048_576, env.base_exprs.len()) }
 +        else { Hc.for_workers(env, cfg.num_threads) })
-@@ -251 +258 @@
+@@ -251 +263 @@
 -) needs { Pages } fails { KernelError } {
 +) fails { KernelError } {
-@@ -364 +371 @@
+@@ -364 +376 @@
 -fn InOrder.run(mut o: InOrder, env: Env, i: u64, end: u64, cfg: CheckConfig) -> u64 needs { Pages } fails { KernelError } {
 +fn InOrder.run(mut o: InOrder, env: Env, i: u64, end: u64, cfg: CheckConfig) -> u64 fails { KernelError } {
-@@ -380 +387 @@
+@@ -380 +392 @@
 -fn InOrder.check(mut o: InOrder, env: Env, i: u64, cfg: CheckConfig) needs { Pages } fails { KernelError } {
 +fn InOrder.check(mut o: InOrder, env: Env, i: u64, cfg: CheckConfig) fails { KernelError } {
-@@ -450,0 +458 @@
+@@ -450,0 +463 @@
 +    if !env.regions.list.is_empty() { fail KernelError.make("UnsupportedVersion", "requires whole environment") }
-@@ -456,0 +465 @@
+@@ -456,0 +470 @@
 +    stamp(cfg, 1)
-@@ -457,0 +467 @@
+@@ -457,0 +472 @@
 +    stamp(cfg, 2)
-@@ -464,0 +475 @@
+@@ -464,0 +480 @@
 +    stamp(cfg, 3)
-@@ -514 +525 @@
+@@ -514 +530 @@
 -const MIN_CHUNK: u64 = 64
 +const MIN_CHUNK: u64 = 1
-@@ -518 +529 @@
+@@ -518 +534 @@
 -    let per = total / (workers * 2)
 +    let per = total / (workers * 256)
-@@ -527,2 +538 @@
+@@ -527,2 +543 @@
 -    next: std.sync.Atomic<u64>,
 -    range_end: u64,
 +    regions: Vec<WorkRange>,
-@@ -535 +545,3 @@
+@@ -535 +550,3 @@
 -    check_runs(mut tc, mut hc[0], env, cfg, next, range_end, chunk, first_failed, first_err)
 +    for k in worker..regions.len() {
 +        check_runs(mut tc, mut hc[0], env, cfg, worker, regions[k].next, regions[k].end, chunk, first_failed, first_err)
 +    }
-@@ -543,0 +556 @@
+@@ -543,0 +561 @@
 +    worker: u64,
-@@ -566,0 +580 @@
+@@ -566,0 +585 @@
 +            let before = if cfg.trace.is_empty() { 0u64 } else { std.perf.now_ns() }
-@@ -568,0 +583,7 @@
+@@ -568,0 +588,7 @@
 +                if !cfg.trace.is_empty() {
 +                    let ns = std.perf.now_ns() - before
 +                    let slot = 8 + cfg.num_threads * 8 + i
@@ -62,13 +67,13 @@
 +                        fail KernelError.make("DuplicateDeclaration", "")
 +                    }
 +                }
-@@ -623 +644 @@
+@@ -623 +649 @@
 -    let next = std.sync.Atomic.new(start)
 +    let regions = work_ranges(env, start, end, cfg.num_threads)
-@@ -628 +649 @@
+@@ -628 +654 @@
 -        check_worker(env, cfg, tables, wid, next, end, chunk, first_failed, first_err)
 +        check_worker(env, cfg, tables, wid, regions, chunk, first_failed, first_err)
-@@ -698 +719 @@
+@@ -698 +724 @@
 -fn blocks_first(env: Env, e: KernelError) needs { Pages } fails { KernelError } {
 +fn blocks_first(env: Env, e: KernelError) fails { KernelError } {
 --- a/src/hc.blood
@@ -720,3 +725,83 @@
 -            seen_ctors[c_rel] = true
 -
 -            let c = all_ctors[target_ty.ctor_start + c_rel]
+--- a/src/parser.blood
++++ b/src/parser.blood
+@@ -982,11 +982,6 @@
+-// Each has 8 words: the free variables of either part, numbered from the first one of
+-// both, in two words each; what copy_key makes of the two parts, also in two; its id, or 0 if
+-// the place is free; and for a projection what proj_mark makes of its name and field, which
+-// says with the key where to look for it. A plain table of words, unlike one of a struct, can
+-// be addressed without computing anything.
+-const COPY_LEFT: u64 = 0
+-const COPY_RIGHT: u64 = 2
+-const COPY_KEY: u64 = 4
+-const COPY_ID: u64 = 6
+-const COPY_MORE: u64 = 7
+-const COPY_WORDS: u64 = 8
++const COPY_KEY: u64 = 0
++const COPY_ID: u64 = 2
++const COPY_MORE: u64 = 3
++const COPY_WORDS: u64 = 4
++const COPY_PROJ: u32 = 1
++const COPY_WIDE: u32 = 2
+@@ -1072 +1067 @@
+-fn entry_slot(c: [u32], last: u64) -> u64 { copy_slot(two_words(c, COPY_KEY), c[COPY_MORE], last) }
++fn entry_slot(c: [u32], last: u64) -> u64 { copy_slot(two_words(c, COPY_KEY), if (c[COPY_ID] & COPY_PROJ) != 0 { c[COPY_MORE] } else { 0 }, last) }
+@@ -1091,3 +1085,0 @@
+-// The first place to look for an expression in a table whose last place is `last`. `more` is 0
+-// if it is no projection. The two lowest bits of a key say next to nothing, and a place has 8 words.
+-// fast_parser.c has the same.
+@@ -1096 +1088 @@
+-fn copy_slot(key: u64, more: u32, last: u64) -> u64 { ((key + more.to_u64() * 4) * 2) & last }
++fn copy_slot(key: u64, more: u32, last: u64) -> u64 { (key + more.to_u64() * 4) & last }
+@@ -1105,5 +1097 @@
+-fn put_copy(mut c: [u32], left: u64, right: u64, key: u64, more: u32, id: u64) {
+-    c[COPY_LEFT] = (left & 4_294_967_295).to_u32()
+-    c[COPY_LEFT + 1] = (left >> 32).to_u32()
+-    c[COPY_RIGHT] = (right & 4_294_967_295).to_u32()
+-    c[COPY_RIGHT + 1] = (right >> 32).to_u32()
++fn put_copy(mut c: [u32], key: u64, more: u32, id: u32) {
+@@ -1112 +1100 @@
+-    c[COPY_ID] = id.to_u32()
++    c[COPY_ID] = id
+@@ -1115,0 +1104,10 @@
++@inline(never)
++fn same_wide_copy(xs: [ExprNode], id: u32, left: u64, right: u64) -> bool {
++    let e = xs[expr_index(id.to_u64())]
++    let app = e.tag == EXPR_APP
++    let l = xs[expr_index((if app { e.a } else { e.b }).to_u64())].info & FV_ALL
++    let r = xs[expr_index((if app { e.b } else { e.c }).to_u64())].info & FV_ALL
++    if !app { r >>= 1 }
++    gather_bits(l, l | r) == left && gather_bits(r, l | r) == right
++}
++
+@@ -1125,0 +1124,2 @@
++    let wide = if (left | right) > 65_535 { COPY_WIDE } else { 0u32 }
++    let shape = ((left & 65_535) | ((right & 65_535) << 16)).to_u32()
+@@ -1132 +1132 @@
+-            put_copy(mut copies[at..at + COPY_WORDS], left, right, key, 0, first)
++            put_copy(mut copies[at..at + COPY_WORDS], key, shape, first.to_u32() | wide)
+@@ -1136 +1136,4 @@
+-        if two_words(c, COPY_KEY) == key && two_words(c, COPY_LEFT) == left && two_words(c, COPY_RIGHT) == right { return old }
++        if two_words(c, COPY_KEY) == key && c[COPY_MORE] == shape && (old & (ID_STEP - 1)) == wide {
++            let stored = old ^ wide
++            if wide == 0 || same_wide_copy(xs, stored, left, right) { return stored }
++        }
+@@ -1181,2 +1184 @@
+-fn find_proj(mut copies: [u32], mut linked: u64, last: u64, id: u64, a: u32, name: u32, field: u32) -> u32 {
+-    let which = (name.to_u64() << 32) | field.to_u64()
++fn find_proj(xs: [ExprNode], mut copies: [u32], mut linked: u64, last: u64, id: u64, a: u32, name: u32, field: u32) -> u32 {
+@@ -1189 +1191 @@
+-            put_copy(mut copies[at..at + COPY_WORDS], 0, which, key, more, id)
++            put_copy(mut copies[at..at + COPY_WORDS], key, more, id.to_u32() | COPY_PROJ)
+@@ -1193 +1195,5 @@
+-        if two_words(c, COPY_KEY) == key && two_words(c, COPY_RIGHT) == which { return c[COPY_ID] }
++        if two_words(c, COPY_KEY) == key && (c[COPY_ID] & COPY_PROJ) != 0 && c[COPY_MORE] == more {
++            let stored = c[COPY_ID] ^ COPY_PROJ
++            let e = xs[expr_index(stored.to_u64())]
++            if e.a == name && e.b == field { return stored }
++        }
+@@ -1304 +1310 @@
+-            d = find_proj(mut copies, mut linked, last, expr_id(id).to_u64(), copy_id(e.c, xs[expr_index(e.c.to_u64())]), e.a, e.b)
++            d = find_proj(xs, mut copies, mut linked, last, expr_id(id).to_u64(), copy_id(e.c, xs[expr_index(e.c.to_u64())]), e.a, e.b)

@@ -62,19 +62,22 @@ verify: $(STANDINGS) controls
 controls: $(STANDINGS)
 	@$(STANDINGS) --controls
 
-.PHONY: delta
-ARENA_BASE := b0f0f1cff0c05f58e98ddcd3e70092304e57b323
-ARENA_HASH := 6c3a6dbd8d3bd71829fe29f632ede9abab06647b797620eee51f67903395dc85
-delta: $(STANDINGS)
+.PHONY: delta corpus-delta
+ARENA_BASE := 6fafb2f80a9983dc8e22733d87eabd73b2b53fa3
+ARENA_HASH := d39cf4d70f283a875aa84bdc800cd7084bac503702cc8c1d1d1d1dde637841ef
+delta: ARENA_REPORT = mac.json
+corpus-delta: ARENA_REPORT = corpus.json
+corpus-delta: ARENA_HASH = 137e72b77abd6748c81f2788a79c2056ffde92976a35495f92da449a9d2012f4
+delta corpus-delta: $(STANDINGS)
 	@set -eu; tmp=$$(mktemp .build/arena-baseline.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; \
-	if git cat-file -e "$(ARENA_BASE):bench/arena/mac.json" 2>/dev/null; then \
-		git show "$(ARENA_BASE):bench/arena/mac.json" >"$$tmp"; \
+	if git cat-file -e "$(ARENA_BASE):bench/arena/$(ARENA_REPORT)" 2>/dev/null; then \
+		git show "$(ARENA_BASE):bench/arena/$(ARENA_REPORT)" >"$$tmp"; \
 	else \
 		curl -fsSL --max-filesize 8388608 --max-time 30 \
-			https://raw.githubusercontent.com/kimjooyoon/blood-lean/$(ARENA_BASE)/bench/arena/mac.json -o "$$tmp"; \
+			https://raw.githubusercontent.com/kimjooyoon/blood-lean/$(ARENA_BASE)/bench/arena/$(ARENA_REPORT) -o "$$tmp"; \
 	fi; \
 	printf '%s  %s\n' "$(ARENA_HASH)" "$$tmp" | shasum -a 256 -c -s; \
-	file=bench/arena/mac.json; if test -f "$(OUT)/mac.json"; then file=$(OUT)/mac.json; fi; \
+	file=bench/arena/$(ARENA_REPORT); if test -f "$(OUT)/$(ARENA_REPORT)"; then file=$(OUT)/$(ARENA_REPORT); fi; \
 	$(STANDINGS) --delta "$$tmp" "$${FILE:-$$file}"
 
 .PHONY: storage-controls
@@ -118,3 +121,13 @@ export PR
 submission: $(STANDINGS)
 	@set -eu; dir=$$(mktemp -d .build/submission.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
 	$(STANDINGS) --submission "$${PR:-691}" "$$dir"
+
+.PHONY: copy-check
+.build/copy-check/sha256: $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/copy.sh bench/arena/copy_audit.blood
+	@sh bench/arena/copy.sh build
+
+ifeq ($(FILE),)
+copy-check: $(GOLD)
+endif
+copy-check: .build/copy-check/sha256
+	@sh bench/arena/copy.sh
