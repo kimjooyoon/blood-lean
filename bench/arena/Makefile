@@ -63,11 +63,11 @@ controls: $(STANDINGS)
 	@$(STANDINGS) --controls
 
 .PHONY: delta corpus-delta
-ARENA_BASE := 6fafb2f80a9983dc8e22733d87eabd73b2b53fa3
-ARENA_HASH := d39cf4d70f283a875aa84bdc800cd7084bac503702cc8c1d1d1d1dde637841ef
+ARENA_BASE := 1888ebff59c4aa26c1c4b6a04c7f094cd4dadb7d
+ARENA_HASH := d7a46a3dc74c242aa36ba0872d068ff7a06027b7eaf5a9710777f80a71b723c5
 delta paired-archive verify-archive: ARENA_REPORT = mac.json
 corpus-delta paired verify-paired: ARENA_REPORT = corpus.json
-corpus-delta paired verify-paired: ARENA_HASH = 137e72b77abd6748c81f2788a79c2056ffde92976a35495f92da449a9d2012f4
+corpus-delta paired verify-paired: ARENA_HASH = 4a186cf06fb47a36a202dd5896c15828dc04842d07052cae155bc6cf41bc2be6
 paired paired-archive: $(ARENA_BIN)
 paired-archive: .build/arena-2027-01-01/sha256
 .PHONY: paired paired-archive verify-paired verify-archive

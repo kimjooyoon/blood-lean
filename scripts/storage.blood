@@ -15,6 +15,7 @@ pub struct StorageAudit {
     pub grew: u64 = 0,
     pub copy_bytes: u64 = 0,
     pub copy_lookups: u64 = 0,
+    pub scratch_replays: u64 = 0,
 }
 
 @overflow(wrap)
@@ -246,6 +247,71 @@ fn storage_copies(mut out: StorageAudit) -> bool {
     sc.copies.len() >= 2048 * COPY_WORDS && storage_copy_pass(mut out, mut sc, mut xs.items.slice_mut(0, 160), 2)
 }
 
+fn storage_expressions(mut out: StorageAudit) -> bool {
+    let env = Env.new()
+    let ls = LevelStore.new(env)
+    let a = ls.mk_param(env, 17)
+    let u = ls.get(env, a)
+    let b = ls.base_len + ls.scratch.len().to_u32()
+    ls.scratch.push(u)
+    let c = b + 1
+    u.a += 1
+    ls.scratch.push(u)
+    let es = ExprStore.new(env)
+    let x = blank_expr()
+    x.tag = EXPR_FVAR
+    x.flags = FLAG_HAS_FVAR
+    x.info = 1789
+    x.a = 1
+    let y = x
+    y.a = 2
+    let z = x
+    z.tag = EXPR_BVAR
+    z.raw_range = 2
+    z.flags = 0
+    for pass in 0..2 {
+        if pass == 1 {
+            let end = es.dedup_base.to_u64() + es.scratch.len()
+            es.reset()
+            es.reset()
+            if es.dedup_base.to_u64() != end || es.dedup_count != 0 { return false }
+        }
+        let off = es.base_len
+        if es.alloc_dedup(x) != off { return false }
+        let blob = es.mk_lit_bytes("literal")
+        let second = es.alloc_dedup(y)
+        let third = es.alloc_dedup(z)
+        if blob != off + expr_id(1) || second != off + expr_id(2) || third != off + expr_id(3) { return false }
+        let p = es.mk_const(ls, env, 42, [a])
+        let q = es.mk_const(ls, env, 42, [c])
+        if p == q || es.mk_const(ls, env, 42, [b]) != p { return false }
+        let app = es.mk_app(env, p, second)
+        let rev = es.mk_app(env, second, p)
+        if app == rev { return false }
+        let n = if pass == 0 { 2048u64 } else { 40_960u64 }
+        for i in 0..n {
+            if es.mk_lit_nat_u64(i) != off + expr_id(i + 8) { return false }
+        }
+        if es.dedup_count != n + 7 || es.dedup_slots.len() < n + 8 { return false }
+        for i in 0..n {
+            if es.mk_lit_nat_u64(n - i - 1) != off + expr_id(n - i + 7) { return false }
+            out.scratch_replays += 1
+        }
+        if es.alloc_dedup(x) != off || es.alloc_dedup(y) != second || es.alloc_dedup(z) != third { return false }
+        if es.mk_const(ls, env, 42, [b]) != p || es.mk_const(ls, env, 42, [c]) != q { return false }
+        if es.mk_app(env, p, second) != app || es.mk_app(env, second, p) != rev { return false }
+        if es.scratch.len() != n + 8 || es.dedup_count != n + 7 { return false }
+        if es.mk_app(env, p, third) == app || es.mk_app(env, q, second) == app { return false }
+        if es.mk_app(env, p, second) != app || es.dedup_count != n + 9 { return false }
+    }
+    es.reset()
+    es.dedup_base = 2_147_483_647
+    if es.alloc_dedup(y) != es.base_len { return false }
+    es.reset()
+    if es.dedup_base != 0 || es.dedup_count != 0 { return false }
+    es.alloc_dedup(y) == es.base_len && es.scratch.len() == 1 && es.dedup_count == 1
+}
+
 pub fn audit_storage() -> StorageAudit fails { KernelError } {
     let out = StorageAudit {}
     if !storage_products(mut out) { fail KernelError.make("SparseProduct","") }
@@ -253,6 +319,7 @@ pub fn audit_storage() -> StorageAudit fails { KernelError } {
     if !storage_literals(mut out) { fail KernelError.make("LiteralEquality","") }
     if !storage_closures(mut out) { fail KernelError.make("ClosureEquality","") }
     if !storage_copies(mut out) { fail KernelError.make("CopyEquality","") }
+    if !storage_expressions(mut out) { fail KernelError.make("ScratchEquality","") }
     out.copy_bytes = COPY_WORDS * 4
     out
 }

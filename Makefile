@@ -30,26 +30,26 @@ all: $(BIN)
 bootstrap: $(BLOOD) $(KERNEL)
 
 $(BLOOD): scripts/blood.sh
-	@test -x $@ || sh scripts/blood.sh
+	@test -x $@ || sh scripts/blood.sh >&2
 
 $(KERNEL): scripts/kernel.sh scripts/arm64.patch scripts/lanes.blood scripts/joint.blood scripts/restore.blood scripts/preludes.blood scripts/branches.blood scripts/depth.blood scripts/retained.blood scripts/storage.blood
-	sh scripts/kernel.sh
+	sh scripts/kernel.sh >&2
 	touch $@
 
 $(BIN): $(SOURCES) $(BLOOD) $(KERNEL)
 	mkdir -p .build
-	$(BLOOD) build $(FLAGS) -o $@
+	$(BLOOD) build $(FLAGS) -o $@ >&2
 
 $(LAB): $(BIN) $(SOURCES)
-	$(BLOOD) build blood_lean.lab.main $(FLAGS) -o $@
+	$(BLOOD) build blood_lean.lab.main $(FLAGS) -o $@ >&2
 
 $(FAST): $(SOURCES) $(BLOOD) $(KERNEL)
 	mkdir -p .build
-	$(BLOOD) build blood_lean.lab.main --release --opt 1 --offline -o $@
+	$(BLOOD) build blood_lean.lab.main --release --opt 1 --offline -o $@ >&2
 
 $(ARENA_BIN): $(SOURCES) $(BLOOD) $(KERNEL)
 	mkdir -p .build
-	$(BLOOD) build blood_lean.arena.main $(FLAGS) -o $@
+	$(BLOOD) build blood_lean.arena.main $(FLAGS) -o $@ >&2
 
 arena-local: $(ARENA_BIN) $(LAB) .build/arena-2027-01-01/sha256
 	$(LAB) arena-local
@@ -209,11 +209,11 @@ conformance: .build/arena-2027-01-01/sha256 $(LAB) $(EXPORT) $(REF) $(CATEGORIES
 export: $(EXPORT)
 
 $(EXPORT): $(LAKE) ExportRoots.lean
-	lake build blood-lean-export
+	lake build blood-lean-export >&2
 	touch $@
 
 $(REF): $(LAKE) KernelRef.lean
-	lake build kernel-ref
+	lake build kernel-ref >&2
 	touch $@
 
 smoke: $(LAB)
