@@ -1,0 +1,44 @@
+namespace leaner
+
+fn row_miss(f: Found) -> bool { f.slot == 0 && f.val == 0 && f.ty == 0 }
+
+pub fn row_audit() -> u64 fails { KernelError } {
+    let m = audit_memo()?
+    if m.masks != 1207760 || m.changed_values != 1207758 || m.packed_rows != 7978 ||
+        m.inline_rows != 1196900 || m.interned_rows != 2882 || m.boundary_probes != 4056 ||
+        m.rehashed_nodes != 20479 || !scratch_audit()? { fail KernelError.make("RowLayout", "") }
+    let h = Hc.for_region(Env.new(), .None, Window.none())
+    h.many_mask = 0
+    let fr = fr_make(16, 0, 62)
+    let id = expr_id(42)
+    if id != 168 || h.evals_mask != 63 { fail KernelError.make("RowKey", "") }
+    for i in 1u64..63 { h.stk[0][i] = 0 }
+    for tag in 0u64..3 {
+        let bits = if tag == 0 { 15u64 } else if tag == 1 { 255u64 } else { 511u64 }
+        let hit = h.find_read(id, bits, true, fr)
+        if hit.key != (fr_key(id,true,fr) | tag) || !row_miss(hit) { fail KernelError.make("RowTag", "") }
+        h.keep_read(hit, 40, 24)
+        for other in 0u64..3 {
+            if other == tag { continue }
+            let miss = h.found_many(fr_key(id,true,fr) | other,hit.vals)
+            if !row_miss(miss) { fail KernelError.make("RowAlias", "") }
+        }
+        for i in 1u64..(std.u64.popcount(bits) + 1) {
+            h.stk[0][i] = 4
+            let miss = h.find_read(id, bits, true, fr)
+            if !row_miss(miss) { fail KernelError.make("RowLane", "") }
+            h.keep_read(miss, 88, 92)
+            h.keep_type(hit, 28)
+            h.stk[0][i] = 0
+            let current = h.find_read(id, bits, true, fr)
+            if current.val != 0 || current.ty != 28 { fail KernelError.make("RowReplace", "") }
+            h.keep_read(hit, 40, 0)
+            h.keep_type(hit, 24)
+            let both = h.find_read(id, bits, true, fr)
+            if both.val != 40 || both.ty != 24 { fail KernelError.make("RowUpdate", "") }
+        }
+    }
+    h.clear()
+    if !row_miss(h.find_read(id, 511, true, fr)) { fail KernelError.make("RowReset", "") }
+    std.mem.size_of<Found>()
+}

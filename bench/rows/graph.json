@@ -1,0 +1,164 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/rows/Makefile",
+    "rows-node"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "rows",
+      "control": 695,
+      "official": false,
+      "keys": [
+        "kernel/total",
+        "kernel/Chain",
+        "kernel/Budget",
+        "kernel",
+        "wtn",
+        "extras/mathlib",
+        "extras/all",
+        "total",
+        "<case>",
+        "context",
+        "graph/<key>"
+      ],
+      "next": [
+        "kernel",
+        "arena",
+        "process",
+        "agent",
+        "layout",
+        "checks",
+        "build"
+      ]
+    },
+    "kernel": {
+      "command": "rows-kernel",
+      "scope": "WTN",
+      "unit": "ns",
+      "input": "kernel.json",
+      "workers": 8,
+      "cycles": 8,
+      "reps": 7,
+      "reference": "Lean.kernel_ns",
+      "trial": [
+        "Timing.kernel_ns",
+        "Timing.roots_ns"
+      ],
+      "exclude": [
+        "load",
+        "identity",
+        "startup"
+      ],
+      "wins": "trial_median_lt_pr695_per_cycle",
+      "total": "sum_of_module_medians",
+      "ratio": "baseline_ns/trial_ns",
+      "next": [
+        "process",
+        "checks"
+      ]
+    },
+    "arena": {
+      "official": false,
+      "inputs": {
+        "rows-run": "ci.json",
+        "rows-extras": "extras.json"
+      },
+      "intersection": [
+        "perf/grind-ring-5",
+        "perf/unit-like-eta-fail"
+      ],
+      "independent_totals": true,
+      "official_data": [
+        "../round/mathlib.tsv",
+        "../round/merged.tsv"
+      ],
+      "next": [
+        "process",
+        "checks"
+      ]
+    },
+    "process": {
+      "command": "rows-local",
+      "samples": "wtn.json",
+      "scope": "arena_checker_process",
+      "order": "alternating",
+      "reps": 3,
+      "time": "sum_of_case_medians_ns",
+      "inst": "sum_of_case_medians",
+      "rss": "maximum_in_bytes",
+      "ratio": "base/new",
+      "rss_ratio": "new/base",
+      "kernel": false
+    },
+    "agent": {
+      "command": "rows-agent",
+      "transport": [
+        "cli",
+        "mcp-stdio"
+      ],
+      "requests": "agent.ndjson",
+      "results": "agent.json",
+      "comparison": "bytes",
+      "context": "context.json",
+      "summary": "kernel/total",
+      "next": [
+        "kernel",
+        "arena"
+      ]
+    },
+    "layout": {
+      "source": "stack.sha256",
+      "table": "ManyEnt",
+      "entry_bytes": 32,
+      "found_bytes": 48,
+      "tag_bits": 2,
+      "tags": [
+        "direct",
+        "packed",
+        "list"
+      ],
+      "mask": "FV_OVER",
+      "separate": "ReadEnt",
+      "compare": [
+        "key",
+        "u32x4"
+      ],
+      "proofs": [
+        "Keys.lean",
+        "../packed/Lanes.lean",
+        "../stride/Stride.lean",
+        "../scratch/Growth.lean"
+      ]
+    },
+    "checks": {
+      "commands": [
+        "rows-test",
+        "rows-check",
+        "rows-large",
+        "verify-rows"
+      ],
+      "data": "local.json",
+      "negative": "collisions.blood",
+      "excludes": [
+        "either",
+        "universal_equivalence"
+      ]
+    },
+    "build": {
+      "commands": [
+        "sh bench/arena/build.sh rows",
+        "make -s -f bench/rows/Makefile .build/rows/cli",
+        "make -s -f bench/rows/Makefile rows-reproduce"
+      ],
+      "cli": ".build/rows/cli",
+      "arena": ".build/rows/arena",
+      "train": "../round/Golden.ndjson.gz",
+      "repeat": "repeat.json",
+      "threads": 8
+    }
+  }
+}

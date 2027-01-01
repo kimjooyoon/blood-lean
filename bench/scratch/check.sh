@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
+profile="${1:-scratch}"
+. bench/scratch/profile.sh
 root=$PWD
-dir=.build/scratch
+dir=$out
 tmp=$(mktemp -d "$dir/check.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 mkdir -p "$tmp/.build/binders/run.scratch"

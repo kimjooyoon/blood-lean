@@ -1,0 +1,6 @@
+namespace blood_lean
+
+const SCRATCH_EXE: str = ".build/scratch/arena"
+const SK_TOOLS: [str; 4] = [REF,".build/scratch/lab-691",".build/scratch/lab-695",".build/scratch/lab-trial"]
+const TRIAL_KEY: str = "bench/scratch/growth.patch"
+const TRIAL_NAME: str = "scratch"

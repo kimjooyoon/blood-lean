@@ -1,0 +1,83 @@
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -203 +202,0 @@
+-// The place is in `many`, for `vals`, or else in `evals`.
+@@ -205 +204 @@
+-struct Found { key: ReadKey, vals: simd<u32, 4>, slot: u64, val: u32, ty: u32, many: bool }
++struct Found { key: u64, vals: simd<u32, 4>, slot: u64, val: u32, ty: u32 }
+@@ -211 +210 @@
+-    Found { key: ReadKey { a: 0, b: 0 }, vals: no_words(), slot: 0, val: 0, ty: 0, many: false }
++    Found { key: 0, vals: no_words(), slot: 0, val: 0, ty: 0 }
+@@ -215,2 +213,0 @@
+-// Copies have the same number of variables, and so have the entries with one id: all of
+-// them are in the same table, and mean the same by `b`.
+@@ -244,9 +240,0 @@
+-
+-@inline(always)
+-fn Hc.found_at(h: Hc, k: ReadKey, slot: u64) -> Found {
+-    let none = no_words()
+-    if h.evals[slot].key.a == k.a && h.evals[slot].key.b == k.b {
+-        return Found { key: k, vals: none, slot, val: h.evals[slot].val, ty: h.evals[slot].ty, many: false }
+-    }
+-    Found { key: k, vals: none, slot, val: 0, ty: 0, many: false }
+-}
+@@ -282,2 +270,2 @@
+-            let at = ReadKey { a, b: h.short_list(0, line, n).to_u64() }
+-            return h.found_at(at, h.read_slot(at))
++            let list = h.short_list(0, line, n)
++            return h.found_many(a | 2, std.simd.u32x4.from_array([list, 0, 0, 0]))
+@@ -285,2 +273,2 @@
+-        let k = ReadKey { a, b: h.project_long(m, 0, fr).to_u64() }
+-        return h.found_at(k, h.read_slot(k))
++        let list = h.project_long(m, 0, fr)
++        return h.found_many(a | 2, std.simd.u32x4.from_array([list, 0, 0, 0]))
+@@ -373 +361 @@
+-    (e.vals == v).bitmask() == 15
++    (e.vals == v).all()
+@@ -394 +381,0 @@
+-    let k = ReadKey { a, b: 0 }
+@@ -397 +384 @@
+-        return Found { key: k, vals: v, slot, val: h.many[slot].val, ty: h.many[slot].ty, many: true }
++        return Found { key: a, vals: v, slot, val: h.many[slot].val, ty: h.many[slot].ty }
+@@ -399 +386 @@
+-    Found { key: k, vals: v, slot, val: 0, ty: 0, many: true }
++    Found { key: a, vals: v, slot, val: 0, ty: 0 }
+@@ -405,5 +392 @@
+-    if at.many {
+-        put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key.a, val, ty)
+-    } else {
+-        h.evals[in_table(at.slot, h.evals.len())] = ReadEnt { key: at.key, val, ty }
+-    }
++    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key, val, ty)
+@@ -415,3 +398 @@
+-    if !at.many {
+-        h.store_read(at.slot, at.key, 0, ty)
+-    } else if h.many[in_table(at.slot, h.many.len())].a == at.key.a && same_wide(h.many[at.slot], at.vals) {
++    if h.many[in_table(at.slot, h.many.len())].a == at.key && same_wide(h.many[at.slot], at.vals) {
+@@ -420 +401 @@
+-        put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key.a, 0, ty)
++        put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key, 0, ty)
+@@ -846 +827 @@
+-        evals: read_memo(at_least(z.evals / 16, z.least)),
++        evals: read_memo(at_least(z.evals / 64, z.least)),
+@@ -920 +901 @@
+-        evals_mask: z.evals / 16 - 1,
++        evals_mask: z.evals / 64 - 1,
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -91 +91,3 @@
+-    if hit.key.a != (if pack { key | 1 } else { key }) || hit.many != (n <= 4 || pack) { return false }
++    let direct = n <= 4 || pack
++    let tag = if pack { 1u64 } else if direct { 0u64 } else { 2u64 }
++    if hit.key != (key | tag) { return false }
+@@ -93,3 +95,2 @@
+-    let at = hit.key.b
+-    if hit.many {
+-        if at != 0 { return false }
++    let at = cells[0].to_u64()
++    if direct {
+@@ -103,0 +105 @@
++        if (cells[1] | cells[2] | cells[3]) != 0 { return false }
+@@ -114 +116 @@
+-        } else if hit.many { cells[pos] } else { h.lpool[at + 2 + pos] }
++        } else if direct { cells[pos] } else { h.lpool[at + 2 + pos] }

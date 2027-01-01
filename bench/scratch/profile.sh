@@ -1,0 +1,24 @@
+case "$profile" in
+    scratch|rows) ;;
+    *) exit 2 ;;
+esac
+out=.build/$profile
+src=bench/$profile
+verify_hashes() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum -c --status "$1"
+    else
+        shasum -a 256 -c -s "$1"
+    fi
+}
+apply_kernel() {
+    (cd vendor/leaner && verify_hashes "../../$src/kernel.sha256")
+    if test "$profile" = scratch; then
+        patch -s -f -F0 -d "$1/vendor/leaner" -p1 < "$src/growth.patch"
+    else
+        verify_hashes "$src/stack.sha256"
+        while read -r sum file; do
+            patch -s -f -F0 -d "$1/vendor/leaner" -p1 < "$file"
+        done < "$src/stack.sha256"
+    fi
+}

@@ -1,6 +1,5 @@
 namespace blood_lean
 
-const SCRATCH_EXE: str = ".build/scratch/arena"
 const SCRATCH_CI: str = "bench/round/ci.json"
 const SCRATCH_CI_SHA: str = "a0d90d2fb9de4d22d466e54f6226996da75df707b22dfb2fe4ee85aa992c2483"
 
@@ -38,6 +37,19 @@ struct ScratchTotals {
 
 priv fn scratch_inputs(scope: str) -> Vec<CiMatch>
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure } {
+    if scope == "extras" {
+        let manifest = "bench/standings.json"
+        ensure(file_key(manifest)? == "c71af3ea536d87e0d23f021cf4c80982c7a981062028bb5c0c61724c6b2e7e39", "scratch_board")?
+        let board = std.json.decode<ArenaBoard>(std.sys.Fs.read_text(manifest)?)?
+        let items: Vec<CiMatch> = []
+        for task in board.missing {
+            ensure(!task.name.contains("..") && !task.name.starts_with("/"), "scratch_path")?
+            items.push(CiMatch { name:task.name.clone(), sha256:task.sha256.clone(), expected:"accept",
+                before:0, after:0, old_ns:0, new_ns:0, old_rss:0, new_rss:0 })
+        }
+        ensure(items.len() == 10, "scratch_extras")?
+        return items
+    }
     if scope == "wtn" {
         let items: Vec<CiMatch> = []
         for key in ["Chain","Budget"] {
@@ -56,7 +68,7 @@ priv fn scratch_inputs(scope: str) -> Vec<CiMatch>
 
 priv fn scratch_file(scope: str, item: CiMatch, tmp: str) -> str {
     if scope == "wtn" { return "$STORE/${item.name}.ndjson" }
-    let dir = if item.name == "perf/grind-ring-5" || item.name == "perf/unit-like-eta-fail" { tmp.clone() }
+    let dir = if scope == "extras" || item.name == "perf/grind-ring-5" || item.name == "perf/unit-like-eta-fail" { tmp.clone() }
         else { ARENA_ARCHIVE }
     let side = if item.expected == "accept" { "good" } else { "bad" }
     "$dir/$side/${item.name}.ndjson"
@@ -75,15 +87,19 @@ priv fn scratch_run(scope: str, tmp: str) -> ScratchRun
     let system = invoke("/usr/bin/sw_vers", ["-productVersion"], 0)?.trim()
     let compiler = invoke(".tools/blood/blood", ["--version"], 0)?.trim()
     let out = ScratchRun { scope:scope.clone(), computer:move cpu, system:"macOS $system arm64",
-        compiler:move compiler, source:source_key()?, patch:file_key("bench/scratch/growth.patch")?,
+        compiler:move compiler, source:source_key()?, patch:file_key(TRIAL_KEY)?,
         control:file_key(ROUND_TARGET)?, candidate:file_key(SCRATCH_EXE)? }
     ensure(out.control != out.candidate, "scratch_binary")?
     for item in inputs {
+        if scope == "extras" {
+            ensure(tmp.starts_with(".build/$TRIAL_NAME/extra.") && !tmp.contains(".."), "scratch_tmp")?
+            let _ = invoke("sh", ["bench/arena/replay-input.sh", item.name.clone(), tmp.clone()], 0)?
+        }
         let file = scratch_file(scope, item, tmp)
         ensure(file_key(file)? == item.sha256, "scratch_input")?
         let expected = if item.expected == "accept" { 0u8 } else { 1u8 }
         let left = MacSamples { checker:"695" }
-        let right = MacSamples { checker:"scratch" }
+        let right = MacSamples { checker:TRIAL_NAME }
         for r in 0..ARENA_ROUNDS {
             if (r + out.cases.len()) % 2 == 0 {
                 scratch_sample(mut left, ROUND_TARGET, file, expected)?
@@ -94,6 +110,7 @@ priv fn scratch_run(scope: str, tmp: str) -> ScratchRun
             }
         }
         ensure(file_key(file)? == item.sha256, "scratch_changed")?
+        if scope == "extras" { std.sys.Fs.remove(file)? }
         out.cases.push(ScratchRow { name:item.name.clone(), sha256:item.sha256.clone(), expected,
             before:move left, after:move right })
     }
@@ -131,7 +148,7 @@ priv fn scratch_line(name: str, a: ScratchTotals, b: ScratchTotals) -> str {
 
 priv fn scratch_table(run: ScratchRun, key: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure } {
-    ensure(run.v == 1 && !run.official && run.source == source_key()? && run.patch == file_key("bench/scratch/growth.patch")? &&
+    ensure(run.v == 1 && !run.official && run.source == source_key()? && run.patch == file_key(TRIAL_KEY)? &&
         run.ci_sha256 == SCRATCH_CI_SHA && !run.computer.is_empty() && run.system.ends_with(" arm64") &&
         !run.compiler.is_empty() && round_sha(run.control) && round_sha(run.candidate) && run.control != run.candidate,
         "scratch_metadata")?
@@ -148,7 +165,7 @@ priv fn scratch_table(run: ScratchRun, key: str) -> str
         let label = if item.expected == "accept" { 0u8 } else { 1u8 }
         ensure(p.name == item.name && p.expected == label && p.sha256 == item.sha256, "scratch_case")?
         let a = scratch_stat(p.before,label,"695")?
-        let b = scratch_stat(p.after,label,"scratch")?
+        let b = scratch_stat(p.after,label,TRIAL_NAME)?
         if all || key == p.name {
             out.push(scratch_line(p.name,a,b))
             seen = true

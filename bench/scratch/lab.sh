@@ -2,7 +2,9 @@
 set -eu
 cd "$(dirname "$0")/../.."
 kit=$PWD/.tools/blood/blood
-out=.build/scratch
+profile="${2:-scratch}"
+. bench/scratch/profile.sh
+if test "$profile" != scratch; then test "$1" = trial; fi
 mkdir -p "$out"
 stage=$(mktemp -d "$out/lab.XXXXXXXX")
 trap 'rm -r "$stage"' EXIT
@@ -23,10 +25,9 @@ if test "$1" = 691; then
     (cd "$stage" && sh scripts/kernel.sh && build -o lab)
 else
     cp -R src vendor package.blood package.lock workspace.blood "$stage/"
-    (cd vendor/leaner && shasum -a 256 -c -s ../../bench/scratch/kernel.sha256)
     case "$1" in
-        695) ;;
-        trial) patch -s -f -F0 -d "$stage/vendor/leaner" -p1 < bench/scratch/growth.patch ;;
+        695) (cd vendor/leaner && shasum -a 256 -c -s "../../$src/kernel.sha256") ;;
+        trial) apply_kernel "$stage" ;;
         *) exit 2 ;;
     esac
     gzip -dc bench/round/Golden.ndjson.gz > "$stage/golden"

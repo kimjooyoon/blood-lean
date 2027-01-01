@@ -1,30 +1,38 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-kit=$PWD/.tools/blood/blood
-out=.build/scratch
+kit=${3:-$PWD/.tools/blood/blood}
+profile="${2:-scratch}"
+. bench/scratch/profile.sh
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/$1.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
-        cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
+        cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood "$src/trial_profile.blood" bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
         entry=blood_lean.scratch.main ;;
     *)
-        (cd vendor/leaner && shasum -a 256 -c -s ../../bench/scratch/kernel.sha256)
-        patch -s -f -F0 -d "$tmp/vendor/leaner" -p1 < bench/scratch/growth.patch
+        apply_kernel "$tmp"
         case "$1" in
             arena)
                 mkdir -p "$tmp/bench/round"
                 cp bench/round/profile.sh bench/round/Golden.ndjson.gz "$tmp/bench/round/"
-                (cd "$tmp" && sh bench/round/profile.sh "$kit" "$(xcrun --find llvm-profdata)")
+                profdata=${4:-$(xcrun --find llvm-profdata)}
+                (cd "$tmp" && sh bench/round/profile.sh "$kit" "$profdata")
                 mv "$tmp/.build/round/arena" "$out/$1"
                 exit 0 ;;
             audit)
                 cp bench/scratch/audit.blood "$tmp/vendor/leaner/src/"
-                cp bench/scratch/test.blood "$tmp/src/"
+                if test "$profile" = rows; then
+                    cp "$src/collisions.blood" "$tmp/vendor/leaner/src/"
+                fi
+                cp "$src/test.blood" "$tmp/src/"
                 entry=blood_lean.growth.main ;;
+            cli)
+                (cd "$tmp" && "$kit" build --release --opt 3 --lto full --offline -o bin)
+                mv "$tmp/bin" "$out/$1"
+                exit 0 ;;
             binders)
                 cp bench/binders/inspect.blood "$tmp/vendor/leaner/src/"
                 for file in bench/binders/*.blood; do

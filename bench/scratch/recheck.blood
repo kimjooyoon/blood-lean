@@ -1,6 +1,5 @@
 namespace blood_lean
 
-const SK_TOOLS: [str; 4] = [REF,".build/scratch/lab-691",".build/scratch/lab-695",".build/scratch/lab-trial"]
 const SK_REPS: u64 = 7
 const SK_ROUNDS: u64 = 8
 
@@ -71,7 +70,7 @@ priv fn scratch_kernel_run() -> ScratchKernel
     needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure, leaner.KernelError } {
     let run = ScratchKernel { revisions:[PR691_REV,PR695_REV], source:source_key()?,
-        patch:file_key("bench/scratch/growth.patch")?,
+        patch:file_key(TRIAL_KEY)?,
         cpu:invoke("/usr/sbin/sysctl", ["-n","machdep.cpu.brand_string"],0)?.trim(),
         os:invoke("/usr/bin/sw_vers", ["-productVersion"],0)?.trim(),
         compiler:invoke(".tools/blood/blood",["--version"],0)?.trim(),
@@ -98,9 +97,26 @@ priv fn scratch_mid(xs: Vec<u64>) -> u64 {
     (copy[mid-1] + copy[mid]) / 2
 }
 
-priv fn scratch_kernel_table(run: ScratchKernel) -> str
+@derive(std.Json)
+struct KernelDelta {
+    module: str,
+    decls: u64 = 0,
+    roots: u64 = 0,
+    runs: u64 = 0,
+    pairs: u64 = 0,
+    wins: u64 = 0,
+    lean_ns: u64 = 0,
+    pr691_ns: u64 = 0,
+    pr695_ns: u64 = 0,
+    trial_ns: u64 = 0,
+    vs691: f64 = 0.0,
+    vs695: f64 = 0.0,
+    vsLean: f64 = 0.0,
+}
+
+priv fn scratch_kernel_table(run: ScratchKernel, key: str = "all") -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
-    ensure(run.v == 1 && !run.official && run.source == source_key()? && run.patch == file_key("bench/scratch/growth.patch")? &&
+    ensure(run.v == 1 && !run.official && run.source == source_key()? && run.patch == file_key(TRIAL_KEY)? &&
         run.revisions.len() == 2 && run.revisions[0] == PR691_REV && run.revisions[1] == PR695_REV &&
         run.binaries.len() == 4 && run.visits.len() == SK_ROUNDS * 8 && !run.cpu.is_empty() && !run.os.is_empty() &&
         !run.lean.is_empty() && !run.compiler.is_empty(), "scratch_kernel")?
@@ -108,6 +124,7 @@ priv fn scratch_kernel_table(run: ScratchKernel) -> str
     for exe in run.binaries { ensure(round_sha(exe) && seen.insert(exe.clone()), "scratch_exe")? }
     let out = "module\tdecls\troots\truns\tlean_ns\tpr691_ns\tpr695_ns\ttrial_ns\tpr695_over_pr691_x\ttrial_over_pr695_x\ttrial_over_lean_x\twins_695_691\twins_trial_695\n"
     let at = 0u64
+    let summary = KernelDelta { module:key.clone() }
     let items = scratch_inputs("wtn")?
     for pin in items {
         let checked = if pin.name == "Chain" { 1931u64 } else { 1594u64 }
@@ -137,9 +154,29 @@ priv fn scratch_kernel_table(run: ScratchKernel) -> str
         let b = scratch_mid(series[1])
         let c = scratch_mid(series[2])
         let d = scratch_mid(series[3])
+        if key != "all" {
+            if key == "total" || key == pin.name {
+                summary.decls += checked
+                summary.roots += roots
+                summary.runs += series[0].len()
+                summary.pairs += SK_ROUNDS
+                summary.wins += next
+                summary.lean_ns += a
+                summary.pr691_ns += b
+                summary.pr695_ns += c
+                summary.trial_ns += d
+            }
+            continue
+        }
         out.push("${pin.name}\t$checked\t$roots\t${series[0].len()}\t$a\t$b\t$c\t$d\t${b.to_f64()/c.to_f64()}\t${c.to_f64()/d.to_f64()}\t${a.to_f64()/d.to_f64()}\t$wins\t$next\n")
     }
-    out
+    if key == "all" { return out }
+    ensure(summary.trial_ns > 0, "scratch_module")?
+    let elapsed = summary.trial_ns.to_f64()
+    summary.vs691 = summary.pr691_ns.to_f64()/elapsed
+    summary.vs695 = summary.pr695_ns.to_f64()/elapsed
+    summary.vsLean = summary.lean_ns.to_f64()/elapsed
+    "${std.json.encode(summary)}\n"
 }
 
 pub fn scratch_kernel(args: Vec<str>) -> str
@@ -150,7 +187,8 @@ pub fn scratch_kernel(args: Vec<str>) -> str
         let _ = scratch_kernel_table(run)?
         return "${std.json.encode(run)}\n"
     }
-    ensure(args.len() == 2, "scratch_arguments")?
+    ensure(args.len() == 2 || args.len() == 3, "scratch_arguments")?
+    let key = if args.len() == 2 { "all" } else { args[2] }
     let raw = std.sys.Fs.read_regular_bounded_nofollow(args[1],262144)?
-    scratch_kernel_table(std.json.decode<ScratchKernel>(std.text.from_utf8_lossy(raw.view_of()))?)?
+    scratch_kernel_table(std.json.decode<ScratchKernel>(std.text.from_utf8_lossy(raw.view_of()))?,key)?
 }
