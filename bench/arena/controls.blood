@@ -34,6 +34,8 @@ priv fn board_controls() needs { std.sys.Fs }
            (board.leader.rss_over_ours ?? 0.0) == 2.0 && !ours.matched_perf_instructions.is_some(), "ratios")?
     let pinned = data.replace("\"version\":null", "\"language\":\"blood\",\"rev\":\"$PR691_REV\",\"url\":\"$CHECKER_URL\"")
     let present = score_matrix(pinned, "", files, mut playable)?
+    let second = score_matrix(pinned.replace(PR691_REV, PR695_REV), "", files, mut playable)?
+    ensure((second.standings[1].blood ?? "") == PR695_BLOOD, "round_compiler")?
     let other = score_matrix(pinned.replace(PR691_REV, "next"), "", files, mut playable)?
     ensure((present.standings[1].blood ?? "") == PR691_BLOOD && !other.standings[1].blood.is_some() &&
            !ours.blood.is_some(), "submitted_compiler")?

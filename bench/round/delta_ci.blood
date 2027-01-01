@@ -1,0 +1,200 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct CiInput {
+    name: str,
+    sha256: str,
+    expected: str,
+    compare: bool,
+    actual: str = "",
+    instructions: u64 = 0,
+    rss: u64 = 0,
+    wall_ns: u64 = 0,
+}
+
+struct CiRun {
+    rows: Vec<CiInput> = [],
+    by_name: Map<str,u64> = Map.new<str,u64>(),
+    digest: str,
+    labeled: u64 = 0,
+    correct: u64 = 0,
+    declined: u64 = 0,
+    perf: u64 = 0,
+}
+
+@derive(std.Json)
+struct CiMatch {
+    name: str,
+    sha256: str,
+    expected: str,
+    before: u64,
+    after: u64,
+    old_ns: u64,
+    new_ns: u64,
+    old_rss: u64,
+    new_rss: u64,
+}
+
+@derive(std.Json)
+struct CiDelta {
+    stage: str = "pull_request",
+    baseline: str = PR691_REV,
+    candidate: str = PR695_REV,
+    runs: Vec<str>,
+    results_sha256: Vec<str>,
+    labeled: Vec<u64>,
+    correct: Vec<u64>,
+    declined: Vec<u64>,
+    perf: Vec<u64>,
+    same_input: u64 = 0,
+    matched: u64 = 0,
+    wins: u64 = 0,
+    old_instructions: u64 = 0,
+    new_instructions: u64 = 0,
+    old_wall_ns: u64 = 0,
+    new_wall_ns: u64 = 0,
+    old_peak_rss: u64 = 0,
+    new_peak_rss: u64 = 0,
+    instructions_x: f64 = 0.0,
+    wall_x: f64 = 0.0,
+    rss_new_over_old: f64 = 0.0,
+    mathlib: bool = false,
+    cases: Vec<CiMatch> = [],
+}
+
+priv fn ci_load(file: str, rev: str, run: str, head: str) -> CiRun
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, 67108864)?
+    let cursor = std.json.Cursor.new(bytes.view_of())
+    let .Some(doc) = cursor.next_doc()? else { fail Failure { label:"ci_document" } }
+    ensure(!cursor.next_doc()?.is_some(), "ci_trailing")?
+    let meta = doc.field("meta")?
+    ensure(meta.field("github_run_id")?.as_str()? == run && meta.field("git_revision")?.as_str()? == head,
+        "ci_run")?
+    let checkers = doc.field("checkers")?
+    let found = false
+    loop {
+        let .Some(item) = checkers.next_elem()? else { break }
+        if item.field("name")?.as_str()? != "blood-lean" { continue }
+        ensure(!found && item.field("rev")?.as_str()? == rev && item.field("url")?.as_str()? == CHECKER_URL &&
+            item.field("language")?.as_str()? == "blood" && item.field("threads")?.as_u64()? == 8, "ci_checker")?
+        found = true
+    }
+    ensure(found, "ci_missing")?
+    let data = CiRun { digest:hex32(std.crypto.sha256(bytes.view_of())) }
+    let tests = doc.field("tests")?
+    loop {
+        let .Some(item) = tests.next_elem()? else { break }
+        let name = item.field("name")?.as_str()?
+        let label = item.field("outcome")?.as_str()?
+        ensure(!name.is_empty() && name != "mathlib" && !data.by_name.contains(name) &&
+            (label == "accept" || label == "reject" || label == "either"), "ci_test")?
+        let flag = if item.get_field("compare-perf")? is .Some(x) { x.as_bool()? } else { false }
+        let compare = flag && label != "either"
+        let sha = item.field("sha256")?.as_str()?
+        ensure(round_sha(sha), "ci_digest")?
+        let _ = data.by_name.insert(name.clone(), data.rows.len())
+        data.rows.push(CiInput { name, sha256:sha, expected:label, compare })
+        if compare { data.perf += 1 }
+    }
+    let results = doc.field("results")?
+    loop {
+        let .Some(item) = results.next_elem()? else { break }
+        if item.field("checker")?.as_str()? != "blood-lean" { continue }
+        let .Some(i) = data.by_name.lookup(item.field("test")?.as_str()?) else { fail Failure { label:"ci_unknown" } }
+        ensure(data.rows[i].actual.is_empty() && item.field("github_run_id")?.as_str()? == run, "ci_duplicate")?
+        let status = item.field("status")?.as_str()?
+        ensure(status == "accepted" || status == "rejected" || status == "declined" ||
+               status == "timeout" || status == "error", "ci_status")?
+        data.rows[i].actual = status.clone()
+        if data.rows[i].expected == "either" { continue }
+        data.labeled += 1
+        if status == "declined" || status == "timeout" || status == "error" { data.declined += 1 }
+        if (data.rows[i].expected == "accept" && status == "accepted") ||
+           (data.rows[i].expected == "reject" && status == "rejected") {
+            data.correct += 1
+            if data.rows[i].compare {
+                data.rows[i].instructions = item.field("instructions")?.as_u64()?
+                data.rows[i].rss = item.field("max_rss")?.as_u64()?
+                let wall = item.field("wall_time")?.as_f64()?
+                ensure(wall > 0.0 && wall < 86400.0, "ci_time")?
+                data.rows[i].wall_ns = (wall * 1000000000.0 + 0.5).to_u64()
+                ensure(data.rows[i].instructions > 0 && data.rows[i].rss > 0, "ci_counter")?
+            }
+        }
+    }
+    for r in data.rows { ensure(!r.actual.is_empty(), "ci_gap")? }
+    move data
+}
+
+priv fn ci_totals(mut d: CiDelta) fails { Failure } {
+    let seen = Set.new<str>()
+    d.matched = d.cases.len()
+    d.wins = 0
+    d.old_instructions = 0
+    d.new_instructions = 0
+    d.old_wall_ns = 0
+    d.new_wall_ns = 0
+    d.old_peak_rss = 0
+    d.new_peak_rss = 0
+    for p in d.cases {
+        ensure(seen.insert(p.name.clone()) && !p.name.is_empty() && p.name != "mathlib" && round_sha(p.sha256) &&
+            (p.expected == "accept" || p.expected == "reject") && p.before > 0 && p.after > 0 &&
+            p.before < 10_000_000_000_000 && p.after < 10_000_000_000_000 &&
+            p.old_ns > 0 && p.old_ns < 86_400_000_000_000 && p.new_ns > 0 && p.new_ns < 86_400_000_000_000 &&
+            p.old_rss > 0 && p.new_rss > 0, "ci_match")?
+        if p.after < p.before { d.wins += 1 }
+        d.old_instructions += p.before
+        d.new_instructions += p.after
+        d.old_wall_ns += p.old_ns
+        d.new_wall_ns += p.new_ns
+        d.old_peak_rss = std.num.max(d.old_peak_rss, p.old_rss)
+        d.new_peak_rss = std.num.max(d.new_peak_rss, p.new_rss)
+    }
+    ensure(d.matched > 0, "ci_empty")?
+    d.instructions_x = d.old_instructions.to_f64() / d.new_instructions.to_f64()
+    d.wall_x = d.old_wall_ns.to_f64() / d.new_wall_ns.to_f64()
+    d.rss_new_over_old = d.new_peak_rss.to_f64() / d.old_peak_rss.to_f64()
+}
+
+pub fn ci_compare(left: str, right: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let a = ci_load(left, PR691_REV, "53131220544", "8d0b497a98d91b40ba71fb0e98c228df25f7feee")?
+    let b = ci_load(right, PR695_REV, "53209666777", "7e34c3bcf0b3941dbc5e5cbfb520c96dc46b3ce5")?
+    let delta = CiDelta { runs:["53131220544","53209666777"],
+        results_sha256:[a.digest.clone(), b.digest.clone()], labeled:[a.labeled, b.labeled],
+        correct:[a.correct, b.correct], declined:[a.declined, b.declined], perf:[a.perf, b.perf] }
+    for row in a.rows {
+        if !row.compare { continue }
+        let .Some(i) = b.by_name.lookup(row.name) else { continue }
+        let right_row = b.rows[i]
+        if !right_row.compare || right_row.sha256 != row.sha256 || right_row.expected != row.expected { continue }
+        delta.same_input += 1
+        if row.instructions == 0 || right_row.instructions == 0 { continue }
+        delta.cases.push(CiMatch { name:row.name.clone(), sha256:row.sha256.clone(), expected:row.expected.clone(),
+            before:row.instructions, after:right_row.instructions, old_ns:row.wall_ns, new_ns:right_row.wall_ns,
+            old_rss:row.rss, new_rss:right_row.rss })
+    }
+    ci_totals(mut delta)?
+    "${std.json.encode(delta)}\n"
+}
+
+pub fn ci_table(file: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(file, 131072)?
+    let d = std.json.decode<CiDelta>(std.text.from_utf8_lossy(raw.view_of()))?
+    ensure(d.baseline == PR691_REV && d.candidate == PR695_REV && !d.mathlib && d.stage == "pull_request" &&
+        d.runs.len() == 2 && d.runs[0] == "53131220544" && d.runs[1] == "53209666777" &&
+        d.results_sha256.len() == 2 && d.labeled.len() == 2 && d.correct.len() == 2 &&
+        d.declined.len() == 2 && d.perf.len() == 2 && d.matched > 0 && d.matched <= d.same_input, "ci_scope")?
+    for i in 0..2 {
+        ensure(round_sha(d.results_sha256[i]) && d.correct[i] <= d.labeled[i] &&
+            d.declined[i] <= d.labeled[i] - d.correct[i] && d.same_input <= d.perf[i] && d.perf[i] <= d.labeled[i], "ci_counts")?
+    }
+    ci_totals(mut d)?
+    ensure("${std.json.encode(d)}\n" == std.text.from_utf8_lossy(raw.view_of()), "ci_summary")?
+    let out = "pr\tlabeled\tcorrect\tdeclined\tmatched\tinstructions\twall_ns\tpeak_rss_bytes\tinstructions_x\twall_x\trss_new_over_old\n"
+    out.push("691\t${d.labeled[0]}\t${d.correct[0]}\t${d.declined[0]}\t${d.matched}\t${d.old_instructions}\t${d.old_wall_ns}\t${d.old_peak_rss}\t1\t1\t1\n")
+    out.push("695\t${d.labeled[1]}\t${d.correct[1]}\t${d.declined[1]}\t${d.matched}\t${d.new_instructions}\t${d.new_wall_ns}\t${d.new_peak_rss}\t${d.instructions_x}\t${d.wall_x}\t${d.rss_new_over_old}\n")
+    move out
+}

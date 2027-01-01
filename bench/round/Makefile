@@ -34,3 +34,20 @@ verify-round: $(RB)/compare
 	    test "$$rc" = 1; test ! -s "$$tmp/out"; grep -Eq '^(profile_|round_)' "$$tmp/err"; \
 	done; \
 	(cd $(RD) && shasum -a 256 -c -s sha256)
+
+.PHONY: round-ci round-ci-table verify-round-ci
+round-ci: $(RB)/compare
+	@sh $(RD)/ci.sh
+
+round-ci-table: $(RB)/compare
+	@$(RB)/compare ci-table "$${FILE:-$(RD)/ci.json}"
+
+verify-round-ci: $(RB)/compare
+	@set -eu; tmp=$$(mktemp -d $(RB)/results.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(RB)/compare ci-table $(RD)/ci.json > "$$tmp/rows"; cmp "$$tmp/rows" $(RD)/ci.tsv; \
+	for mutation in '.mathlib=true' '.wins+=1' '.new_instructions+=1' '.cases[1]=.cases[0]' '.correct[1]=9999' \
+	        '.cases[0].before=0' '.runs[0]=.runs[1]' '.cases[0].name="mathlib"' '.cases[0].new_ns+=1'; do \
+	    jq -c "$$mutation" $(RD)/ci.json > "$$tmp/bad"; \
+	    rc=0; $(RB)/compare ci-table "$$tmp/bad" > "$$tmp/out" 2> "$$tmp/err" || rc=$$?; \
+	    test "$$rc" = 1; test ! -s "$$tmp/out"; grep -Eq '^ci_' "$$tmp/err"; \
+	done
