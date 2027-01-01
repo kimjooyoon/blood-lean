@@ -1,4 +1,3 @@
-export PATH := $(CURDIR)/.tools/blood:$(PATH)
 BIN := .build/blood-lean
 BLOOD := .tools/blood/blood
 KERNEL := vendor/leaner/package.blood
@@ -19,7 +18,7 @@ $(KERNEL): scripts/kernel.sh
 
 $(BIN): $(SOURCES) $(BLOOD) $(KERNEL)
 	mkdir -p .build
-	blood build --release --opt 3 --offline -o $@
+	$(BLOOD) build --release --opt 3 --offline -o $@
 
 export: $(EXPORT)
 

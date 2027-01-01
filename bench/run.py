@@ -72,7 +72,7 @@ def main():
     result = dict(v=1, dataset="quorum+reserve", metric="wall_ns_per_process_including_io",
                   cache=False, machine=platform.machine(), system=platform.system(),
                   cpu_count=os.cpu_count(), lean=subprocess.check_output([lean, "-v"], text=True).strip(),
-                  blood=subprocess.check_output(["blood", "--version"], text=True).strip(),
+                  blood=subprocess.check_output([ROOT / ".tools/blood/blood", "--version"], text=True).strip(),
                   samples=[])
     with tempfile.TemporaryDirectory(dir=ROOT/".build") as tmp:
         file = Path(tmp)/"Batch.lean"
