@@ -1,0 +1,123 @@
+namespace blood_lean
+
+const ARENA_REPO: str = "leanprover/lean-kernel-arena"
+const CHECKER_URL: str = "https://github.com/kimjooyoon/blood-lean"
+
+@derive(std.Json)
+struct Submission {
+    pr: str,
+    head: str,
+    rev: str,
+    state: str,
+    merged: bool,
+    run: Option<str> = .None,
+    status: Option<str> = .None,
+    conclusion: Option<str> = .None,
+    listed_rev: Option<str> = .None,
+    rank: Option<u64> = .None,
+    mathlib: Option<str> = .None,
+    virtual_s: Option<f64> = .None,
+    peak_bytes: Option<u64> = .None,
+}
+
+priv fn arena_sha(s: str) -> bool {
+    if s.len() != 40 { return false }
+    for i in 0..40 {
+        let b = s.byte(i)
+        if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') { return false }
+    }
+    true
+}
+
+priv fn entry_rev(yaml: str) -> str fails { Failure } {
+    let rev = ""
+    let found = false
+    for line in yaml.lines() {
+        if line.starts_with("rev: ") {
+            ensure(rev.is_empty(), "duplicate_rev")?
+            rev = line[5..].trim()
+        }
+        if line.starts_with("url: ") {
+            ensure(!found && line[5..].trim() == CHECKER_URL, "checker_url")?
+            found = true
+        }
+    }
+    ensure(found && arena_sha(rev), "checker_rev")?
+    move rev
+}
+
+priv fn read_runs(mut s: Submission, data: str) fails { std.json.Bad } {
+    let doc = std.json.Cursor.new(data)
+    let rows = doc.field("workflow_runs")?
+    let newest = 0u64
+    loop {
+        let .Some(r) = rows.next_elem()? else { break }
+        if r.field("head_sha")?.as_str()? != s.head || r.field("event")?.as_str()? != "pull_request" ||
+           r.field("path")?.as_str()? != ".github/workflows/build-and-deploy.yml" { continue }
+        let id = r.field("id")?.as_u64()?
+        if id <= newest { continue }
+        newest = id
+        s.run = .Some("https://github.com/$ARENA_REPO/actions/runs/$id")
+        s.status = arena_text(r, "status")?
+        s.conclusion = arena_text(r, "conclusion")?
+    }
+}
+
+priv fn listed(mut s: Submission, record: ArenaStanding) {
+    if !s.merged || record.checker != "blood-lean" || (record.url ?? "") != CHECKER_URL { return }
+    s.listed_rev = record.rev.clone()
+    if (record.rev ?? "") == s.rev {
+        s.rank = .Some(record.rank)
+        s.mathlib = .Some(record.mathlib.clone())
+        s.virtual_s = record.virtual_s
+        s.peak_bytes = record.max_rss
+    }
+}
+
+pub fn arena_submission(id: str, dir: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let number = std.num.parse_u64(id) ?? 0
+    ensure(number > 0, "pr_number")?
+    let api = "https://api.github.com/repos/$ARENA_REPO"
+    let raw = invoke("curl", ["-q","-fsSL","--max-time","20","--max-filesize","1048576","$api/pulls/$number"], 0)?
+    let doc = std.json.Cursor.new(raw)
+    let head = doc.field("head")?.field("sha")?.as_str()?
+    ensure(arena_sha(head) && doc.field("number")?.as_u64()? == number &&
+        doc.field("base")?.field("repo")?.field("full_name")?.as_str()? == ARENA_REPO, "pr_source")?
+    let entry = invoke("curl", ["-q","-fsSL","--max-time","20","--max-filesize","65536",
+        "https://raw.githubusercontent.com/$ARENA_REPO/$head/checkers/blood-lean.yaml"], 0)?
+    let s = Submission { pr:"https://github.com/$ARENA_REPO/pull/$number", head:head.clone(), rev:entry_rev(entry)?,
+        state:doc.field("state")?.as_str()?, merged:doc.field("merged")?.as_bool()? }
+    let runs = invoke("curl", ["-q","-fsSL","--max-time","20","--max-filesize","4194304",
+        "$api/actions/runs?event=pull_request&head_sha=$head"], 0)?
+    read_runs(mut s, runs)?
+    if s.merged {
+        let file = "$dir/results.json"
+        let _ = invoke("curl", ["-q","-fsSL","--max-time","90","--max-filesize","67108864",
+            "https://arena.lean-lang.org/results.json","-o",file.clone()], 0)?
+        let tasks = Vec.new<ArenaTask>()
+        let board = arena_board(file, mut tasks)?
+        if board.ours is .Some(row) { listed(mut s, row) }
+    }
+    let text = std.json.encode(s)
+    ensure(text.len() < 768, "submission_size")?
+    "$text\n"
+}
+
+priv fn submission_controls() fails { std.json.Bad, Failure } {
+    let rev = entry_rev("url: $CHECKER_URL\nrev: 0123456789abcdef0123456789abcdef01234567")?
+    let s = Submission { pr:"", head:"abc", state:"open", merged:false, rev:rev.clone() }
+    let data = r#"{"workflow_runs":[{"head_sha":"other"},{"head_sha":"abc","event":"pull_request","path":".github/workflows/build-and-deploy.yml","id":2,"status":"in_progress","conclusion":null},{"head_sha":"abc","event":"pull_request","path":".github/workflows/build-and-deploy.yml","id":1,"status":"completed","conclusion":"success"}]}"#
+    read_runs(mut s, data)?
+    ensure((s.status ?? "") == "in_progress" && !s.conclusion.is_some(), "run_order")?
+    let row = ArenaStanding { checker:"blood-lean", url:.Some(CHECKER_URL), rev:.Some(rev.clone()), rank:4 }
+    listed(mut s, row)
+    ensure(!s.listed_rev.is_some() && !s.rank.is_some(), "unmerged")?
+    s.merged = true
+    row.rev = .Some("old")
+    listed(mut s, row)
+    ensure((s.listed_rev ?? "") == "old" && !s.rank.is_some(), "old_entry")?
+    row.rev = .Some(rev.clone())
+    listed(mut s, row)
+    ensure((s.rank ?? 0) == 4, "matched_entry")?
+}

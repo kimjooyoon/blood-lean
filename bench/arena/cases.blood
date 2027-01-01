@@ -37,8 +37,8 @@ priv fn mac_breakdown(mac: MacBoard) -> str fails { Failure } {
         let ticks: Option<u64> = .None
         for i in 0..pair.samples.len() {
             let s = pair.samples[i]
-            let correct = true
-            for code in s.exit { if code != pair.expected { correct = false } }
+            let status = case_status(s.exit, pair.expected)
+            let correct = status == "correct"
             block.push("${arena_cell(pair.task.file)}\t${pair.expected}\t${s.checker}\t$correct")
             if correct {
                 let elapsed = median(s.wall_ns)
@@ -53,24 +53,25 @@ priv fn mac_breakdown(mac: MacBoard) -> str fails { Failure } {
                 block.push("\t${arena_fixed(arena_ratio(.Some(elapsed), .Some(1000000)))}\t$steps")
                 block.push("\t${arena_fixed(arena_ratio(.Some(mem), .Some(1048576)))}")
                 block.push("\t${arena_fixed(arena_ratio(.Some(elapsed), wall))}\t${arena_fixed(arena_ratio(.Some(steps), ticks))}")
-                block.push("\t${arena_fixed(arena_ratio(.Some(mem), rss))}\t${pair.task.sha256}\n")
-            } else { block.push("\t\t\t\t\t\t\t${pair.task.sha256}\n") }
+                block.push("\t${arena_fixed(arena_ratio(.Some(mem), rss))}\t${pair.task.sha256}\t$status\t${std.json.encode(s.exit)}\n")
+            } else { block.push("\t\t\t\t\t\t\t${pair.task.sha256}\t$status\t${std.json.encode(s.exit)}\n") }
         }
         order.push(k)
         peaks.push(peak)
         lines.push(move block)
     }
     order.sort_by { a, b => if peaks[a] == peaks[b] { a.cmp(b) } else { peaks[b].cmp(peaks[a]) } }
-    output.push("file\texpected_exit\tchecker\tcorrect\twall_ms\tinstructions\tpeak_MiB\twall_over_blood_lean\tinstructions_over_blood_lean\trss_over_blood_lean\tsha256\n")
+    output.push("file\texpected_exit\tchecker\tcorrect\twall_ms\tinstructions\tpeak_MiB\twall_over_blood_lean\tinstructions_over_blood_lean\trss_over_blood_lean\tsha256\tstatus\texit_codes\n")
     for i in order { output.push(lines[i]) }
     move output
 }
 
-pub fn arena_cases(file: str) -> str
+pub fn arena_cases(file: str, summary: bool) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let data = std.sys.Fs.read_regular_bounded_nofollow(file, 8388608)?
     let board = std.json.decode<MacBoard>(std.text.from_utf8_lossy(data.view_of()))?
-    mac_breakdown(board)?
+    let rows = mac_breakdown(board)?
+    if summary { mac_tsv(board) } else { move rows }
 }
 
 priv fn arena_fields(data: str, keys: Vec<str>) -> str fails { std.json.Bad } {

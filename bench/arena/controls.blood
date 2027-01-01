@@ -70,10 +70,14 @@ priv fn mac_controls() fails { Failure } {
     reduce_mac(mut summary, cases, 0)?
     ensure(summary.correct == 1 && (summary.instructions ?? 0) == 121 && (summary.max_rss ?? 0) == 882 &&
            (summary.wall_ns ?? 0) == 3, "local_median")?
+    ensure(case_status([0,0,0], 1) == "false_accept" && case_status([1,1,1], 0) == "false_reject" &&
+           case_status([2,2,2], 0) == "declined" && case_status([101,101,101], 0) == "error" &&
+           case_status([0,0,0], 0) == "correct" && case_status([1,1,1], 1) == "correct", "verdict_class")?
     for code in [0u8, 2u8, 9u8] {
         let failed = result.clone()
         cases[0].samples[0].exit[2] = code
         reduce_mac(mut failed, cases, 0)?
+        ensure(case_status(cases[0].samples[0].exit, 1) == "mixed", "mixed_class")?
         ensure(failed.correct == 0 && !failed.instructions.is_some() && !failed.max_rss.is_some() &&
                !failed.wall_ns.is_some(), "mixed_verdict")?
     }

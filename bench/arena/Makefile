@@ -44,9 +44,10 @@ standings table compare snapshot: $(STANDINGS)
 			fi ;; \
 	esac
 
-cases: $(STANDINGS)
+.PHONY: summary
+cases summary: $(STANDINGS)
 	@data=bench/arena/mac.json; if test -f "$(OUT)/mac.json"; then data=$(OUT)/mac.json; fi; \
-	$(STANDINGS) --cases "$${FILE:-$$data}"
+	$(STANDINGS) --$@ "$${FILE:-$$data}"
 
 checker: $(STANDINGS)
 	@$(STANDINGS) --checker "$${CHECKER:-blood-lean}"
@@ -101,3 +102,9 @@ corpus: local-inputs peers $(STANDINGS)
 
 coverage: $(STANDINGS)
 	@$(STANDINGS) --coverage "$${CORPUS_DIR:-bench/arena}"
+
+.PHONY: submission
+export PR
+submission: $(STANDINGS)
+	@set -eu; dir=$$(mktemp -d .build/submission.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+	$(STANDINGS) --submission "$${PR:-691}" "$$dir"

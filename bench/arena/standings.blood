@@ -293,6 +293,7 @@ pub fn arena_standings(file: str) -> str
 
 pub fn arena_controls() -> str needs { std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    submission_controls()?
     let order: Vec<ArenaStanding> = [
         ArenaStanding { checker:"clean", instructions:.Some(9) },
         ArenaStanding { checker:"decline", instructions:.Some(9), declines:1 },

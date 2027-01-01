@@ -98,6 +98,17 @@ priv fn sample_process(mut samples: MacSamples, path: str)
     samples.instructions.push(read_counter(run.stderr, " instructions retired")?)
 }
 
+priv fn case_status(codes: Vec<u8>, expected: u8) -> str {
+    if codes.is_empty() { return "error" }
+    let first = codes[0]
+    for code in codes { if code != first { return "mixed" } }
+    if first == expected { return "correct" }
+    if first == 0 { return "false_accept" }
+    if first == 1 { return "false_reject" }
+    if first == 2 { return "declined" }
+    "error"
+}
+
 priv fn reduce_mac(mut row: MacStats, cases: Vec<MacCase>, pos: u64) fails { Failure } {
     let ticks = 0u64
     let peak = 0u64
@@ -107,9 +118,7 @@ priv fn reduce_mac(mut row: MacStats, cases: Vec<MacCase>, pos: u64) fails { Fai
         ensure(trial.checker == row.checker && trial.exit.len() == ARENA_ROUNDS &&
                trial.wall_ns.len() == ARENA_ROUNDS && trial.instructions.len() == ARENA_ROUNDS &&
                trial.max_rss.len() == ARENA_ROUNDS, "trial_count")?
-        let ok = true
-        for code in trial.exit { if code != entry.expected { ok = false } }
-        if !ok { continue }
+        if case_status(trial.exit, entry.expected) != "correct" { continue }
         row.correct += 1
         for r in 0..ARENA_ROUNDS {
             ensure(trial.max_rss[r] > 0 && trial.wall_ns[r] > 0 && trial.instructions[r] > 0, "missing_counter")?
@@ -135,20 +144,36 @@ priv fn case_peak(s: MacSamples) -> u64 {
 }
 
 priv fn mac_tsv(board: MacBoard) -> str {
-    let buf = "checker\tcorrect\twall_ms\tinstructions\tpeak_MiB\twall_over_blood_lean\tinstructions_over_blood_lean\trss_over_blood_lean\tslower_cases_than_blood_lean\thigher_rss_cases_than_blood_lean\tcompiler\n"
+    let buf = "checker\tcorrect\twall_ms\tinstructions\tpeak_MiB\twall_over_blood_lean\tinstructions_over_blood_lean\trss_over_blood_lean\tslower_cases_than_blood_lean\thigher_rss_cases_than_blood_lean\tcompiler\tfalse_accept\tfalse_reject\tdeclined\terror\tmixed\n"
     for i in 0..board.rows.len() {
         let r = board.rows[i]
         buf.push("${r.checker}\t${r.correct}/${board.tests}\t${arena_fixed(arena_ratio(r.wall_ns, .Some(1000000)))}")
         buf.push("\t${arena_number(r.instructions)}\t${arena_fixed(arena_ratio(r.max_rss, .Some(1048576)))}")
         buf.push("\t${arena_fixed(r.wall_over_ours)}\t${arena_fixed(r.instructions_over_ours)}\t${arena_fixed(r.rss_over_ours)}")
-        if i == 0 || !r.wall_over_ours.is_some() { buf.push("\t\t\t${arena_cell(board.compiler)}\n"); continue }
+        let fa = 0u64
+        let fr = 0u64
+        let declined = 0u64
+        let errors = 0u64
+        let mixed = 0u64
+        for item in board.cases {
+            match case_status(item.samples[i].exit, item.expected) {
+                "false_accept" => { fa += 1 },
+                "false_reject" => { fr += 1 },
+                "declined" => { declined += 1 },
+                "error" => { errors += 1 },
+                "mixed" => { mixed += 1 },
+                _ => {},
+            }
+        }
+        let tail = "\t${arena_cell(board.compiler)}\t$fa\t$fr\t$declined\t$errors\t$mixed\n"
+        if i == 0 || !r.wall_over_ours.is_some() { buf.push("\t\t$tail"); continue }
         let slower = 0u64
         let larger = 0u64
         for item in board.cases {
             if median(item.samples[i].wall_ns) > median(item.samples[0].wall_ns) { slower += 1 }
             if case_peak(item.samples[i]) > case_peak(item.samples[0]) { larger += 1 }
         }
-        buf.push("\t$slower\t$larger\t${arena_cell(board.compiler)}\n")
+        buf.push("\t$slower\t$larger$tail")
     }
     move buf
 }
