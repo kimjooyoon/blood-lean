@@ -1,0 +1,374 @@
+{
+  "v": 1,
+  "revision": "dc43cdd672773946844d16391703a44a0aa9330e",
+  "baseline": "44a1484096226b27b58753d6f79d01ae5ac7b25b",
+  "src_sha256": "e7307210278027d4fa7d294efc2ca840fa80341442b967b34319347289e75962",
+  "source": {
+    "bench/frames/Makefile": "8b0b146f714b9ee81170ffcc7285d73dd4e1f04e007311aacf18663512d4cb03",
+    "bench/frames/compare.blood": "c0d24a1b3e2f86ce294910b190a8785fec8f6511ff9c746db994c906bb03aaf6",
+    "bench/frames/entry.blood": "c963d05861c339120d26759563043b715bed41f333cfe524c10d91003be8318b",
+    "bench/frames/observe.sed": "315bb2ddeee50889e8044af91c2f26a0a3f74f401a53eb18c81bdf81139d6324",
+    "bench/frames/query.blood": "13842dce6d1938436266ee54dddc20bfdaa0a63d32b0aac5326400f9743278df"
+  },
+  "production": [
+    "scripts/arm64.patch",
+    "scripts/lanes.blood"
+  ],
+  "research": [
+    "https://arxiv.org/abs/1111.0085",
+    "https://andraskovacs.github.io/pdfs/wits24abstract.pdf",
+    "https://arena.lean-lang.org/checker/blean/"
+  ],
+  "commands": {
+    "synthetic": "make -s frames",
+    "trace": "make -s -f bench/frames/Makefile spines FILE=export.ndjson WORKERS=8",
+    "graph": [
+      "frames",
+      "spines"
+    ]
+  },
+  "agent": {
+    "reachable": 61,
+    "max_bytes": 744,
+    "frames": 512,
+    "spines": 581,
+    "cli_mcp_disagreements": 0
+  },
+  "scope": "Separate audit build. Full validation first. Then check each declaration in order within each fixed range with each engine. No work stealing. All test environments accepted. Repeated trials overlap. Independent Lean rejection tests in bench/semantics.json and bench/blocks.json.",
+  "scalar": [
+    "same kernel with separate state",
+    "one word at a time and at least 16 slots per nonempty closure list",
+    "application traversal from raw child links with argument hints disabled",
+    "original direct cache capacities"
+  ],
+  "optimized": [
+    "single 8-word restore for masks below 256, zero in unselected slots",
+    "one 8+8 word pack and spread table per byte pattern",
+    "worker-scaled field and universe cache capacity"
+  ],
+  "semantics": "Compare verdicts and fallback counts. Every optimized restore checked against scalar positions and universe id. Every short neutral result checked against its evaluated head, arity and full ordered argument vector. Shared kernel code. No universal equivalence claim.",
+  "unit": {
+    "scalar_words": "stack words at original width for the same traced calls",
+    "matched_words": "restored stack words, one u32 each",
+    "scalar_apps": "reference application calls diverted to raw traversal",
+    "neutral": "optimized eval_app values interned by small_spine",
+    "table_bytes": "universe, field and byte permutation data only, summed over workers, excludes allocator and other state",
+    "fixed_table_bytes": "same three tables at original capacities",
+    "timing": "excluded, see bench/parallel.json and bench/kernel.json"
+  },
+  "partition": {
+    "scope": "per returned value id, reset on checker clear. Immediate prior short neutral occurrence of this value. Full captured support in variable order, no hash-only matches",
+    "created": "new value",
+    "other_origin": "resident without prior observation",
+    "other_copy": "different expression copy id",
+    "other_input": "same copy, different relevant universe or captured values",
+    "same_input": "same copy, relevant universe and all captured values"
+  },
+  "synthetic": {
+    "cases": 227970,
+    "bases": 2,
+    "masks16": 131072,
+    "transitions": 96896,
+    "empty": 2,
+    "words": 6333504,
+    "wide_words": 14134140,
+    "table_bytes": 16384,
+    "masks": "all 16-bit patterns on both stack boundaries",
+    "transitions_domain": "8 byte positions x each possible lower-bit population x each legal byte, including 6 bits at offset 56, on both boundaries",
+    "checks": [
+      "rank",
+      "zero fill",
+      "extent",
+      "guards",
+      "universe",
+      "widen to 62"
+    ]
+  },
+  "observations": {
+    "modules": [
+      "Chain",
+      "Budget",
+      "golden",
+      "surface",
+      "step-tests"
+    ],
+    "workers": [
+      1,
+      16
+    ],
+    "order": "module order then increasing worker count. Each row is jq -c with {module:$m}+. and LF",
+    "sha256": "230dd7fbbc5f85a37e223204c4cb592df631147b77b60530add2925d2f8226c6",
+    "identical_builds": [
+      "--release --opt 1",
+      "--release --opt 3 --lto full"
+    ],
+    "count": 80,
+    "sum": {
+      "checked": 225248,
+      "scalar_fallback": 0,
+      "fallback": 0,
+      "scalar_apps": 10293515,
+      "loads": 4972129,
+      "empty": 1120413,
+      "shortened": 3601568,
+      "scalar_words": 61992088,
+      "matched_words": 33179544,
+      "neutral": 8961858,
+      "arguments": 29062199,
+      "created": 5423741,
+      "other_origin": 6852,
+      "same_input": 334920,
+      "other_input": 109630,
+      "other_copy": 3086715,
+      "issues": 0
+    }
+  },
+  "samples": [
+    {
+      "module": "Chain",
+      "export_sha256": "ae3ac46456e7047683fe406bc1068f44cdb772df9a396ba9c3801f88202d9d33",
+      "paired_ranges_8": {
+        "workers": 8,
+        "checked": 1931,
+        "fallback": 0,
+        "scalar_fallback": 0,
+        "scalar_apps": 79777,
+        "fixed_table_bytes": 1769472,
+        "table_bytes": 524288,
+        "total": {
+          "loads": 39517,
+          "empty": 9412,
+          "shortened": 27722,
+          "scalar_words": 487688,
+          "matched_words": 265912,
+          "neutral": 69430,
+          "arguments": 221267,
+          "created": 40504,
+          "other_origin": 44,
+          "same_input": 2303,
+          "other_input": 824,
+          "other_copy": 25755,
+          "issues": 0
+        }
+      },
+      "all_workers": {
+        "checked": 30896,
+        "scalar_fallback": 0,
+        "fallback": 0,
+        "scalar_apps": 1293161,
+        "loads": 633362,
+        "empty": 150571,
+        "shortened": 444630,
+        "scalar_words": 7820792,
+        "matched_words": 4263752,
+        "neutral": 1125649,
+        "arguments": 3583334,
+        "created": 649051,
+        "other_origin": 714,
+        "same_input": 44462,
+        "other_input": 13611,
+        "other_copy": 417811,
+        "issues": 0
+      }
+    },
+    {
+      "module": "Budget",
+      "export_sha256": "8cca3cfff8ce4d58d89d461c9efff346ce06db6de08aa6566641bfafaf2fbc47",
+      "paired_ranges_8": {
+        "workers": 8,
+        "checked": 1594,
+        "fallback": 0,
+        "scalar_fallback": 0,
+        "scalar_apps": 93096,
+        "fixed_table_bytes": 1769472,
+        "table_bytes": 524288,
+        "total": {
+          "loads": 37824,
+          "empty": 8699,
+          "shortened": 27512,
+          "scalar_words": 466336,
+          "matched_words": 246240,
+          "neutral": 80774,
+          "arguments": 263662,
+          "created": 49914,
+          "other_origin": 49,
+          "same_input": 4638,
+          "other_input": 976,
+          "other_copy": 25197,
+          "issues": 0
+        }
+      },
+      "all_workers": {
+        "checked": 25504,
+        "scalar_fallback": 0,
+        "fallback": 0,
+        "scalar_apps": 1486741,
+        "loads": 598809,
+        "empty": 138449,
+        "shortened": 435090,
+        "scalar_words": 7371136,
+        "matched_words": 3890416,
+        "neutral": 1293956,
+        "arguments": 4208205,
+        "created": 780242,
+        "other_origin": 683,
+        "same_input": 87671,
+        "other_input": 15682,
+        "other_copy": 409678,
+        "issues": 0
+      }
+    },
+    {
+      "module": "golden",
+      "export_sha256": "48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11",
+      "paired_ranges_8": {
+        "workers": 8,
+        "checked": 2330,
+        "fallback": 0,
+        "scalar_fallback": 0,
+        "scalar_apps": 83015,
+        "fixed_table_bytes": 3342336,
+        "table_bytes": 524288,
+        "total": {
+          "loads": 42568,
+          "empty": 10033,
+          "shortened": 30651,
+          "scalar_words": 523688,
+          "matched_words": 278480,
+          "neutral": 72470,
+          "arguments": 232450,
+          "created": 42238,
+          "other_origin": 114,
+          "same_input": 2291,
+          "other_input": 912,
+          "other_copy": 26915,
+          "issues": 0
+        }
+      },
+      "all_workers": {
+        "checked": 37280,
+        "scalar_fallback": 0,
+        "fallback": 0,
+        "scalar_apps": 1336583,
+        "loads": 680451,
+        "empty": 158995,
+        "shortened": 491055,
+        "scalar_words": 8393808,
+        "matched_words": 4465368,
+        "neutral": 1167453,
+        "arguments": 3746308,
+        "created": 672140,
+        "other_origin": 1855,
+        "same_input": 43163,
+        "other_input": 14717,
+        "other_copy": 435578,
+        "issues": 0
+      }
+    },
+    {
+      "module": "surface",
+      "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
+      "paired_ranges_8": {
+        "workers": 8,
+        "checked": 4926,
+        "fallback": 0,
+        "scalar_fallback": 0,
+        "scalar_apps": 230815,
+        "fixed_table_bytes": 6488064,
+        "table_bytes": 917504,
+        "total": {
+          "loads": 112357,
+          "empty": 24163,
+          "shortened": 82363,
+          "scalar_words": 1418440,
+          "matched_words": 759536,
+          "neutral": 200602,
+          "arguments": 657025,
+          "created": 127371,
+          "other_origin": 123,
+          "same_input": 5010,
+          "other_input": 2521,
+          "other_copy": 65577,
+          "issues": 0
+        }
+      },
+      "all_workers": {
+        "checked": 78816,
+        "scalar_fallback": 0,
+        "fallback": 0,
+        "scalar_apps": 3710331,
+        "loads": 1800566,
+        "empty": 386519,
+        "shortened": 1320626,
+        "scalar_words": 22742144,
+        "matched_words": 12177136,
+        "neutral": 3223535,
+        "arguments": 10561462,
+        "created": 2038262,
+        "other_origin": 1958,
+        "same_input": 90111,
+        "other_input": 40557,
+        "other_copy": 1052647,
+        "issues": 0
+      }
+    },
+    {
+      "module": "step-tests",
+      "export_sha256": "ddae7db65d8e84ae5f58873a9b3a0b0a72b59f69da74aae009bf51663999dc19",
+      "paired_ranges_8": {
+        "workers": 8,
+        "checked": 3297,
+        "fallback": 0,
+        "scalar_fallback": 0,
+        "scalar_apps": 153513,
+        "fixed_table_bytes": 3342336,
+        "table_bytes": 524288,
+        "total": {
+          "loads": 78888,
+          "empty": 17978,
+          "shortened": 56985,
+          "scalar_words": 980512,
+          "matched_words": 524632,
+          "neutral": 133885,
+          "arguments": 433209,
+          "created": 80684,
+          "other_origin": 108,
+          "same_input": 3710,
+          "other_input": 1562,
+          "other_copy": 47821,
+          "issues": 0
+        }
+      },
+      "all_workers": {
+        "checked": 52752,
+        "scalar_fallback": 0,
+        "fallback": 0,
+        "scalar_apps": 2466699,
+        "loads": 1258941,
+        "empty": 285879,
+        "shortened": 910167,
+        "scalar_words": 15664208,
+        "matched_words": 8382872,
+        "neutral": 2151265,
+        "arguments": 6962890,
+        "created": 1284046,
+        "other_origin": 1642,
+        "same_input": 69513,
+        "other_input": 25063,
+        "other_copy": 771001,
+        "issues": 0
+      }
+    }
+  ],
+  "fault_controls": {
+    "corpus": "golden",
+    "scope": "local diagnostic overlay",
+    "injected": [
+      "flip one restored bit",
+      "flip universe id bit",
+      "flip head bit"
+    ],
+    "detected": 3,
+    "healthy_unchanged": true
+  }
+}
