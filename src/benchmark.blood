@@ -212,12 +212,15 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
         let .Some(item) = samples.next_elem()? else { break }
         let trial = std.json.decode<KernelTrial>(std.text.from_utf8_lossy(item.raw()?))?
         let ns = Vec.new<u64>()
-        ensure(trial.blood.kernel_ns.len() == 9 && trial.blood.roots_ns.len() == 9 && trial.lean.kernel_ns.len() == 9, "reps")?
+        ensure(trial.blood.kernel_ns.len() == 9 && trial.blood.roots_ns.len() == 9 && trial.blood.identity_ns.len() == 9 && trial.lean.kernel_ns.len() == 9, "reps")?
         for k in 0..9 { ns.push(trial.blood.kernel_ns[k] + trial.blood.roots_ns[k]) }
         let module = trial.corpus.module.clone()
         let native = median(trial.lean.kernel_ns)
         let blood = median(ns)
         ensure(trial.lean.checked == trial.blood.checked && trial.lean.checked > 0 && blood > 0, "count")?
+        ensure(trial.corpus.checked == trial.lean.checked && trial.serial.checked == trial.lean.checked &&
+               trial.corpus.roots > 0 && trial.corpus.rejected_mutants == 3 && trial.serial.workers == 1 &&
+               trial.corpus.syntax_used == trial.corpus.syntax_covered, "replay_scope")?
         let audit = trial.prelude_audit
         ensure(audit.orders == 3 && audit.roots > 0 && audit.declarations >= audit.roots && audit.bytes > 0
                && audit.reused <= audit.declarations && audit.copied <= audit.bytes, "prelude_audit")?
@@ -234,6 +237,8 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
         let after = b.request_bytes + b.response_bytes
         ensure(b.calls == 1 && after > 0 && !seen.contains(module), "sample")?
         ensure(trial.goal_met == reaches_goal(native, blood) && native == trial.lean_median_ns && blood == trial.blood_median_ns, "sample_goal")?
+        ensure(trial.speedup == native.to_f64() / blood.to_f64() && trial.identity_median_ns == median(trial.blood.identity_ns) &&
+               trial.agent.call_ratio == a.calls && trial.agent.byte_ratio == before.to_f64() / after.to_f64(), "sample_cost")?
         if !reaches_goal(before, after) || !reaches_goal(a.calls, b.calls) { agent = false }
         if !reaches_goal(native, blood) { kernel = false }
         scores.push(Score { module: module.clone(), kernel_x: native.to_f64() / blood.to_f64(),
@@ -242,7 +247,7 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
                             target_bytes: before / GOAL_X, call_ceiling: a.calls })
         let _ = seen.insert(move module)
     }
-    ensure(seen.contains("Chain") && seen.contains("Budget"), "missing_corpus")?
+    ensure(seen.len() == 2 && seen.contains("Chain") && seen.contains("Budget"), "missing_corpus")?
     let suite = doc.field("agent_set")?.decode<SetTrial>()?
     let payload = "{\"status\":\"verified\",\"pairs\":2,\"roots\":$bound_roots}"
     let original = aggregate.request_bytes + aggregate.response_bytes

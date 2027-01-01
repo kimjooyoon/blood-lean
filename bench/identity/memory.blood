@@ -1,0 +1,28 @@
+namespace blood_lean
+
+pub fn identity_inputs(tmp: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let pins = std.json.decode<Vec<TransferPin>>(std.sys.Fs.read_text(SEMANTIC_PINS)?)?
+    ensure(pins.len() == 5 && pins[3].module == "Chain" && pins[4].module == "Budget", "pins")?
+    for i in 3..5 {
+        let name = pins[i].module
+        let roots = scoped_export(tmp, name)?
+        let input = std.sys.Fs.read_regular_bounded_nofollow("$STORE/$name.ndjson", EXPORT_LIMIT)?
+        ensure(roots.len() == pins[i].roots && hex32(std.crypto.sha256(input.view_of())) == pins[i].export_sha256, "binding_input")?
+        let plan = id_variants(checked_env(leaner.parse_ndjson(input.view_of())?)?, roots)?
+        let text = input.to_str()?
+        let a = "$tmp/$name-a.ndjson"
+        let b = "$tmp/$name-b.ndjson"
+        std.sys.write_text(a, "$text${plan.reference}")?
+        std.sys.write_text(b, "$text${plan.candidate}")?
+        for count in [1u64, 3, 8] {
+            let specs = Vec.new<PairSpec>()
+            for k in 0..count {
+                let root = plan.forms[0][k % roots.len()].clone()
+                specs.push(PairSpec { reference:a.clone(), candidate:b.clone(), roots:[move root] })
+            }
+            std.sys.write_text("$tmp/$name-$count.json", std.json.encode(specs))?
+        }
+    }
+}

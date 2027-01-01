@@ -1,0 +1,24 @@
+namespace blood_lean.identity
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        let args = std.os.args()
+        try {
+            if args.len() == 2 && args[1] == "--inputs" {
+                blood_lean.identity_inputs(args[0])?
+                return 0
+            }
+            if args.len() != 1 { return 2 }
+            let report = blood_lean.identity_audit(args[0])?
+            std.sys.Stdio.write_out("$report\n")?
+            return 0
+        } catch {
+            leaner.KernelError { kind, .. } => { std.sys.Stdio.eprintln(kind) },
+            blood_lean.Failure { label } => { std.sys.Stdio.eprintln(label) },
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("io") },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("encoding") },
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("json") },
+        }
+    }
+    1
+}

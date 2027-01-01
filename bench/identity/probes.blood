@@ -1,0 +1,188 @@
+namespace blood_lean
+
+struct IdPlan {
+    names: Vec<str> = [],
+    classes: Vec<u64> = [],
+    reference: str = "",
+    candidate: str = "",
+    invalid: str = "",
+    forms: Vec<Vec<str>> = [],
+}
+
+priv fn id_alias(i: u64, name: str, ty: u64, proof: u64) -> str {
+    "{\"in\":$i,\"str\":{\"pre\":0,\"str\":\"$name\"}}\n{\"thm\":{\"all\":[$i],\"levelParams\":[],\"name\":$i,\"type\":$ty,\"value\":$proof}}\n"
+}
+
+priv fn id_variants(input: Snapshot, roots: Vec<str>) -> IdPlan fails { Failure } {
+    let n = roots.len()
+    ensure(n > 1 && n <= 64, "domain")?
+    let types = Vec.new<u64>()
+    let first = input.env.base_exprs.len()
+    let cursor = first
+    let p = IdPlan {}
+    for i in 0..n {
+        let .Some(d) = lookup(input, roots[i]) else { fail Failure { label:"root" } }
+        let t = input.env.decls[d]
+        ensure(t.kind == leaner.DECL_THM && t.lparams_len == 0, "type")?
+        types.push(leaner.expr_index(t.type_expr.to_u64()))
+        p.reference.push("{\"ie\":$cursor,\"const\":{\"name\":${t.name},\"us\":[]}}\n")
+        p.names.push(roots[i].clone())
+        p.classes.push(i)
+        cursor += 1
+    }
+    let zero = cursor
+    p.reference.push("{\"ie\":$zero,\"bvar\":0}\n")
+    cursor += 1
+    p.candidate = p.reference.clone()
+    let next = input.env.names.len()
+    p.invalid = p.reference.clone()
+    p.invalid.push(id_alias(next, "blInvalid", types[0], first + 1))
+    for form in 0..3 {
+        let group = Vec.new<str>()
+        for i in 0..n {
+            let name = "blProbe${form}Root$i"
+            let original = first + i
+            let ty = types[i]
+            let donor = if form == 2 { (i + 1) % n } else { i }
+            p.reference.push(id_alias(next, name, ty, original))
+            let statement = types[donor]
+            let value = first + donor
+            if form != 2 {
+                let body = if form == 0 { zero } else { ty }
+                p.candidate.push("{\"ie\":$cursor,\"letE\":{\"body\":$body,\"name\":0,\"nondep\":false,\"type\":$ty,\"value\":$original}}\n")
+                if form == 0 { value = cursor } else { statement = cursor }
+                cursor += 1
+            }
+            p.candidate.push(id_alias(next, name, statement, value))
+            p.names.push(name.clone())
+            p.classes.push(donor)
+            group.push(move name)
+            next += 1
+        }
+        p.forms.push(move group)
+    }
+    p
+}
+
+priv fn id_sets(file: str, a: str, b: str, invalid: str, plan: IdPlan)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    let specs = Vec.new<PairSpec>()
+    for i in 0..3 {
+        specs.push(PairSpec { reference:a.clone(), candidate:b.clone(), roots:plan.forms[i].clone() })
+    }
+    let config = std.json.encode(specs)
+    let bound = load_pairs(config)?
+    ensure(bound.snapshots.len() == 2 && bound.items.len() == 3, "shared_inputs")?
+    for pair in bound.items { ensure(pair.left == 0 && pair.right == 1, "input_order")? }
+    std.sys.write_text(file, config)?
+    let result = invoke(BIN, ["compare-set",file.clone()], 1)?
+    let doc = std.json.Cursor.new(result)
+    ensure(doc.field("pair")?.as_u64()? == 1 && doc.field("error")?.field("code")?.as_str()? == "different_structure", "batch_error")?
+    let query = "$INIT\n$READY\n$SET_CALL\n"
+    for i in 0..3 {
+        query.push(SET_CALL.replace(r#""arguments":{}"#, "\"arguments\":{\"pair\":$i}"))
+        query.push("\n")
+    }
+    let answer = exchange(["mcp-set",file.clone()], query, 0)?
+    let k = 0u64
+    for line in answer.lines() {
+        if k == 1 { ensure(line == tool_result("1", result.trim(), true), "cli_mcp")? }
+        if k > 1 {
+            let i = k - 2
+            let r = std.json.Cursor.new(line).field("result")?
+            ensure(r.field("isError")?.as_bool()? == (i != 0), "pair_decision")?
+            let contents = r.field("content")?
+            let .Some(item) = contents.next_elem()? else { fail Failure { label:"empty_result" } }
+            let text = item.field("text")?.as_str()?
+            let body = std.json.Cursor.new(text)
+            if i == 0 {
+                ensure(body.field("status")?.as_str()? == "verified" && body.field("pairs")?.as_u64()? == 1 &&
+                       body.field("roots")?.as_u64()? == plan.forms[0].len(), "positive")?
+            } else {
+                ensure(body.field("pair")?.as_u64()? == i && body.field("error")?.field("code")?.as_str()? == "different_structure", "negative")?
+            }
+        }
+        k += 1
+    }
+    ensure(k == 5, "rpc_count")?
+    specs[2].candidate = invalid.clone()
+    std.sys.write_text(file, std.json.encode(specs))?
+    let error = invoke(BIN, ["compare-set",file.clone()], 1)?
+    field_is(error, "engine", "kernel")?
+    field_is(error, "code", "TypeMismatch")?
+}
+
+priv fn id_audit_module(tmp: str, pin: TransferPin) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let module = pin.module
+    let roots = scoped_export(tmp, module)?
+    let n = roots.len()
+    let input = std.sys.Fs.read_regular_bounded_nofollow("$STORE/$module.ndjson", EXPORT_LIMIT)?
+    ensure(n == pin.roots && hex32(std.crypto.sha256(input.view_of())) == pin.export_sha256, "export")?
+    let base = checked_env(leaner.parse_ndjson(input.view_of())?)?
+    let p = id_variants(base, roots)?
+    let f = "$tmp/$module"
+    let a = "$f-a.ndjson"
+    let b = "$f-b.ndjson"
+    let bad = "$f-invalid.ndjson"
+    let spec = "$f-pairs.json"
+    let text = input.to_str()?
+    ensure(text.ends_with("\n"), "newline")?
+    std.sys.write_text(a, "$text${p.reference}")?
+    std.sys.write_text(b, "$text${p.candidate}")?
+    std.sys.write_text(bad, "$text${p.invalid}")?
+    std.sys.write_text(spec, "{\"roots\":${std.json.encode(p.names)}}")?
+    let expected = base.count + 3*n
+    let validated = invoke(REF, ["--environment",a.clone()], 0)?
+    ensure(std.json.Cursor.new(validated).field("checked")?.as_u64()? == expected, "lean_reference")?
+    let _ = invoke(REF, ["--environment",bad.clone()], 1)?
+    let left = open_snapshot(a)?
+    let right = open_snapshot(b)?
+    ensure(left.count == expected && right.count == expected && p.names.len() == 4*n, "declarations")?
+    let raw = invoke(REF, ["--pairs",b.clone(),spec.clone()], 0)?
+    let cells = audit_pairs(right, p.names, raw)?
+    let oracle = std.json.decode<PairOracle>(raw)?
+    for i in 0..p.names.len() {
+        for j in 0..p.names.len() {
+            let same = p.classes[i] == p.classes[j]
+            ensure(oracle.rows[i].byte(j) == (if same { '1' } else { '0' }), "classes")?
+        }
+    }
+    ensure(cells.self_checks == 4*n && cells.accepted_swaps == 12*n &&
+           cells.rejected_swaps == 16*n*(n-1) && cells.arity_mismatch == 0, "transfers")?
+    let directions = 0u64
+    for k in 0..3 {
+        for name in p.forms[k] {
+            let check = compare_roots(left, right, [name.clone()])
+            let back = compare_roots(right, left, [name.clone()])
+            if k == 0 {
+                ensure(check.status == "verified" && check.code == "same_statement" &&
+                       back.status == "verified" && back.code == check.code, "proof")?
+            } else {
+                ensure(check.status == "rejected" && check.code == "different_structure" &&
+                       back.status == "rejected" && back.code == check.code &&
+                       !check.reference.is_empty() && check.reference == back.candidate &&
+                       check.candidate == back.reference, "changed")?
+            }
+            directions += 2
+        }
+    }
+    id_sets(spec, a, b, bad, p)?
+    let head = "{\"module\":\"$module\",\"roots\":$n,\"export_sha256\":\"${pin.export_sha256}\",\"checked_per_export\":$expected"
+    let keys = "\"reference_sha256\":\"${file_key(a)?}\",\"candidate_sha256\":\"${file_key(b)?}\",\"oracle_sha256\":\"${hex32(std.crypto.sha256(raw))}\""
+    let cases = "\"same_type_new_proof\":$n,\"reducible_type\":$n,\"different_type\":$n,\"invalid_proof\":1"
+    "$head,$keys,$cases,\"structural_directions\":$directions,\"pairs\":${std.json.encode(cells)},\"matched\":${16*n*n},\"bindings\":6,\"snapshots\":2,\"cli_mcp\":true}"
+}
+
+pub fn identity_audit(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let pins = std.json.decode<Vec<TransferPin>>(std.sys.Fs.read_text(SEMANTIC_PINS)?)?
+    ensure(pins.len() == 5 && pins[3].module == "Chain" && pins[4].module == "Budget", "pins")?
+    let a = id_audit_module(tmp, pins[3])?
+    let b = id_audit_module(tmp, pins[4])?
+    let head = r#"{"v":1,"command":"make -s -f bench/identity/Makefile identity","scope":"WTN exports plus synthetic theorem aliases. Counts overlap the original input. Excluded from the kernel and agent goals.","structural":["new proof","let in statement","next statement and proof"],"expected":["same_statement","different_structure","different_structure"],"conversion":"Lean addDeclCore proof transfer vs Blood defeq on all ordered pairs of original roots and three aliases in the candidate. Every cell checked against the known partition.","invalid":"late pair, wrong proof. Kernel rejects before a structural difference can be reported.""#
+    "$head,\"src_sha256\":\"${source_key()?}\",\"audit_sha256\":\"${file_key("bench/identity/probes.blood")?}\",\"samples\":[$a,$b]}"
+}

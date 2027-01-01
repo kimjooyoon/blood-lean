@@ -119,7 +119,8 @@ priv fn set_trial(tmp: str, a: str, b: str) -> SetTrial
     let before = (graph.request_bytes + graph.response_bytes).to_f64()
     let after = batch.request_bytes + batch.response_bytes
     let total = after + config.len()
-    SetTrial { pairs:pairs.len(), roots:count, graph, batch, manifest_bytes:config.len(), setup_bytes:setup,
+    ensure(pairs.snapshots.len() == 4, "set_inputs")?
+    SetTrial { pairs:pairs.items.len(), roots:count, graph, batch, manifest_bytes:config.len(), setup_bytes:setup,
         warm_x:before/after.to_f64(), with_manifest_x:before/total.to_f64(), with_setup_x:before/(total+setup).to_f64(),
         call_ratio:graph.calls }
 }

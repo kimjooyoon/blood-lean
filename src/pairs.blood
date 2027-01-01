@@ -8,8 +8,8 @@ struct PairSpec {
 }
 
 struct BoundPair {
-    left: Snapshot,
-    right: Snapshot,
+    left: u64,
+    right: u64,
     roots: Vec<str>,
 }
 
@@ -33,25 +33,43 @@ priv fn pair_specs(data: [u8]) -> Vec<PairSpec> fails { std.json.Bad, Failure } 
     specs
 }
 
-priv fn load_pairs(data: [u8]) -> Vec<BoundPair>
+struct PairBatch {
+    snapshots: Vec<Snapshot> = [],
+    items: Vec<BoundPair> = [],
+}
+
+priv fn load_side(mut batch: PairBatch, mut paths: Vec<str>, path: str) -> u64
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { leaner.KernelError } {
+    for i in 0..paths.len() {
+        if paths[i] == path { return i }
+    }
+    let index = paths.len()
+    batch.snapshots.push(open_snapshot(path)?)
+    paths.push(path.clone())
+    index
+}
+
+priv fn load_pairs(data: [u8]) -> PairBatch
     needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.json.Bad, Failure, leaner.KernelError } {
     let specs = pair_specs(data)?
-    let pairs = Vec.new<BoundPair>()
+    let pairs = PairBatch {}
+    let paths = Vec.new<str>()
     for entry in move specs {
-        let left = open_snapshot(entry.reference)?
-        let right = open_snapshot(entry.candidate)?
-        pairs.push(BoundPair { left: move left, right: move right, roots: move entry.roots })
+        let left = load_side(mut pairs, mut paths, entry.reference)?
+        let right = load_side(mut pairs, mut paths, entry.candidate)?
+        pairs.items.push(BoundPair { left, right, roots: move entry.roots })
     }
     pairs
 }
 
-priv fn compare_set(pairs: Vec<BoundPair>, start: u64, stop: u64) -> (str, u8) {
-    if start >= stop || stop > pairs.len() { return (r#"{"status":"unknown","code":"pair_index"}"#, 2) }
+priv fn compare_set(pairs: PairBatch, start: u64, stop: u64) -> (str, u8) {
+    if start >= stop || stop > pairs.items.len() { return (r#"{"status":"unknown","code":"pair_index"}"#, 2) }
     let total = 0u64
     for i in start..stop {
-        let p = pairs[i]
-        let verdict = compare_roots(p.left, p.right, p.roots)
+        let p = pairs.items[i]
+        let verdict = compare_roots(pairs.snapshots[p.left], pairs.snapshots[p.right], p.roots)
         let code = exit_code(verdict)
         if code != 0 {
             return ("{\"status\":${std.json.encode(verdict.status)},\"pair\":$i,\"error\":${std.json.encode(verdict)}}", code)
@@ -74,17 +92,17 @@ priv fn set_cli(file: str, server: bool) -> u8
             if server { std.sys.Stdio.eprintln(std.json.encode(reply)) } else { write_reply(reply)? }
             return exit_code(reply)
         },
-        Failure { label } => { error = label.clone(); Vec.new<BoundPair>() },
-        std.json.Bad { .. } => { error = "manifest_json"; Vec.new<BoundPair>() },
-        std.sys.IoError { .. } => { error = "manifest_file"; Vec.new<BoundPair>() },
+        Failure { label } => { error = label.clone(); PairBatch {} },
+        std.json.Bad { .. } => { error = "manifest_json"; PairBatch {} },
+        std.sys.IoError { .. } => { error = "manifest_file"; PairBatch {} },
     }
-    if pairs.is_empty() {
+    if pairs.items.is_empty() {
         let reply = problem("identity", error, "")
         if server { std.sys.Stdio.eprintln(std.json.encode(reply)) } else { write_reply(reply)? }
         return 2
     }
     if server { stdio(.None, .None, pairs)?; return 0 }
-    let (text, status) = compare_set(pairs, 0, pairs.len())
+    let (text, status) = compare_set(pairs, 0, pairs.items.len())
     std.sys.Stdio.write_out("$text\n")?
     status
 }
