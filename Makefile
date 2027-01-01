@@ -17,7 +17,7 @@ bootstrap: $(BLOOD) $(KERNEL)
 $(BLOOD): scripts/blood.sh
 	@test -x $@ || sh scripts/blood.sh
 
-$(KERNEL): scripts/kernel.sh scripts/arm64.patch scripts/lanes.blood
+$(KERNEL): scripts/kernel.sh scripts/arm64.patch scripts/lanes.blood scripts/preludes.blood
 	sh scripts/kernel.sh
 	touch $@
 

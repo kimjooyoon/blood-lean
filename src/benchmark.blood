@@ -135,6 +135,9 @@ priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }
         let native = median(trial.lean.kernel_ns)
         let blood = median(ns)
         ensure(trial.lean.checked == trial.blood.checked && trial.lean.checked > 0 && blood > 0, "count")?
+        let audit = trial.prelude_audit
+        ensure(audit.orders == 3 && audit.roots > 0 && audit.declarations >= audit.roots && audit.bytes > 0
+               && audit.reused <= audit.declarations && audit.copied <= audit.bytes, "prelude_audit")?
         let a = trial.agent.graph
         let b = trial.agent.batch
         let before = a.request_bytes + a.response_bytes

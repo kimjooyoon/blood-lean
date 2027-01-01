@@ -57,7 +57,7 @@ pub fn audit_lanes() -> bool {
             if lo[i] != expected[i] || hi[i] != expected[i + 8] { return false }
         }
     }
-    audit_sparse(p)
+    audit_sparse(p) && audit_lookup()
 }
 
 pub fn inspect_decl_times(env: Env, cfg: CheckConfig) -> Vec<u64>
@@ -262,4 +262,21 @@ fn run_prepared(mut buf: Ready, env: Env, cfg: CheckConfig, wid: u64, regions: V
     for k in wid..regions.len() {
         check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, chunk, first_failed, failure)
     }
+}
+
+fn audit_lookup() -> bool {
+    let v = Words { lo: std.simd.u32x8.from_array([4,8,12,16,20,24,28,32]),
+                    hi: std.simd.u32x8.from_array([36,40,44,48,0,0,0,0]) }
+    let slot = ManyEnt { vals: v.lo, more: [0; 4], a: 0, val: 0, ty: 0 }
+    put_wide(mut slot, v, 9, 40, 24)
+    if !same_wide(slot, v) { return false }
+    for i in 0u64..12 {
+        let left = std.simd.u32x8.to_array(v.lo)
+        let right = std.simd.u32x8.to_array(v.hi)
+        if i < 8 { left[i] = 0 } else { right[i - 8] = 0 }
+        let altered = Words { lo: std.simd.u32x8.from_array(left), hi: std.simd.u32x8.from_array(right) }
+        if i >= 2 && hash_wide(v, 9) != hash_wide(altered, 9) { return false }
+        if same_wide(slot, altered) { return false }
+    }
+    true
 }

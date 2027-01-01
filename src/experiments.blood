@@ -158,6 +158,10 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
         if args.len() == 4 { return std.json.encode(rows) }
         return std.json.encode(worker_profile(rows))
     }
+    if args.len() == 2 && args[0] == "preludes" {
+        let env = read_env(args[1])?
+        return std.json.encode(leaner.audit_preludes(env)?)
+    }
     if args.len() == 2 && args[0] == "hot" { return std.json.encode(hotspots(args[1])?) }
     if args.len() >= 5 && args[0] == "profile" {
         let reps = std.num.parse_u64(args[2]) ?? 0

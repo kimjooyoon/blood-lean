@@ -160,6 +160,7 @@ struct KernelTrial {
     identity_median_ns: u64,
     serial_profile: SerialProfile,
     worker_profile: WorkerProfile,
+    prelude_audit: leaner.PreludeAudit,
     speedup: f64,
     goal_met: bool,
 }
@@ -227,8 +228,9 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool) -> str
     for k in 0..reps { times.push(fast.kernel_ns[k] + fast.roots_ns[k]) }
     let native = median(baseline.kernel_ns)
     let blood = median(times)
+    let prelude_audit = leaner.audit_preludes(snapshot.env)?
     let agent = agent_trial(.Some(decode_snapshot(std.sys.Fs.read(alternate)?)?), .Some(move snapshot), roots)?
-    let trial = KernelTrial { corpus: move data, worker_profile: worker_profile(worker_probes(path, fast.workers)?),
+    let trial = KernelTrial { corpus: move data, prelude_audit, worker_profile: worker_profile(worker_probes(path, fast.workers)?),
                               serial_profile: serial_profile(path)?, agent, lean: move baseline, serial: move serial,
                               lean_median_ns: native, blood_median_ns: blood,
                               identity_median_ns: median(fast.identity_ns), speedup: native.to_f64() / blood.to_f64(),

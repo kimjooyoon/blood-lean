@@ -167,6 +167,34 @@ priv fn source_test(tmp: str)
     field_is(invoke(BIN, ["replay",file,"bl_identity"], 1)?, "status", "rejected")?
 }
 
+priv fn prelude_test(file: str, text: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let report = invoke(".build/blood-lean-lab", ["preludes",file.clone()], 0)?
+    let doc = std.json.Cursor.new(report)
+    ensure(doc.field("orders")?.as_u64()? == 3 && doc.field("reused")?.as_u64()? > 0, "primitive_sharing")?
+    let parent = 0u64
+    let target = 0u64
+    for line in text.lines() {
+        if line.contains(r#""pre":0,"str":"String""#) {
+            parent = std.json.Cursor.new(line).field("in")?.as_u64()?
+        } else if parent != 0 && line.contains("\"pre\":$parent,\"str\":\"ofList\"") {
+            target = std.json.Cursor.new(line).field("in")?.as_u64()?
+        } else if target != 0 && line.starts_with("{\"def\":") && line.contains("\"name\":$target,") {
+            let defn = std.json.Cursor.new(line).field("def")?
+            let value = defn.field("value")?.as_u64()?
+            let ty = defn.field("type")?.as_u64()?
+            let bad = line.replace("\"value\":$value", "\"value\":$ty")
+            ensure(bad != line, "primitive_substitution")?
+            std.sys.write_text(file, text.replace(line, bad))?
+            let reply = invoke(BIN, ["replay",file.clone(),"BL.eliminate"], 1)?
+            field_is(reply, "code", "InvalidPrimitive")?
+            ensure(reply.contains("String.ofList"), "primitive_target")?
+            return
+        }
+    }
+    fail Failure { label: "primitive_missing" }
+}
+
 priv fn parallel_test(tmp: str)
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let file = "$tmp/Laws.ndjson"
@@ -207,6 +235,7 @@ priv fn parallel_test(tmp: str)
         ensure(reply.contains(names[i]), "mismatch_target")?
         let _ = invoke(REF, ref_args, 1)?
     }
+    prelude_test(file, text)?
     let damaged = text.replace(r#""pre":1,"str":"zero""#, r#""pre":1,"str":"zeroBAD""#)
     ensure(text != damaged, "primitive_fixture")?
     std.sys.write_text(file, damaged)?

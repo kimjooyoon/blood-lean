@@ -49,8 +49,15 @@
 +        let skip = std.u64.trailing_zeros(m) & 63
 +        let slotmask = m >> skip
 +        let from = fr_at(fr) + 1 + skip
-+        return h.found_many(sparse_key(a, slotmask), sparse_words(h.packs, h.stk, from, slotmask))
++        return h.found_many(sparse_key(a, slotmask), sparse_words(h.packs[0], h.stk[0], from, slotmask))
 +    }
+@@ -302,3 +309,3 @@
+-    let lo = std.simd.u32x8.load_slice(h.stk[0..65800u64], from)
+-    let hi = std.simd.u32x8.load_slice(h.stk[0..65800u64], from + 8)
+-    pack_wide(h.packs, Words { lo, hi }, m)
++    let lo = std.simd.u32x8.load_slice(h.stk[0][0..65800u64], from)
++    let hi = std.simd.u32x8.load_slice(h.stk[0][0..65800u64], from + 8)
++    pack_wide(h.packs[0], Words { lo, hi }, m)
 @@ -310 +317 @@
 -@inline(never)
 +@inline(always)
@@ -64,81 +71,154 @@
 @@ -339 +348 @@
 -@inline(never)
 +@inline(always)
-@@ -346 +355 @@
+@@ -342 +351,2 @@
+-    hc_slot(a ^ hc_mix_many(v.lo + v.hi * std.simd.u32x8.splat(2_654_435_769)))
++    let w = std.simd.u32x8.to_array(v.lo)
++    hc_slot(a ^ hc_id_key(w[1], w[0]))
+@@ -346 +356 @@
 -@inline(never)
 +@inline(always)
-@@ -352 +361 @@
+@@ -352 +362 @@
 -@inline(never)
 +@inline(always)
-@@ -465,2 +474,2 @@
+@@ -361 +371 @@
+-    pack_words(h.packs, std.simd.u32x8.load_slice(h.stk[0..65800u64], from), m)
++    pack_words(h.packs[0], std.simd.u32x8.load_slice(h.stk[0][0..65800u64], from), m)
+@@ -465,2 +475,2 @@
 -    projs: [ProjEnt; 8192],
 -    locals: [LocalEnt; 4096], // in front of `tab`, see enter_local
 +    projs: Vec<ProjEnt>,
 +    locals: Vec<LocalEnt>,
-@@ -499 +508 @@
+@@ -471 +481 @@
+-    packs: [u32; 8192], // see hc_packs
++    packs: Vec<[u32; 8192]>,
+@@ -499 +509 @@
 -    submemo: [AtomEnt; 8192], // see subst_new. No key comes twice, so nothing in it gets old.
 +    submemo: Vec<AtomEnt>,
-@@ -514 +523 @@
+@@ -502 +512 @@
+-    stk: [u32; 65_800], // filled above sp
++    stk: Vec<[u32; 65_800]>,
+@@ -514 +524 @@
 -    scope: [u32; 16_384], // the types of the locals of the binders entered by inference
 +    scope: Vec<u32>,
-@@ -516 +525 @@
+@@ -516 +526 @@
 -    scope_ids: [u32; 16_384], // and their numbers
 +    scope_ids: Vec<u32>,
-@@ -521 +530 @@
+@@ -521 +531 @@
 -    scope_tops: [u16; 16_384], // for each length of scope, more than any number in it
 +    scope_tops: Vec<u16>,
-@@ -716,0 +726 @@
+@@ -716,0 +727 @@
 +@inline(always)
-@@ -730,0 +741 @@
+@@ -730,0 +742 @@
 +@inline(always)
-@@ -757,0 +769 @@
+@@ -757,0 +770 @@
 +    let cache = hc_table(env.decls.len() * 2, 65_536)
-@@ -759 +771,2 @@
+@@ -759 +772,2 @@
 -        reads, nodes: at_least(reads, least), slots, atoms, opened, uses: 65_536, fields: 65_536, tab, ltab,
 +        reads: if share > 1 { std.num.min(slots * 4, reads) } else { reads },
 +        nodes: at_least(reads, least), slots, atoms, opened, uses: cache, fields: cache, tab, ltab,
-@@ -811,0 +825 @@
+@@ -811,0 +826 @@
 +@inline(always)
-@@ -830,2 +844,2 @@
+@@ -830,2 +845,2 @@
 -        projs: [ProjEnt { m: 0, id: 0, list: 0 }; 8192],
 -        locals: [LocalEnt { key: 0, x: 0, top: 0 }; 4096],
 +        projs: Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 }),
 +        locals: Vec.filled<LocalEnt>(4096, LocalEnt { key: 0, x: 0, top: 0 }),
-@@ -862 +876 @@
+@@ -836 +851 @@
+-        packs: hc_packs(),
++        packs: [hc_packs()],
+@@ -862 +877 @@
 -        submemo: [AtomEnt { key: 0, val: 0, q: 0 }; 8192],
 +        submemo: Vec.filled<AtomEnt>(8192, AtomEnt { key: 0, val: 0, q: 0 }),
-@@ -877 +891 @@
+@@ -865 +880 @@
+-        stk: [0; 65_800],
++        stk: Vec.filled<[u32; 65_800]>(1, [0; 65_800]),
+@@ -877 +892 @@
 -        scope: [0; 16_384],
 +        scope: Vec.filled<u32>(16_384, 0),
-@@ -879,2 +893,2 @@
+@@ -879,2 +894,2 @@
 -        scope_ids: [0; 16_384],
 -        binders: Vec.filled<BinderEnt>(32_768, no_binder()),
 +        scope_ids: Vec.filled<u32>(16_384, 0),
 +        binders: Vec.filled<BinderEnt>(4096, no_binder()),
-@@ -884 +898 @@
+@@ -884 +899 @@
 -        scope_tops: [0; 16_384],
 +        scope_tops: Vec.filled<u16>(16_384, 0),
-@@ -950 +964 @@
+@@ -950 +965 @@
 -    h.submemo = [AtomEnt { key: 0, val: 0, q: 0 }; 8192]
 +    h.submemo = Vec.filled<AtomEnt>(8192, AtomEnt { key: 0, val: 0, q: 0 })
-@@ -1020,2 +1034,2 @@
+@@ -1020,2 +1035,2 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 -    h.locals = [LocalEnt { key: 0, x: 0, top: 0 }; 4096]
 +    h.projs = Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 })
 +    h.locals = Vec.filled<LocalEnt>(4096, LocalEnt { key: 0, x: 0, top: 0 })
-@@ -1023 +1037 @@
+@@ -1023 +1038 @@
 -    h.binders = Vec.filled<BinderEnt>(32_768, no_binder())
 +    h.binders = Vec.filled<BinderEnt>(4096, no_binder())
-@@ -2585 +2599 @@
+@@ -1086,10 +1100,0 @@
+-// The same with 64 bits, for `many`. As the words are ids of values, all products are multiples of 4,
+-// and hc_id_key is for that.
+-@inline(always)
+-@overflow(wrap)
+-fn hc_mix_many(v: simd<u32, 8>) -> u64 {
+-    let k = std.simd.u32x8.from_array([2_654_435_769, 2_246_822_519, 3_266_489_917, 668_265_263, 374_761_393, 2_869_860_233, 1_190_494_759, 3_812_015_801])
+-    let w = std.simd.u32x8.to_array(v * k)
+-    hc_id_key(w[1], w[0]) + hc_id_key(w[3], w[2]) + hc_id_key(w[5], w[4]) + hc_id_key(w[7], w[6])
+-}
+-
+@@ -2090 +2095 @@
+-    let v = h.stk[fr_at(fr) + 1 + (i & 63).to_u64()]
++    let v = h.stk[0][fr_at(fr) + 1 + (i & 63).to_u64()]
+@@ -2113 +2118 @@
+-    h.stk[fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
++    h.stk[0][fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
+@@ -2265 +2270 @@
+-    h.stk[i & HC_STACK] = v
++    h.stk[0][i & HC_STACK] = v
+@@ -2288 +2293 @@
+-        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0..65800u64], (sp - 7 - i) & HC_STACK)
++        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0][0..65800u64], (sp - 7 - i) & HC_STACK)
+@@ -2307,3 +2312,3 @@
+-        let w = spread_wide(h.packs, Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
+-        std.simd.u32x8.store_slice(w.lo, mut h.stk[0..65800u64], sp + 1)
+-        std.simd.u32x8.store_slice(w.hi, mut h.stk[0..65800u64], sp + 9)
++        let w = spread_wide(h.packs[0], Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
++        std.simd.u32x8.store_slice(w.lo, mut h.stk[0][0..65800u64], sp + 1)
++        std.simd.u32x8.store_slice(w.hi, mut h.stk[0][0..65800u64], sp + 9)
+@@ -2317 +2322 @@
+-            std.simd.u32x8.store_slice(hc_spread(h.packs, std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0..65800u64], to)
++            std.simd.u32x8.store_slice(hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0][0..65800u64], to)
+@@ -2355 +2360 @@
+-        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + i), mut h.stk[0..65800u64], to + i)
++        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + i), mut h.stk[0][0..65800u64], to + i)
+@@ -2568 +2573 @@
+-            let arg = h.stk[fr_at(fr) + index.to_u64()]
++            let arg = h.stk[0][fr_at(fr) + index.to_u64()]
+@@ -2585 +2590 @@
 -                    let at = h.found_many(k, h.wide_window(fr_at(fr) + 1, fv))
 +                    let at = h.find_read(env.base_exprs[expr_index(b.to_u64())].d, fv, params, fr)
-@@ -2596 +2610 @@
+@@ -2596 +2601 @@
 -                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, k, v, at.ty)
 +                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key.a, v, at.ty)
-@@ -6827 +6841 @@
+@@ -2765 +2770 @@
+-        let v = if index != 0 { h.stk[fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
++        let v = if index != 0 { h.stk[0][fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
+@@ -4614 +4619 @@
+-        h.stk[fr_at(f)] = l
++        h.stk[0][fr_at(f)] = l
+@@ -5668 +5673 @@
+-        h.stk[fr_at(f)] = x
++        h.stk[0][fr_at(f)] = x
+@@ -5782 +5787 @@
+-        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + 55 - i), back)
++        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + 55 - i), back)
+@@ -6827 +6832 @@
 -fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 49 }
 +fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 52 }
-@@ -7019 +7033 @@
+@@ -6855 +6860 @@
+-        h.stk[(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
++        h.stk[0][(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
+@@ -7019 +7024 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 +    h.projs = Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 })
 --- a/src/regions.blood
@@ -155,3 +235,29 @@
 -        }
 @@ -702,0 +697 @@
 +    env.base_exprs = move b.out
+--- a/src/primitives.blood
++++ b/src/primitives.blood
+@@ -109,0 +110,5 @@
++    let c = PrimitiveClosure { bytes: std.bytes.Bytes.new(), queue: [], seen: Set.new<u32>() }
++    primitive_reference(mut w, env, name, raw_decls, mut c)
++}
++
++fn primitive_reference(mut w: Window, env: Env, name: u32, raw_decls: bool, mut c: PrimitiveClosure) -> bool needs { Pages } {
+@@ -112,3 +116,0 @@
+-    let c = PrimitiveClosure {
+-        bytes: std.bytes.Bytes.new(), queue: [], seen: Set.new<u32>(),
+-    }
+@@ -161,0 +164 @@
++    let pass = PreludePass {}
+@@ -164 +167 @@
+-        if env.find_decl_id(id) != NONE_U32 && !matches_prelude(mut w, env, id) {
++        if env.find_decl_id(id) != NONE_U32 && !pass.check(mut w, env, id) {
+@@ -169 +172 @@
+-    if env.format_version == "3.2.0" && env.find_decl_id(k.byte_array) != NONE_U32 && !matches_prelude(mut w, env, k.byte_array) {
++    if env.format_version == "3.2.0" && env.find_decl_id(k.byte_array) != NONE_U32 && !pass.check(mut w, env, k.byte_array) {
+@@ -180 +183 @@
+-                || !matches_prelude(mut w, env, d.name) {
++                || !pass.check(mut w, env, d.name) {
+@@ -187 +190 @@
+-                && !matches_prelude(mut w, env, d.name) {
++                && !pass.check(mut w, env, d.name) {

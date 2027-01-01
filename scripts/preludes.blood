@@ -1,0 +1,283 @@
+namespace leaner
+
+const PRELUDE_LIMIT: u64 = 1_048_576
+
+@derive(Copy)
+struct DeclSpan {
+    start: u32 = 0,
+    end: u32 = 0,
+    first: u32 = 0,
+    last: u32 = 0,
+}
+
+struct PreludePass {
+    output: std.bytes.Bytes = std.bytes.Bytes.new(),
+    queue: Vec<u32> = [],
+    marks: Vec<u8> = [],
+    epoch: u8 = 0,
+    archive: std.bytes.Bytes = std.bytes.Bytes.new(),
+    spans: Vec<DeclSpan> = [],
+    deps: Vec<u32> = [],
+    record: bool = false,
+    tasks: [u64; 516] = [0; 516],
+}
+
+fn share_preludes(env: Env) -> bool {
+    env.regions.list.is_empty() && !env.bare_apps && env.names.len() <= 262144 && env.decls.len() <= 32768
+}
+
+@inline(always)
+fn PreludePass.schedule(mut pass: PreludePass, name: u32) {
+    let i = name.to_u64()
+    if pass.marks[i] != pass.epoch {
+        pass.marks[i] = pass.epoch
+        pass.queue.push(name)
+    }
+}
+
+fn PreludePass.symbol(mut pass: PreludePass, env: Env, name: u32) -> bool {
+    if name.to_u64() >= env.names.len() { return false }
+    let at = name.to_u64()
+    while at > 0 {
+        if at >= env.names.len() || pass.output.len() > PRELUDE_LIMIT { return false }
+        let part = env.names[at]
+        if part.is_str() {
+            let word = env.name_strs[part.str_idx()]
+            pass.output.push_byte('s')
+            pass.output.push_u64_le(word.len())
+            pass.output.push_str(word)
+        } else {
+            if part.kind() != NAME_NUM { return false }
+            pass.output.push_byte('n')
+            pass.output.push_u64_le(env.name_num(part))
+        }
+        at = part.pre.to_u64()
+    }
+    pass.output.push_byte(';')
+    if pass.record { pass.deps.push(name) }
+    pass.schedule(name)
+    true
+}
+
+fn PreludePass.universe(mut pass: PreludePass, env: Env, decl: DeclEntry, root: u32, depth: u64) -> bool {
+    let id = root.to_u64()
+    let level = depth
+    loop {
+        if id >= env.base_levels.len() || level > 256 || pass.output.len() > PRELUDE_LIMIT { return false }
+        let entry = env.base_levels[id]
+        pass.output.push_byte(entry.tag)
+        if entry.tag == LVL_ZERO { return true }
+        if entry.tag == LVL_PARAM {
+            let base = decl.lparams_off.to_u64()
+            for slot in 0..decl.lparams_len.to_u64() {
+                if env.decl_lparams_pool[base + slot] == entry.a {
+                    pass.output.push_u64_le(slot)
+                    return true
+                }
+            }
+            return false
+        }
+        level += 1
+        if entry.tag == LVL_SUCC { id = entry.a.to_u64() }
+        else {
+            if !pass.universe(env, decl, entry.a, level) { return false }
+            id = entry.b.to_u64()
+        }
+    }
+}
+
+fn PreludePass.term(mut pass: PreludePass, env: Env, decl: DeclEntry, root: u32) -> bool {
+    let top = 1u64
+    pass.tasks[0] = root.to_u64()
+    while top != 0 {
+        top -= 1
+        let task = pass.tasks[top]
+        let depth = task >> 32
+        let index = expr_index(task & 0xffffffff)
+        if depth > 256 || index >= env.base_exprs.len() || pass.output.len() > PRELUDE_LIMIT { return false }
+        let term = env.base_exprs[index]
+        let kind = term.tag
+        pass.output.push_byte(kind)
+        let next = (depth + 1) << 32
+        if kind == EXPR_APP {
+            pass.tasks[top] = next | term.b.to_u64()
+            pass.tasks[top + 1] = next | term.a.to_u64()
+            top += 2
+        } else if kind == EXPR_CONST {
+            if !pass.symbol(env, term.a) { return false }
+            pass.output.push_u64_le(term.c.to_u64())
+            for k in 0..term.c.to_u64() {
+                let u = env.base_us_pool[term.b.to_u64() + k]
+                if !pass.universe(env, decl, u, 0) { return false }
+            }
+        } else if kind == EXPR_BVAR {
+            pass.output.push_u64_le(term.a.to_u64())
+        } else if kind == EXPR_SORT {
+            if !pass.universe(env, decl, term.a, 0) { return false }
+        } else if kind == EXPR_PROJ {
+            if !pass.symbol(env, term.a) { return false }
+            pass.output.push_u64_le(term.b.to_u64())
+            pass.tasks[top] = next | term.c.to_u64()
+            top += 1
+        } else if kind == EXPR_LIT_NAT_SMALL {
+            pass.output.push_u64_le(unpack_u64(term.a, term.b))
+        } else {
+            if kind == EXPR_LET {
+                pass.tasks[top] = next | term.d.to_u64()
+                top += 1
+            } else if kind != EXPR_FORALL && kind != EXPR_LAM { return false }
+            pass.tasks[top] = next | term.c.to_u64()
+            pass.tasks[top + 1] = next | term.b.to_u64()
+            top += 2
+        }
+    }
+    true
+}
+
+fn PreludePass.declaration(mut pass: PreludePass, env: Env, id: u64) -> bool {
+    if !pass.record && id < pass.spans.len() {
+        let range = pass.spans[id]
+        if range.end != 0 && pass.output.len() + (range.end - range.start).to_u64() <= PRELUDE_LIMIT {
+            pass.output.push_bytes(pass.archive.view_of()[range.start.to_u64()..range.end.to_u64()])
+            for i in range.first.to_u64()..range.last.to_u64() { pass.schedule(pass.deps[i]) }
+            return true
+        }
+    }
+    let offset = pass.output.len()
+    let first = pass.deps.len()
+    let d = env.decls[id]
+    pass.output.push_byte(d.kind)
+    pass.output.push_u64_le(d.lparams_len.to_u64())
+    if !pass.term(env, d, d.type_expr) { return false }
+    if d.kind == DECL_DEF {
+        if !pass.term(env, d, d.value_expr) { return false }
+    } else if d.kind == DECL_IND {
+        let block = env.ind_infos[d.aux_idx.to_u64()]
+        pass.output.push_u64_le(block.num_params.to_u64())
+        pass.output.push_u64_le(block.num_indices.to_u64())
+        pass.output.push_u64_le(block.ctors_len.to_u64())
+        for k in 0..block.ctors_len.to_u64() {
+            if !pass.symbol(env, env.decl_names_pool[block.ctors_off.to_u64() + k]) { return false }
+        }
+    } else if d.kind == DECL_QUOT { pass.output.push_byte(d.quot_kind) }
+    if pass.record && pass.output.len() <= PRELUDE_LIMIT {
+        pass.spans[id] = DeclSpan { start: offset.to_u32(), end: pass.output.len().to_u32(),
+                                    first: first.to_u32(), last: pass.deps.len().to_u32() }
+    }
+    true
+}
+
+fn PreludePass.encode(mut pass: PreludePass, env: Env, name: u32, capture: bool) -> bool {
+    if pass.epoch == 0 || pass.epoch == 255 {
+        pass.marks = Vec.filled<u8>(env.names.len(), 0)
+        pass.epoch = 0
+    }
+    pass.epoch += 1
+    pass.record = capture
+    pass.queue.clear()
+    if capture {
+        pass.spans = Vec.filled<DeclSpan>(env.decls.len(), DeclSpan {})
+        pass.deps = Vec.with_capacity<u32>(4096)
+        pass.output = std.bytes.Bytes.with_capacity(131072)
+    } else { pass.output.clear() }
+    if !pass.symbol(env, name) { return false }
+    let pos = 0u64
+    while pos < pass.queue.len() {
+        let id = env.find_decl_id(pass.queue[pos]).to_u64()
+        if id >= env.decls.len() || !pass.declaration(env, id) { return false }
+        pos += 1
+    }
+    true
+}
+
+fn PreludePass.accept(mut pass: PreludePass, env: Env, name: u32, capture: bool) -> bool {
+    let expected = primitive_digest(env.name_to_str(name), env.format_version, env.lean_version)
+    if expected.is_empty() || !pass.encode(env, name, capture) { return false }
+    if std.enc.hex_32(std.crypto.sha256(pass.output.view_of())) != expected { return false }
+    if capture {
+        pass.archive = std.mem.replace(mut pass.output, std.bytes.Bytes.with_capacity(131072))
+    }
+    true
+}
+
+fn PreludePass.check(mut pass: PreludePass, mut w: Window, env: Env, name: u32) -> bool needs { Pages } {
+    if !share_preludes(env) { return matches_prelude(mut w, env, name) }
+    if !pass.accept(env, name, name == env.known.string_ty) { return false }
+    store_at(env.preludes, name.to_u64() & (PRELUDES - 1), (name.to_u64() << 2) | 3)
+    true
+}
+
+@derive(std.Json)
+pub struct PreludeAudit {
+    roots: u64 = 0,
+    declarations: u64 = 0,
+    reused: u64 = 0,
+    bytes: u64 = 0,
+    copied: u64 = 0,
+    orders: u64 = 1,
+}
+
+fn same_encoding(left: [u8], right: [u8]) -> bool {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() { if left[i] != right[i] { return false } }
+    true
+}
+
+fn audit_order(env: Env, start: u64) -> PreludeAudit needs { Pages } fails { KernelError } {
+    if !share_preludes(env) { fail KernelError.make("ProfileMode", "preludes") }
+    let w = Window.new(env)
+    let k = env.known
+    let group = [k.string_ty, k.string_of_list, k.char_of_nat]
+    let roots: Vec<u32> = [k.nat, k.bool_ty]
+    for i in 0u64..3 { roots.push(group[(start + i) % 3]) }
+    roots.push(k.eq_ty)
+    if env.format_version == "3.2.0" { roots.push(k.byte_array) }
+    for d in env.decls {
+        if d.kind == DECL_QUOT { roots.push(d.name) }
+        if d.kind == DECL_AXIOM {
+            let word = env.name_to_str(d.name)
+            if word == "propext" || word == "Classical.choice" || word == "Quot.sound" { roots.push(d.name) }
+        }
+    }
+    let shared = PreludePass {}
+    let a = PreludeAudit {}
+    for name in roots {
+        if env.find_decl_id(name) == NONE_U32 { continue }
+        let origin = PrimitiveClosure { bytes: std.bytes.Bytes.new(), queue: [], seen: Set.new<u32>() }
+        if !primitive_reference(mut w, env, name, false, mut origin) { fail KernelError.make("InvalidPrimitive", "direct") }
+        let capture = name == group[start]
+        if !shared.accept(env, name, capture) { fail KernelError.make("InvalidPrimitive", "shared") }
+        if capture {
+            if !same_encoding(origin.bytes.view_of(), shared.archive.view_of()) { fail KernelError.make("ByteMismatch", "archive") }
+        } else {
+            if !same_encoding(origin.bytes.view_of(), shared.output.view_of()) { fail KernelError.make("ByteMismatch", "replay") }
+            for ref in shared.queue {
+                let id = env.find_decl_id(ref).to_u64()
+                if id >= shared.spans.len() { continue }
+                let item = shared.spans[id]
+                if item.end > 0 {
+                    a.reused += 1
+                    a.copied += (item.end - item.start).to_u64()
+                }
+            }
+        }
+        if origin.queue != shared.queue { fail KernelError.make("OrderMismatch", "preludes") }
+        a.roots += 1
+        a.bytes += origin.bytes.len()
+        a.declarations += origin.queue.len()
+    }
+    a
+}
+
+pub fn audit_preludes(env: Env) -> PreludeAudit needs { Pages } fails { KernelError } {
+    let sample = audit_order(env, 0)?
+    if sample.roots == 0 { fail KernelError.make("MissingPrimitive", "") }
+    for start in 1u64..3 {
+        let next = audit_order(env, start)?
+        if sample.roots != next.roots || sample.bytes != next.bytes || sample.declarations != next.declarations {
+            fail KernelError.make("OrderMismatch", "totals")
+        }
+        sample.orders += 1
+    }
+    sample
+}
