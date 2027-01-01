@@ -31,14 +31,14 @@ if test -d vendor/leaner; then
     fi
 fi
 patch -s -f -F0 -d "$stage/lib" -p1 < scripts/arm64.patch
-cp scripts/lanes.blood scripts/preludes.blood "$stage/lib/src/"
-expected=9d9408420b4ae3bdc57ead24a56d061abf90475414ce9abfb9bf848f389ddb89
+cp scripts/lanes.blood scripts/preludes.blood scripts/branches.blood "$stage/lib/src/"
+expected=4f78535882012f7f0ac559ec083c239260d0e4807e0375bebf9f4920fe7a8d01
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1
 fi
 if test "$upgrade" = 1; then
-    for name in check hc regions primitives lanes preludes; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
+    for name in check hc regions primitives lanes preludes branches; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
 fi
 if test -e vendor/leaner; then
     diff -r vendor/leaner "$stage/lib"

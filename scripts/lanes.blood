@@ -78,7 +78,45 @@ fn audit_sparse(p: [u32; 6144]) -> bool {
     true
 }
 
+fn audit_sharing() -> bool {
+    let nodes = Vec.filled<ExprNode>(4, blank_expr())
+    nodes[0].shared = SHARED_NEW
+    for expected in [SHARED_ONCE, SHARED_MANY, SHARED_MANY] {
+        share_use(mut nodes, 0)
+        if nodes[0].shared != expected { return false }
+    }
+    for i in 0u64..2 {
+        nodes[i].tag = EXPR_CONST
+        nodes[i].d = expr_id(i)
+    }
+    let table = Vec.filled<u32>(1, NONE_U32)
+    let a = expr_id(0)
+    let b = expr_id(1)
+    let x = expr_id(2)
+    let y = expr_id(3)
+    nodes[2].tag = EXPR_APP
+    nodes[2].a = a
+    nodes[2].b = b
+    if find_copy(nodes, mut table, x, EXPR_APP, a, b) != x { return false }
+    if find_copy(nodes, mut table, y, EXPR_APP, b, a) != y { return false }
+    if find_copy(nodes, mut table, y, EXPR_LAM, a, b) != y { return false }
+    if find_copy(nodes, mut table, y, EXPR_APP, a, b) != x { return false }
+    nodes[0].tag = EXPR_BVAR
+    nodes[1].tag = EXPR_BVAR
+    nodes[0].d = NONE_U32
+    nodes[1].d = NONE_U32
+    nodes[0].info = 1
+    nodes[1].info = 2
+    if find_copy(nodes, mut table, y, EXPR_APP, b, a) != y { return false }
+    if find_copy(nodes, mut table, y, EXPR_APP, a, a) != y { return false }
+    nodes[2].tag = EXPR_LAM
+    nodes[2].b = a
+    nodes[2].c = a
+    find_copy(nodes, mut table, y, EXPR_LAM, a, b) == y
+}
+
 pub fn audit_lanes() -> bool {
+    if !audit_sharing() { return false }
     let p = hc_packs()
     let src: [u32; 16] = [0; 16]
     for i in 0u64..16 { src[i] = 0x80a0c0e0 + (i.to_u32() * 0x01010101) }

@@ -195,6 +195,61 @@ priv fn prelude_test(file: str, text: str)
     fail Failure { label: "primitive_missing" }
 }
 
+priv fn branch_test(tmp: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let file = "$tmp/Fan.ndjson"
+    let roots = ["pickNil","pickOne","pickMany","pickTrue","stepZero","stepSucc"]
+    let pack: Vec<str> = ["pack","tests/fixtures/Branches.lean",file.clone()]
+    let check: Vec<str> = ["replay",file.clone()]
+    let oracle: Vec<str> = [file.clone(),"1"]
+    for name in roots {
+        pack.push(name.clone())
+        check.push(name.clone())
+        oracle.push(name.clone())
+    }
+    field_is(invoke(BIN, pack, 0)?, "status", "verified")?
+    let _ = invoke(REF, oracle, 0)?
+    let report = invoke(".build/blood-lean-lab", ["branches",file.clone()], 0)?
+    let doc = std.json.Cursor.new(report)
+    let probe = doc.field("shadow")?
+    ensure(probe.field("fired")?.as_u64()? == 6 && probe.field("compared")?.as_u64()? == 6
+           && probe.field("skipped")?.as_u64()? > 0 && probe.field("fallback")?.as_u64()? == 0, "branch_oracle")?
+    ensure(doc.field("eager")?.field("nodes")?.as_u64()? > doc.field("lazy")?.field("nodes")?.as_u64()?, "branch_nodes")?
+    let text = std.sys.Fs.read_text(file)?
+    let dead = 0u64
+    let proof = 0u64
+    let rejected = 0u64
+    for line in text.lines() {
+        if line.contains(r#""pre":0,"str":"dormant""#) {
+            dead = std.json.Cursor.new(line).field("in")?.as_u64()?
+        } else if dead != 0 && line.starts_with("{\"def\":") && line.contains("\"name\":$dead,") {
+            let defn = std.json.Cursor.new(line).field("def")?
+            let v = defn.field("value")?.as_u64()?
+            let ty = defn.field("type")?.as_u64()?
+            let wrong = line.replace("\"value\":$v", "\"value\":$ty")
+            ensure(wrong != line, "unused_arm")?
+            std.sys.write_text(file, text.replace(line, wrong))?
+            let bad = invoke(BIN, ["replay",file.clone(),"pickTrue"], 1)?
+            field_is(bad, "code", "TypeMismatch")?
+            ensure(bad.contains("dormant"), "unused_arm_target")?
+            let _ = invoke(REF, [file.clone(),"1","pickTrue"], 1)?
+            rejected += 1
+        } else if line.starts_with("{\"thm\":") && rejected == 0 {
+            let v = std.json.Cursor.new(line).field("thm")?.field("value")?.as_u64()?
+            if proof == 0 { proof = v; continue }
+            let wrong = line.replace("\"value\":$v", "\"value\":$proof")
+            ensure(wrong != line, "active_arm")?
+            std.sys.write_text(file, text.replace(line, wrong))?
+            let bad = invoke(BIN, check, 1)?
+            field_is(bad, "code", "TypeMismatch")?
+            ensure(bad.contains("pickOne"), "active_arm_target")?
+            let _ = invoke(REF, oracle, 1)?
+            rejected += 1
+        }
+    }
+    ensure(rejected == 2, "branch_negatives")?
+}
+
 priv fn parallel_test(tmp: str) -> u64
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let file = "$tmp/Laws.ndjson"
@@ -221,6 +276,10 @@ priv fn parallel_test(tmp: str) -> u64
     std.sys.write_text(src, laws)?
     field_is(invoke(BIN, pack, 0)?, "status", "verified")?
     let lab = ".build/blood-lean-lab"
+    let normal = invoke(lab, ["branches",file.clone()], 0)?
+    let serial = invoke(lab, ["branches",file.clone(),"--serial"], 0)?
+    let count = std.json.Cursor.new(normal).field("declarations")?.as_u64()?
+    ensure(count > 0 && count == std.json.Cursor.new(serial).field("declarations")?.as_u64()?, "branch_loaders")?
     for n in ["2","8"] {
         let row = invoke(lab, ["workers",file.clone(),n.clone()], 0)?
         ensure(row.contains(r#""probes":7"#), "workers")?
@@ -322,8 +381,9 @@ priv fn differential(tmp: str) -> str needs { std.sys.Fs, std.sys.Process }
     protocol_test()?
     let count = arithmetic_test(tmp)?
     source_test(tmp)?
+    branch_test(tmp)?
     let swaps = parallel_test(tmp)?
     identity_test(tmp)?
     interface_test(tmp)?
-    "{\"programs\":512,\"proved\":$count,\"counterexample\":${512-count},\"proof_swaps\":$swaps,\"identity\":\"ok\"}"
+    "{\"programs\":512,\"proved\":$count,\"counterexample\":${512-count},\"proof_swaps\":$swaps,\"branch_mutants\":2,\"identity\":\"ok\"}"
 }

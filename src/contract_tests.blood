@@ -34,6 +34,7 @@ test "agent graph" {
     assert seen.contains("math")
     assert seen.contains("implementation") && seen.contains("preludes")
     assert seen.contains("workers") && seen.contains("memo") && seen.contains("lanes")
+    assert seen.contains("branches") && seen.contains("sharing")
     assert seen.contains("identity") && seen.contains("agent-bench")
 }
 

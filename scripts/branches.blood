@@ -1,0 +1,151 @@
+namespace leaner
+
+struct BranchMeter {
+    enabled: bool = true,
+    audit: bool = false,
+    fired: u64 = 0,
+    compared: u64 = 0,
+    skipped: u64 = 0,
+    dropped: u64 = 0,
+}
+
+@inline(never)
+fn Hc.branch_value(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 needs { Pages } fails { HcStop } {
+    let out = h.try_branch(env, e, fr)?
+    if out == HC_NO { return h.eval(env, e, fr)? }
+    out
+}
+
+@inline(always)
+fn Hc.try_branch(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 needs { Pages } fails { HcStop } {
+    let term = env.base_exprs[expr_index(e.to_u64())]
+    let n = (term.flags >> 4).to_u64()
+    if term.tag != EXPR_APP || n == 0 || (term.flags & FLAG_CONST_HEAD) == 0 || (term.info & FV_OVER) != 0
+        || !h.branches.enabled || h.window.on {
+        return HC_NO
+    }
+    let fn_node = env.base_exprs[expr_index(term.c.to_u64())]
+    if fn_node.tag != EXPR_CONST { return HC_NO }
+    let d = h.decl_id(env, fn_node.a)?
+    let c = h.cases_fn_of[in_table(d.to_u64(), h.cases_fn_of.len())]
+    if c < 2 || env.decls[d.to_u64()].kind != DECL_DEF { return HC_NO }
+    let f = h.cases_fns[(c - 2).to_u64()]
+    if f.k.to_u64() != n || f.i >= f.k { return HC_NO }
+    let r = env.rec_infos[f.rec_info.to_u64()]
+    if r.rules_len <= 1 { return HC_NO }
+
+    let args: [u32; 16] = [0; 16]
+    let cur = e
+    for i in 0..n {
+        let p = env.base_exprs[expr_index(cur.to_u64())]
+        args[i] = p.b
+        cur = p.a
+    }
+    let at = n - 1 - f.i.to_u64()
+    let arg = h.eval(env, args[at], fr)?
+    let major = h.whnf(env, arg)?
+    let mn = h.nodes[node_index(major.to_u64())]
+    let (j, params, nf) = h.rule_for(env, r, major, mn)?
+    if j == HC_NO { return HC_NO }
+
+    let body = h.arms[(f.off + 2 * j).to_u64()]
+    let ihs = h.arms[(f.off + 2 * j + 1).to_u64()].to_u64()
+    let fv = env.base_exprs[expr_index(body.to_u64())].info
+    let shift = nf.to_u64() + ihs
+    if shift + n > 61 || (fv >> (shift + n)) != 0 || (fv & ((1u64 << ihs) - 1)) != 0 {
+        return HC_NO
+    }
+    let head = h.eval_other(env, term.c, fr)?
+    let hd = h.nodes[node_index(head.to_u64())]
+    if hd.tag != V_CONST || hd.c != d { return HC_NO }
+    let lv = h.decl_lv(env, d, hd.b)?
+    let off = h.sp
+    let mask = fv >> shift
+    for i in 0..n {
+        let k = n - 1 - i
+        let value = if ((mask >> k) & 1) == 0 { 0u32 } else if k == at { arg } else { h.eval(env, args[k], fr)? }
+        h.push_stk(value)
+    }
+    if mn.tag != V_NAT {
+        if nf != 0 { h.push_args((mn.b + params).to_u64(), nf.to_u64()) }
+    } else if nf != 0 {
+        h.push_stk(if ((fv >> ihs) & 1) != 0 { h.nat_pred(mn) } else { 0 })
+    }
+    for k in 0..ihs { h.push_stk(0) }
+    let out = h.eval(env, body, fr_make(lv, h.sp, off - h.sp))?
+    h.sp = off
+    if h.branches.audit {
+        h.branches.fired += 1
+        h.branches.skipped += n - std.u64.popcount(mask | (1u64 << at))
+        let full = h.eval_other(env, e, fr)?
+        let app = h.nodes[node_index(full.to_u64())]
+        if app.tag == V_APP && app.a == head && app.c == f.k && h.cases_step(env, app, d, hd.b, f, false)? == out {
+            h.branches.compared += 1
+        }
+    }
+    out
+}
+
+@derive(std.Json)
+pub struct BranchPass {
+    nodes: u64 = 0,
+    max_nodes: u64 = 0,
+    max_decl: u64 = 0,
+    fallback: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct BranchChecks {
+    fallback: u64 = 0,
+    fired: u64 = 0,
+    compared: u64 = 0,
+    skipped: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct BranchAudit {
+    declarations: u64,
+    eager: BranchPass,
+    lazy: BranchPass,
+    shadow: BranchChecks,
+}
+
+fn branch_pass(env: Env, cfg: CheckConfig, enabled: bool, audit: bool) -> (BranchPass, BranchChecks)
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let _ = validate_env(env, cfg, true)?
+    let engine = InOrder.new(env, cfg)?
+    defer { engine.hc[0].second.give_back() }
+    engine.hc[0].branches.enabled = enabled
+    engine.hc[0].branches.audit = audit
+    let report = BranchPass {}
+    let total = engine.hc[0].nodes.len()
+    for i in 0..env.decls.len() {
+        if engine.run(env, i, i + 1, cfg)? != i + 1 { fail KernelError.make("BranchCoverage", "") }
+        let after = engine.hc[0].branches.dropped + engine.hc[0].nodes.len()
+        let added = after - total
+        report.nodes += added
+        if added > report.max_nodes {
+            report.max_nodes = added
+            report.max_decl = i
+        }
+        total = after
+        if engine.hc[0].branches.compared != engine.hc[0].branches.fired {
+            fail KernelError.make("BranchMismatch", env.name_to_str(env.decls[i].name))
+        }
+    }
+    report.fallback = engine.hc[0].gave_up
+    let checks = BranchChecks { fallback: report.fallback, fired: engine.hc[0].branches.fired,
+                                compared: engine.hc[0].branches.compared, skipped: engine.hc[0].branches.skipped }
+    (move report, move checks)
+}
+
+pub fn audit_branches(env: Env, cfg: CheckConfig) -> BranchAudit
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    if cfg.num_threads != 1 || env.bare_apps || !env.regions.list.is_empty() || hc2_there(true) {
+        fail KernelError.make("BranchMode", "")
+    }
+    let (eager, _) = branch_pass(env, cfg, false, false)?
+    let (lazy, _) = branch_pass(env, cfg, true, false)?
+    let (_, shadow) = branch_pass(env, cfg, true, true)?
+    BranchAudit { declarations: env.decls.len(), eager: move eager, lazy: move lazy, shadow: move shadow }
+}

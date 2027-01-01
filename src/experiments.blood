@@ -143,6 +143,10 @@ priv fn smoke(tmp: str)
     snapshot_test(tmp)?
     mcp_test()?
     ensure(leaner.audit_lanes(), "variable_lanes")?
+    let case = invoke(".build/blood-lean-lab", ["branches","tests/fixtures/left.ndjson"], 0)?
+    let shadow = std.json.Cursor.new(case).field("shadow")?
+    ensure(shadow.field("fired")?.as_u64()? == 1 && shadow.field("compared")?.as_u64()? == 1
+           && shadow.field("skipped")?.as_u64()? > 0 && shadow.field("fallback")?.as_u64()? == 0, "branch_probe")?
 }
 
 priv fn experiment(args: Vec<str>, tmp: str) -> str
@@ -157,6 +161,10 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
         let rows = worker_probes(args[1], n)?
         if args.len() == 4 { return std.json.encode(rows) }
         return std.json.encode(worker_profile(rows))
+    }
+    if (args.len() == 2 || (args.len() == 3 && args[2] == "--serial")) && args[0] == "branches" {
+        let env = if args.len() == 3 { leaner.parse_ndjson(std.sys.Fs.read(args[1])?)? } else { read_env(args[1])? }
+        return std.json.encode(leaner.audit_branches(env, policy(1))?)
     }
     if args.len() == 2 && args[0] == "preludes" {
         let env = read_env(args[1])?
@@ -175,7 +183,7 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args[0] == "test" { return differential(tmp)? }
     if args[0] == "smoke" {
         smoke(tmp)?
-        return r#"{"smoke":"ok","masks":65536,"spread_masks":65536,"sparse_masks":4096,"frames":2}"#
+        return r#"{"smoke":"ok","masks":65536,"spread_masks":65536,"sparse_masks":4096,"frames":2,"branch_check":1}"#
     }
     fail Failure { label: "command" }
 }
