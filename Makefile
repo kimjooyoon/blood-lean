@@ -1,6 +1,8 @@
 BIN := .build/blood-lean
 LAB := .build/blood-lean-lab
 FAST := .build/blood-lean-test
+ARENA_BIN := .build/blood-lean-arena
+BLOCKS := .build/blocks.ndjson
 CATEGORIES := .build/categories.json
 GOLD := .build/golden/sha256
 STEPS := .build/step-tests/sha256
@@ -20,7 +22,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: contexts semantics semantics-wtn transfer corpus-checks links steps step categories category memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -42,6 +44,35 @@ $(LAB): $(BIN) $(SOURCES)
 $(FAST): $(SOURCES) $(BLOOD) $(KERNEL)
 	mkdir -p .build
 	$(BLOOD) build blood_lean.lab.main --release --opt 1 --offline -o $@
+
+$(ARENA_BIN): $(SOURCES) $(BLOOD) $(KERNEL)
+	mkdir -p .build
+	$(BLOOD) build blood_lean.arena.main $(FLAGS) -o $@
+
+arena-local: $(ARENA_BIN) $(LAB) .build/arena-2027-01-01/sha256
+	$(LAB) arena-local
+
+$(BLOCKS): tests/Blocks.lean $(EXPORT)
+	@set -eu; mkdir -p .build; tmp=$$(mktemp .build/blocks.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; env -u LEAN_PATH $(EXPORT) --blocks > "$$tmp"; mv "$$tmp" $@
+
+blocks: $(FAST) $(BLOCKS) $(REF)
+	$(FAST) blocks blocks
+
+blocks-public: $(FAST) corpus-checks
+	$(FAST) blocks public
+
+blocks-wtn: $(FAST) $(BIN) $(BLOCKS) $(REF)
+	$(FAST) blocks wtn
+
+ifneq ($(filter Chain Budget,$(CORPUS)),)
+block block-list: $(BIN)
+endif
+ifneq ($(filter golden surface step-tests,$(CORPUS)),)
+block block-list: corpus-checks
+endif
+
+block block-list: $(FAST) $(BLOCKS) $(REF)
+	$(FAST) $@ "$${CORPUS}" "$${QUERY}" "$${OFFSET}"
 
 $(CATEGORIES): tests/fixtures/categories.ndjson $(EXPORT)
 	@set -eu; mkdir -p .build; tmp=$$(mktemp .build/categories.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; env -u LEAN_PATH $(EXPORT) --categories 0 > "$$tmp"; mv "$$tmp" $@
@@ -87,7 +118,7 @@ surface: $(FAST) $(GOLD) $(SURFACE)
 	cd .build/surface && shasum -a 256 -c -s sha256
 	$(FAST) surface
 
-corpus-checks: $(GOLD) $(SURFACE) $(STEPS)
+corpus-checks: $(BLOCKS) $(GOLD) $(SURFACE) $(STEPS)
 	shasum -a 256 -c -s .build/step-tests/inputs .build/surface/inputs
 	cd .build/golden && shasum -a 256 -c -s sha256
 	cd .build/surface && shasum -a 256 -c -s sha256
@@ -157,6 +188,8 @@ smoke: $(LAB)
 
 test: smoke $(CATEGORIES) corpus-checks $(TUTORIAL) export $(REF)
 	$(BLOOD) test --release --offline
+	$(LAB) blocks blocks
+	$(BIN) replay $(BLOCKS) Blocks.keep Blocks.reduce
 	$(LAB) categories
 	$(LAB) golden
 	$(LAB) surface
@@ -175,7 +208,7 @@ bench: $(LAB)
 kernel-bench: $(LAB) $(EXPORT) $(REF) corpus-checks $(TUTORIAL)
 	$(LAB) golden > .build/golden-result.json
 	$(LAB) kernel > .build/kernel.json
-	cp .build/contexts.json .build/semantics.json .build/kernel.json bench/
+	cp .build/blocks.json .build/contexts.json .build/semantics.json .build/kernel.json bench/
 
 report: $(LAB)
 	$(LAB) report bench/kernel.json

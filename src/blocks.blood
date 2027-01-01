@@ -1,0 +1,219 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct BlockTrial {
+    key: str,
+    suffix: str,
+    stage: str,
+}
+
+@derive(std.Json)
+struct BlockGroup {
+    name: str,
+    offset: u64,
+    trials: Vec<BlockTrial>,
+}
+
+priv fn check_block(input: [u8], trial: BlockTrial) -> str
+    needs { std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { Failure } {
+    let env = try {
+        let parser = leaner.StreamParser.new(input.len() + trial.suffix.len())
+        parser.feed_chunk(input)?
+        parser.feed_chunk(std.bytes.of_str(trial.suffix))?
+        leaner.StreamParser.finish(move parser)?
+    } catch {
+        leaner.KernelError { kind, msg } => {
+            ensure(kind == "parse" && trial.key.ends_with("/induct") && msg.contains("ctor 'induct' does not refer to an inductive in the same block"), "block_parser $kind $msg")?
+            return "parse"
+        },
+    }
+    let count = env.decls.len()
+    let workers = worker_count(env)
+    try {
+        let result = leaner.validate_all(move env, policy(workers))?
+        ensure(count > 0 && result.stats.total_decls == count, "block_count")?
+        "accept"
+    } catch {
+        leaner.KernelError { kind, msg } => {
+            let info = kernel_problem(leaner.KernelError.make(kind, msg))
+            ensure(info.status == "rejected", "unknown_block $kind $msg")?
+            kind.clone()
+        },
+        e => { fail e },
+    }
+}
+
+const BLOCK_PINS: str = "tests/fixtures/blocks.json"
+
+@derive(std.Json)
+struct BlockPin {
+    module: str,
+    export_sha256: str,
+    oracle_sha256: str,
+    groups: u64,
+    trials: u64,
+    accepted: u64,
+    derived: u64,
+    order: u64,
+    parser: u64,
+    verdict_sha256: str,
+}
+
+struct BlockQuery {
+    mode: str,
+    key: str = "",
+    list: bool = false,
+    offset: u64 = 0,
+}
+
+@derive(std.Json)
+struct BlockScore {
+    module: str,
+    export_sha256: str,
+    oracle_sha256: str,
+    groups: u64 = 0,
+    trials: u64 = 0,
+    matched: u64 = 0,
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    alpha: u64 = 0,
+    derived: u64 = 0,
+    order: u64 = 0,
+    kernel: u64 = 0,
+    parser: u64 = 0,
+    verdict_sha256: str = "",
+}
+
+priv fn block_pins() -> Vec<BlockPin> needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
+    let pins = std.json.decode<Vec<BlockPin>>(std.sys.Fs.read_text(BLOCK_PINS)?)?
+    let names = ["blocks","Chain","Budget","golden","surface","step-tests"]
+    ensure(pins.len() == names.len() && std.sys.Fs.read_text("lean-toolchain")?.trim() == "leanprover/lean4:v4.34.1", "block_version")?
+    for i in 0..names.len() {
+        let p = pins[i]
+        ensure(p.module == names[i] && p.groups > 0 && p.order > 0 && p.accepted > p.groups &&
+            p.trials > p.accepted + p.derived && p.derived > p.order, "block_inventory")?
+    }
+    move pins
+}
+
+priv fn block_pass(p: BlockPin, s: BlockScore) -> bool {
+    s.module == p.module && s.export_sha256 == p.export_sha256 && s.oracle_sha256 == p.oracle_sha256 &&
+    s.groups == p.groups && s.trials == p.trials && s.matched == s.trials && s.accepted == p.accepted &&
+    s.rejected == p.trials - p.accepted && s.alpha == p.accepted - p.groups && s.derived == p.derived &&
+    s.order == p.order && s.kernel == s.rejected - s.derived && s.parser == p.parser && s.parser <= s.derived &&
+    s.verdict_sha256 == p.verdict_sha256
+}
+
+priv fn block_agrees(key: str, stage: str, code: str) -> bool {
+    match stage {
+        "accept" => code == "accept" && (key == "original" || key.ends_with("/alpha")),
+        "parameters" => code == "InvalidInductive" || code == "InvalidCtor" || code == "InvalidPrimitive",
+        "result" => code == "InvalidCtor" || code == "InvalidPrimitive",
+        "positivity" => code == "PositivityError",
+        "universe" => code == "UniverseMismatch",
+        "derived" => {
+            if key.ends_with("/induct") { return code == "parse" }
+            if key.ends_with("/order") { return code == "InvalidRecursor" }
+            code == "InvalidRecursor" || code == "InvalidCtor" || code == "InvalidInductive" || code == "InvalidPrimitive"
+        },
+        _ => false,
+    }
+}
+
+priv fn block_audit(path: str, rows: str, pin: BlockPin, query: BlockQuery) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
+    let raw = std.sys.Fs.read_text(path)?
+    let data = std.sys.Fs.read_text(rows)?
+    let module = pin.module.clone()
+    let score = BlockScore { module: module.clone(), export_sha256: hex32(std.crypto.sha256(raw)), oracle_sha256: hex32(std.crypto.sha256(data)) }
+    ensure(score.export_sha256 == pin.export_sha256 && score.oracle_sha256 == pin.oracle_sha256, "block_input $module")?
+    let groups = Set.new<str>()
+    let bits = std.crypto.Sha256.new()
+    let last = 0u64
+    let ids = Vec.new<str>()
+    let available = 0u64
+    for line in data.lines() {
+        let group = std.json.decode<BlockGroup>(line)?
+        let name = group.name
+        let pos = group.offset
+        ensure(pos > last && pos < raw.len() && raw.byte(pos - 1) == 10 && !group.trials.is_empty() &&
+            group.trials[0].key == "original" && raw[pos..].starts_with(group.trials[0].suffix) &&
+            groups.insert(name.clone()), "block_origin $name")?
+        last = pos
+        let seen = Set.new<str>()
+        for trial in group.trials {
+            let id = "$name/${trial.key}"
+            if query.list {
+                if id.starts_with(query.key) {
+                    if available >= query.offset && ids.len() < 6 { ids.push(id) }
+                    available += 1
+                }
+                continue
+            }
+            if !query.key.is_empty() && query.key != id { continue }
+            ensure(trial.suffix.ends_with("\n") && seen.insert(trial.key.clone()), "block_key $id")?
+            let code = check_block(std.bytes.of_str(raw)[..pos], trial)?
+            let accepted = code == "accept"
+            ensure(block_agrees(trial.key, trial.stage, code), "block_disagreement $module $id ${trial.stage} $code")?
+            if !query.key.is_empty() {
+                return "{\"id\":${std.json.encode(id)},\"lean\":${std.json.encode(trial.stage)},\"blood\":$accepted,\"code\":\"$code\"}"
+            }
+            if accepted { score.accepted += 1 }
+            else {
+                score.rejected += 1
+                if trial.stage == "derived" { score.derived += 1 } else { score.kernel += 1 }
+            }
+            if trial.key.ends_with("/alpha") { score.alpha += 1 }
+            if trial.key.ends_with("/order") { score.order += 1 }
+            if code == "parse" { score.parser += 1 }
+            score.trials += 1
+            score.matched += 1
+            bits.update("$id $accepted\n")
+        }
+    }
+    if query.list {
+        ensure(!ids.is_empty(), "block_page")?
+        return "{\"total\":$available,\"offset\":${query.offset},\"ids\":${std.json.encode(ids)}}"
+    }
+    ensure(query.key.is_empty(), "unknown_block_trial")?
+    score.groups = groups.len()
+    score.verdict_sha256 = hex32(bits.finish())
+    ensure(block_pass(pin, score), "block_score $module")?
+    std.json.encode(score)
+}
+
+priv fn block_suite(tmp: str, query: BlockQuery) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
+    let samples = ""
+    let total = 0u64
+    for pin in block_pins()? {
+        let name = pin.module
+        let wtn = name == "Chain" || name == "Budget"
+        if query.mode == "public" && wtn { continue }
+        if query.mode == "wtn" && !wtn && name != "blocks" { continue }
+        if query.mode != "public" && query.mode != "wtn" && query.mode != name { continue }
+        let file = if name == "blocks" { ".build/blocks.ndjson" } else { ".build/$name/kernel.ndjson" }
+        if wtn {
+            let _ = scoped_export(tmp, name)?
+            file = "$STORE/$name.ndjson"
+        }
+        let rows = "$tmp/$name.rows"
+        let cmd = std.sys.command(REF)
+        cmd.args = ["--blocks",file.clone()]
+        cmd.stdout = .File { path: rows.clone() }
+        if run_tool(mut cmd, "block_oracle") is .Some(err) { fail Failure { label: err.detail } }
+        let sample = block_audit(file, rows, pin, query)?
+        std.sys.Fs.remove(rows)?
+        if query.list || !query.key.is_empty() { return sample }
+        if !samples.is_empty() { samples.push(",") }
+        samples.push(sample)
+        total += pin.trials
+    }
+    ensure(total > 0, "unknown_block_module")?
+    let head = r#"{"v":1,"reference":"Lean 4.34.1 addDeclCore and generated inductive, constructor and recursor values","scope":"immutable dependency prefix plus one declaration group per trial, prefixes overlap","alpha":"recursor binder renamings accepted","kernel":"ill-typed inputs rejected by Lean","derived":"regenerated metadata mismatch, order and parser counts are subsets","universal_equivalence":"unproved""#
+    "$head,\"src_sha256\":\"${source_key()?}\",\"manifest_sha256\":\"${file_key(BLOCK_PINS)?}\",\"trials\":$total,\"matched\":$total,\"samples\":[$samples]}"
+}

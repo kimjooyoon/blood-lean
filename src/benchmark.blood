@@ -2,7 +2,7 @@ namespace blood_lean
 
 priv fn source_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let files: Vec<str> = ["ExportRoots.lean","KernelRef.lean","Makefile","lean-toolchain","package.blood",
-                           "tests/Golden.lean","tests/Surface.lean","tests/Steps.lean","tests/fixtures/steps.sha256","tests/fixtures/step_controls.ndjson",SEMANTIC_PINS,SURFACE_SPEC,CATEGORY_SPEC,DIAGNOSTICS,PARSER_SPEC,CERTIFICATE,"tests/fixtures/syntax.json",WITNESSES,"tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
+                           "tests/Blocks.lean",BLOCK_PINS,"tests/Golden.lean","tests/Surface.lean","tests/Steps.lean","tests/fixtures/steps.sha256","tests/fixtures/step_controls.ndjson",SEMANTIC_PINS,SURFACE_SPEC,CATEGORY_SPEC,DIAGNOSTICS,PARSER_SPEC,CERTIFICATE,"tests/fixtures/syntax.json",WITNESSES,"tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
     for dir in ["src", "scripts"] {
         for entry in std.sys.Fs.list(dir)? {
             if !entry.hidden { files.push("$dir/${entry.name}") }
@@ -125,9 +125,22 @@ priv fn check_branches(branches: leaner.BranchAudit, decls: u64) -> bool {
 priv fn semantic_report(data: str, hash: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let run = std.json.Cursor.new(data)
-    for part in ["semantics","contexts"] {
+    for part in ["semantics","contexts","blocks"] {
         ensure(run.field("${part}_sha256")?.as_str()? == file_key("bench/$part.json")?, "stale_$part")?
     }
+    let blocks = std.json.Cursor.new(std.sys.Fs.read_text("bench/blocks.json")?)
+    ensure(blocks.field("src_sha256")?.as_str()? == hash &&
+        blocks.field("manifest_sha256")?.as_str()? == file_key(BLOCK_PINS)?, "block_sources")?
+    let samples = blocks.field("samples")?
+    let checked = 0u64
+    for p in block_pins()? {
+        if p.module != "blocks" && p.module != "Chain" && p.module != "Budget" { continue }
+        let .Some(r) = samples.next_elem()? else { fail Failure { label: "missing_blocks" } }
+        ensure(block_pass(p, r.decode<BlockScore>()?), "block_score")?
+        checked += p.trials
+    }
+    ensure(samples.next_elem()? is .None && blocks.field("trials")?.as_u64()? == checked &&
+        blocks.field("matched")?.as_u64()? == checked, "block_totals")?
     let matrix = std.json.Cursor.new(std.sys.Fs.read_text("bench/semantics.json")?)
     let contexts = std.json.Cursor.new(std.sys.Fs.read_text("bench/contexts.json")?)
     ensure(matrix.field("src_sha256")?.as_str()? == hash && contexts.field("src_sha256")?.as_str()? == hash &&
@@ -164,7 +177,7 @@ priv fn semantic_report(data: str, hash: str) -> str
     ensure(rows.next_elem()? is .None && full.next_elem()? is .None && matrix.field("trials")?.as_u64()? == total &&
         matrix.field("matched")?.as_u64()? == total && matrix.field("accepted")?.as_u64()? == accept &&
         matrix.field("rejected")?.as_u64()? == total - accept && replay > direct && direct > 0, "semantic_totals")?
-    "{\"matched_transfers\":$total,\"accepted\":$accept,\"rejected\":${total-accept},\"wtn_full_replays\":$replay,\"overlap\":$direct,\"universal_equivalence\":\"unproved\"}"
+    "{\"matched_block_trials\":$checked,\"matched_transfers\":$total,\"accepted\":$accept,\"rejected\":${total-accept},\"wtn_full_replays\":$replay,\"overlap\":$direct,\"universal_equivalence\":\"unproved\"}"
 }
 
 priv fn benchmark_gate(file: str, action: str) -> str needs { std.sys.Fs }

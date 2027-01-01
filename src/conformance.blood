@@ -30,6 +30,49 @@ priv fn audit_roots(snap: Snapshot, file: str, mut reply: EnvResult)
     reply.root_checks = seen.len()
 }
 
+pub fn arena_status(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } {
+    if args.len() != 1 { return 2 }
+    let result = try { judge_env(args[0], true, false)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | Failure { .. } => { return 2 },
+    }
+    match result.decision {
+        "accept" => 0,
+        "reject" => 1,
+        _ => 2,
+    }
+}
+
+priv fn arena_local() -> str
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Failure } {
+    let binary = ".build/blood-lean-arena"
+    let dir = ".build/arena-2027-01-01"
+    let list = std.sys.Fs.read_text("$dir/list")?
+    let inputs = std.crypto.Sha256.new()
+    let decisions = std.crypto.Sha256.new()
+    let good = 0u64
+    let bad = 0u64
+    for key in list.lines() {
+        let ok = key.starts_with("good/")
+        ensure((ok || key.starts_with("bad/")) && !key.contains("..") && key.ends_with(".ndjson"), "arena_file")?
+        let file = "$dir/$key"
+        inputs.update("${file_key(file)?}  $key\n")
+        let expected = if ok { 0u8 } else { 1u8 }
+        let _ = invoke(binary, [file], expected)?
+        decisions.update("$key $expected\n")
+        if ok { good += 1 } else { bad += 1 }
+    }
+    let input = hex32(inputs.finish())
+    let verdicts = hex32(decisions.finish())
+    ensure(input == "e7b89083e6d15036ce0629f0af986de621da11ad4f968b5abef833c90f19f1a1" &&
+        verdicts == "e11a23c03010f31ba73a26d73d3534ccec7d22fa315339dd6d17b7af7fe69842" && good == 258 && bad == 235, "arena_inventory")?
+    let _ = invoke(binary, [], 2)?
+    let _ = invoke(binary, ["$dir/missing"], 2)?
+    let header = r#"{"v":1,"official":false,"snapshot":"2027-01-01","source":"https://arena.lean-lang.org/lean-arena-tests.tar.gz","scope":"downloadable good and bad only","mathlib":false,"policy":"typed axioms permitted, whole environment, separate process per file","false_accept":0,"false_reject":0,"unknown":0"#
+    "$header,\"src_sha256\":\"${source_key()?}\",\"input_sha256\":\"$input\",\"outcome_sha256\":\"$verdicts\",\"accepted\":$good,\"rejected\":$bad}"
+}
+
 priv fn judge_env(file: str, arena: bool, serial: bool, names: str = "") -> EnvResult
     needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, std.Malformed, Failure } {
     try {
@@ -150,7 +193,7 @@ priv fn depth_test(tmp: str) needs { std.sys.Fs, std.sys.Process }
 }
 
 priv fn conformance(tmp: str) -> str
-    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
     let memo = std.json.encode(leaner.audit_memo()?)
     let categories = check_categories(true)?
@@ -168,6 +211,7 @@ priv fn conformance(tmp: str) -> str
     ensure(extension == surface(false)?, "fixture_memory_disagreement")?
     let cert = check_certificate(tmp)?
     let forms = Set.new<str>()
+    let blocks = block_suite(tmp, BlockQuery { mode: "public" })?
     let latest = round_test(ARENA, "all", mut forms)?
     let earlier = round_test("2026-09", "all", mut forms)?
     conversion_test()?
@@ -180,7 +224,7 @@ priv fn conformance(tmp: str) -> str
     for batch in batches { roots += batch.inventory.roots }
     let sources = check_sources(tmp, roots)?
     let head = r#"{"v":1,"library_source":"Lean 4.34.1 import Init, Std, Lean grouped by module owner including generated and private theorems","overlap":"dependency closures overlap, roots disjoint","reference":"ordered Kernel.Environment.addDeclCore, all declarations","arena_scope":"archived downloadable good/bad only, allow typed axioms, no sum across rounds","controls":["deep application type mismatch","restricted deployment axioms","typed name components","universe position","opaque boundary","CLI and MCP conversion","surface compact and default checks agree"],"pairs":"Lean addDeclCore with transplanted proof vs Blood definitional equality, directed, same snapshot, distinct arities excluded""#
-    "$head,\"src_sha256\":\"${source_key()?}\",\"memo\":$memo,\"categories\":${std.json.encode(categories)},\"category_links\":$links,\"golden\":$small,\"surface\":$extension,\"bv_check\":$cert,\"steps\":$steps,\"grind_bv_check\":$grind,\"source_witnesses\":$sources,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
+    "$head,\"src_sha256\":\"${source_key()?}\",\"blocks\":$blocks,\"memo\":$memo,\"categories\":${std.json.encode(categories)},\"category_links\":$links,\"golden\":$small,\"surface\":$extension,\"bv_check\":$cert,\"steps\":$steps,\"grind_bv_check\":$grind,\"source_witnesses\":$sources,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
 }
 
 @derive(std.Json)

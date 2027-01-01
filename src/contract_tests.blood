@@ -31,6 +31,7 @@ test "agent graph" {
             }
         }
     }
+    assert seen.contains("blocks")
     assert seen.contains("semantics") && seen.contains("contexts") && seen.contains("steps") && seen.contains("implementations")
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
@@ -245,4 +246,19 @@ test "semantic gate rejects omissions, unknowns, flipped bits and unsafe fast ac
     record_transfer(mut bad, '1', '?', false)
     record_transfer(mut bad, '-', '1', false)
     assert bad.unknown == 2 && !transfer_pass(bad, 4, 2, 2)
+}
+
+test "declaration group decisions are typed" {
+    assert block_agrees("original","accept","accept")
+    assert block_agrees("recs/0/alpha","accept","accept")
+    assert !block_agrees("recs/0/alpha","accept","InvalidRecursor")
+    assert !block_agrees("recs/0/order","derived","accept")
+    assert !block_agrees("recs/0/order","derived","InvalidInductive")
+    assert block_agrees("recs/0/order","derived","InvalidRecursor")
+    assert block_agrees("ctors/0/induct","derived","parse")
+    assert !block_agrees("ctors/0/cidx","derived","parse")
+    assert !block_agrees("ctors/0/positivity","positivity","InvalidCtor")
+    assert !block_agrees("ctors/0/universe","universe","ResourceLimit")
+    assert !block_agrees("ctors/0/result","result","InternalError")
+    assert !block_agrees("recs/0/type","unknown","InvalidRecursor")
 }

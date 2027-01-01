@@ -1,0 +1,74 @@
+[
+  {
+    "module": "blocks",
+    "export_sha256": "1f2daf8c8717336c86388a15b7bbfeec02619b0f525c9eb620f2c3736df5df8a",
+    "oracle_sha256": "1975f1cf1050016ca89ab0b9d9392986b219718bee782eec20ad3ab377e0dc83",
+    "groups": 13,
+    "trials": 387,
+    "accepted": 28,
+    "derived": 323,
+    "order": 9,
+    "verdict_sha256": "cb505d448d8461e0d448a80c7ca2ada8716df475bde5bb03a498c7e2847f11ab",
+    "parser": 21
+  },
+  {
+    "module": "Chain",
+    "export_sha256": "ae3ac46456e7047683fe406bc1068f44cdb772df9a396ba9c3801f88202d9d33",
+    "oracle_sha256": "e61cae535f343cc0e4a05e08571138051a4267eb72896a8ae081d2ecf495d48a",
+    "groups": 86,
+    "trials": 2120,
+    "accepted": 174,
+    "derived": 1751,
+    "order": 19,
+    "verdict_sha256": "c98b0e4734490531260f01574ae9ba5392fffa11b0c36fd6685cc470df3375b4",
+    "parser": 109
+  },
+  {
+    "module": "Budget",
+    "export_sha256": "8cca3cfff8ce4d58d89d461c9efff346ce06db6de08aa6566641bfafaf2fbc47",
+    "oracle_sha256": "03d9f3baf793826252a4f5092619445228e2d725c6f14c8e0bd0f762e30e4c41",
+    "groups": 76,
+    "trials": 1848,
+    "accepted": 154,
+    "derived": 1525,
+    "order": 15,
+    "verdict_sha256": "f3b80cad441fa807395c7f08ab7111ae6d287555952a21a7c45e8c360858bb1e",
+    "parser": 93
+  },
+  {
+    "module": "golden",
+    "export_sha256": "48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11",
+    "oracle_sha256": "6723b9cc6afef54bb55a8258597d0bf5a0431946d5b65ee2b8ca93d171cca369",
+    "groups": 128,
+    "trials": 3091,
+    "accepted": 259,
+    "derived": 2549,
+    "order": 22,
+    "verdict_sha256": "dcca55ab5b7601b0180f4859cf9165e20b614c836ee00e1789296b5a129ae4a7",
+    "parser": 155
+  },
+  {
+    "module": "surface",
+    "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
+    "oracle_sha256": "b2a64d2fc136bf62908129cdd4991d17568c7a5225f95f9cbdfa39b170eef813",
+    "groups": 223,
+    "trials": 5608,
+    "accepted": 448,
+    "derived": 4634,
+    "order": 37,
+    "verdict_sha256": "bb57f021c1f4040e2a40561da28440adcce1fb9523a5eb5966c218afa09f6771",
+    "parser": 303
+  },
+  {
+    "module": "step-tests",
+    "export_sha256": "ddae7db65d8e84ae5f58873a9b3a0b0a72b59f69da74aae009bf51663999dc19",
+    "oracle_sha256": "2d1f86cc08b4662f34c63c13c358aef74954eca837fa478f6ac680e1045e6c9a",
+    "groups": 154,
+    "trials": 3791,
+    "accepted": 310,
+    "derived": 3129,
+    "order": 26,
+    "verdict_sha256": "20b652f7ae8f074af853ed128f45430ab12bb6ecf3bad3ef78b0593e17e180a9",
+    "parser": 198
+  }
+]

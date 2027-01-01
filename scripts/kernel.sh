@@ -19,7 +19,11 @@ sed '/entry:/d' "$stage/upstream/package.blood" > "$stage/lib/package.blood"
 fingerprint_leaner() (
     cd "$1"
     export LC_ALL=C
-    shasum -a 256 LICENSE package.blood src/*.blood | shasum -a 256 | cut -d ' ' -f 1
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum LICENSE package.blood src/*.blood | sha256sum | cut -d ' ' -f 1
+    else
+        shasum -a 256 LICENSE package.blood src/*.blood | shasum -a 256 | cut -d ' ' -f 1
+    fi
 )
 upgrade=0
 if test -d vendor/leaner; then
@@ -34,9 +38,12 @@ patch -s -f -F0 -d "$stage/lib" -p1 < scripts/arm64.patch
 cp scripts/lanes.blood scripts/preludes.blood scripts/branches.blood scripts/depth.blood "$stage/lib/src/"
 (
     cd "$stage/lib/src"
-    sed -i '' 's/ needs { Pages }//g' byte_array.blood primitives.blood hc.blood branches.blood tc.blood recursor.blood inductive.blood preludes.blood
+    for f in byte_array.blood primitives.blood hc.blood branches.blood tc.blood recursor.blood inductive.blood preludes.blood; do
+        sed 's/ needs { Pages }//g' "$f" > "$f.tmp"
+        mv "$f.tmp" "$f"
+    done
 )
-expected=69f68afa1a78b19636129337b2c2ad109448c4c4aa5867beaeda2b05c8f95d5f
+expected=2e9de7675cdddd93a36ff7a2a1317339ec4d43d34b067ac2f851ab137fb4ce93
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1

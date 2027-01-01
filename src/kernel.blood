@@ -157,7 +157,16 @@ priv fn read_env(file: str) -> leaner.Env
     let fd = std.sys.Fs.open(file, .Read)?
     defer { std.sys.Fs.close_quiet(move fd) }
     let size = try { std.sys.Fs.size(fd)? } catch { std.sys.IoError { .. } => 0u64 }
-    if size >= 2_097_152 && size <= 134_217_728 {
+    if size > 134_217_728 {
+        let parser = leaner.StreamParser.new(size - size / 8)
+        let chunk = std.bytes.Bytes.with_capacity(4_194_304)
+        while std.sys.Fs.read_some_max(fd, mut chunk, 4_194_304)? != 0 {
+            parser.feed_chunk(chunk.view_of())?
+            chunk.clear()
+        }
+        return leaner.StreamParser.finish(move parser)?
+    }
+    if size >= 2_097_152 {
         if leaner.try_parallel(fd, 4) is .Some(env) { return move env }
     }
     let buf = std.bytes.Bytes.with_capacity(std.num.min(size, 16_777_216))

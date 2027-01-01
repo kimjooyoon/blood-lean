@@ -12,48 +12,49 @@
 +) fails { KernelError } {
 @@ -204,0 +208 @@
 +    if cfg.retry_depth && hc.depth < 0 { fail KernelError.make("ResourceLimit", "max typechecker recursion depth exceeded") }
-@@ -235 +239,3 @@
+@@ -235 +239,4 @@
 -    v.push(if second.on { Hc.for_rest(env, cfg.num_threads) } else { Hc.for_workers(env, cfg.num_threads) })
 +    v.push(if second.on { Hc.for_rest(env, cfg.num_threads) }
 +        else if cfg.compact && cfg.num_threads == 1 { Hc.for_region(env, .None, Window.none()) }
++        else if cfg.num_threads > 1 && env.base_exprs.len() > 1_048_576 { Hc.for_work(env, cfg.num_threads, 1_048_576, env.base_exprs.len()) }
 +        else { Hc.for_workers(env, cfg.num_threads) })
-@@ -251 +257 @@
+@@ -251 +258 @@
 -) needs { Pages } fails { KernelError } {
 +) fails { KernelError } {
-@@ -364 +370 @@
+@@ -364 +371 @@
 -fn InOrder.run(mut o: InOrder, env: Env, i: u64, end: u64, cfg: CheckConfig) -> u64 needs { Pages } fails { KernelError } {
 +fn InOrder.run(mut o: InOrder, env: Env, i: u64, end: u64, cfg: CheckConfig) -> u64 fails { KernelError } {
-@@ -380 +386 @@
+@@ -380 +387 @@
 -fn InOrder.check(mut o: InOrder, env: Env, i: u64, cfg: CheckConfig) needs { Pages } fails { KernelError } {
 +fn InOrder.check(mut o: InOrder, env: Env, i: u64, cfg: CheckConfig) fails { KernelError } {
-@@ -450,0 +457 @@
+@@ -450,0 +458 @@
 +    if !env.regions.list.is_empty() { fail KernelError.make("UnsupportedVersion", "requires whole environment") }
-@@ -456,0 +464 @@
+@@ -456,0 +465 @@
 +    stamp(cfg, 1)
-@@ -457,0 +466 @@
+@@ -457,0 +467 @@
 +    stamp(cfg, 2)
-@@ -464,0 +474 @@
+@@ -464,0 +475 @@
 +    stamp(cfg, 3)
-@@ -514 +524 @@
+@@ -514 +525 @@
 -const MIN_CHUNK: u64 = 64
 +const MIN_CHUNK: u64 = 1
-@@ -518 +528 @@
+@@ -518 +529 @@
 -    let per = total / (workers * 2)
 +    let per = total / (workers * 256)
-@@ -527,2 +537 @@
+@@ -527,2 +538 @@
 -    next: std.sync.Atomic<u64>,
 -    range_end: u64,
 +    regions: Vec<WorkRange>,
-@@ -535 +544,3 @@
+@@ -535 +545,3 @@
 -    check_runs(mut tc, mut hc[0], env, cfg, next, range_end, chunk, first_failed, first_err)
 +    for k in worker..regions.len() {
 +        check_runs(mut tc, mut hc[0], env, cfg, worker, regions[k].next, regions[k].end, chunk, first_failed, first_err)
 +    }
-@@ -543,0 +555 @@
+@@ -543,0 +556 @@
 +    worker: u64,
-@@ -566,0 +579 @@
+@@ -566,0 +580 @@
 +            let before = if cfg.trace.is_empty() { 0u64 } else { std.perf.now_ns() }
-@@ -568,0 +582,7 @@
+@@ -568,0 +583,7 @@
 +                if !cfg.trace.is_empty() {
 +                    let ns = std.perf.now_ns() - before
 +                    let slot = 8 + cfg.num_threads * 8 + i
@@ -61,13 +62,13 @@
 +                        fail KernelError.make("DuplicateDeclaration", "")
 +                    }
 +                }
-@@ -623 +643 @@
+@@ -623 +644 @@
 -    let next = std.sync.Atomic.new(start)
 +    let regions = work_ranges(env, start, end, cfg.num_threads)
-@@ -628 +648 @@
+@@ -628 +649 @@
 -        check_worker(env, cfg, tables, wid, next, end, chunk, first_failed, first_err)
 +        check_worker(env, cfg, tables, wid, regions, chunk, first_failed, first_err)
-@@ -698 +718 @@
+@@ -698 +719 @@
 -fn blocks_first(env: Env, e: KernelError) needs { Pages } fails { KernelError } {
 +fn blocks_first(env: Env, e: KernelError) fails { KernelError } {
 --- a/src/hc.blood
@@ -544,3 +545,29 @@
 @@ -187 +190 @@
 -                && !matches_prelude(mut w, env, d.name) {
 +                && !pass.check(mut w, env, d.name) {
+--- a/src/recursor.blood
++++ b/src/recursor.blood
+@@ -895 +894,0 @@
+-        let seen_ctors = Vec.filled<bool>(target_ty.ctor_count, false)
+@@ -898,0 +898,5 @@
++            let c_rel = rule_i.to_u64()
++            let c = all_ctors[target_ty.ctor_start + c_rel]
++            if c.orig_ctor_name != rule.ctor {
++                fail KernelError.make("InvalidRecursor", "$rname_str: recursor rule constructor order mismatch")
++            }
+@@ -901,15 +904,0 @@
+-
+-            // Find the unique constructor of `target_ty` matching `rule.ctor`.
+-            let c_rel = 0u64
+-            while c_rel < target_ty.ctor_count && all_ctors[target_ty.ctor_start + c_rel].orig_ctor_name != rule.ctor {
+-                c_rel += 1
+-            }
+-            if c_rel == target_ty.ctor_count {
+-                fail KernelError.make("InvalidRecursor", "$rname_str: recursor rule references unexpected constructor")
+-            }
+-            if seen_ctors[c_rel] {
+-                fail KernelError.make("InvalidRecursor", "$rname_str: duplicate recursor rule for constructor")
+-            }
+-            seen_ctors[c_rel] = true
+-
+-            let c = all_ctors[target_ty.ctor_start + c_rel]

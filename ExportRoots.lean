@@ -681,6 +681,14 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
     for m in st.commandState.messages.toList do IO.eprintln (← m.toString)
     throw <| IO.userError "source elaboration"
   let env := st.commandState.env
+  if mod == `Blocks then
+    let roots := env.constants.map₂.foldl (fun ns n c =>
+      if n.getPrefix == mod && (c.isInductive || c.isTheorem) then ns.push n else ns) (#[] : Array Name)
+    unless roots.size == 16 do throw <| IO.userError s!"block inventory {roots.size}"
+    return ← smallExport env do
+      initState env
+      dumpMetadata
+      for n in roots.qsort Name.quickLt do dumpConstant n
   if mod == `Steps && target.isSome then
     let (roots, index) ← stepsIndex base st ctx
     IO.FS.writeFile (target.get! / "index.json") (index.compress ++ "\n")
@@ -722,6 +730,7 @@ def main (args : List String) : IO Unit := do
   if let ["--grind-certificate", dir] := args then return ← certificate dir true
   if let ["--controls", dir, query] := args then return ← controls dir query false
   if let ["--step-controls", dir, query] := args then return ← controls dir query true
+  if let ["--blocks"] := args then return ← exampleSource "tests/Blocks.lean" `Blocks none
   if let ["--steps", dir] := args then return ← exampleSource "tests/Steps.lean" `Steps (some dir)
   if let ["--surface", dir] := args then return ← exampleSource "tests/Surface.lean" `Surface (some dir)
   if let ["--golden", dir] := args then return ← exampleSource "tests/Golden.lean" `Golden (some dir)
