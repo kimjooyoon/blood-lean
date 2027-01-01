@@ -1,0 +1,192 @@
+namespace blood_lean
+
+const BIN: str = ".build/blood-lean"
+const ID_FILE: str = "tests/fixtures/identity.ndjson"
+const REF: str = ".lake/build/bin/kernel-ref"
+const EXPORTER: str = ".lake/build/bin/blood-lean-export"
+
+struct Failure { label: str }
+
+priv fn ensure(ok: bool, label: str) fails { Failure } {
+    if !ok { fail Failure { label: label.clone() } }
+}
+
+priv fn invoke(program: str, args: Vec<str>, want: u8) -> str
+    needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    std.sys.timeout(mut cmd, 260_000_000_000)
+    let out = std.sys.Process.run_status(cmd)?
+    if out.status != (.Code { code: want }) {
+        let short = out.stdout.trim()
+        short.push(out.stderr.trim())
+        let n = std.num.min(short.len(), 512)
+        fail Failure { label: "$program ${std.json.encode(args)} ${short[..short.floor_char_boundary(n)]}" }
+    }
+    if program == REF && want == 1 {
+        ensure(out.stderr.contains("(kernel) declaration type mismatch"), "reference_control")?
+    }
+    out.stdout
+}
+
+priv fn exchange(args: Vec<str>, data: str, want: u8) -> str
+    needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, Failure } {
+    let cmd = std.sys.command(BIN)
+    cmd.args = args.clone()
+    let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, opts)?
+    let output = std.bytes.Bytes.new()
+    try {
+        child.write_all(data)?
+        child.close_stdin()
+        while child.read_stdout_within(mut output, 10_000_000_000)? != 0 {}
+    } catch {
+        e => { child.abort(); fail e }
+    }
+    let code = child.wait()?
+    ensure(code == .Code { code: want }, "exchange")?
+    output.to_str()?
+}
+
+priv fn field_is(json: str, key: str, expected: str) fails { std.json.Bad, Failure } {
+    ensure(std.json.Cursor.new(json).field(key)?.as_str()? == expected, "$key=$expected $json")?
+}
+
+priv fn snapshot_test(tmp: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let id = "bl_identity"
+    let export = std.sys.Fs.read_text(ID_FILE)?
+    let invalid = "$tmp/Invalid.ndjson"
+    std.sys.write_text(invalid, export.replace("\"value\":6", "\"value\":0"))?
+    let accepted = invoke(BIN, ["replay", ID_FILE, id.clone()], 0)?
+    ensure(std.json.Cursor.new(accepted).field("checked")?.as_u64()? == 1, "identity_count")?
+    field_is(invoke(BIN, ["replay", ID_FILE, "missing"], 1)?, "code", "missing_theorem")?
+    field_is(invoke(BIN, ["replay", invalid.clone(), id.clone()], 1)?, "status", "rejected")?
+    field_is(invoke(BIN, ["compare", ID_FILE, invalid, id.clone()], 1)?, "engine", "kernel")?
+    let renamed = "$tmp/Renamed.ndjson"
+    std.sys.write_text(renamed, export.replace("\"P\"", "\"Q\""))?
+    field_is(invoke(BIN, ["compare", ID_FILE, renamed, id.clone()], 0)?, "code", "same_statement")?
+    let decl = invoke(BIN, ["edges", ID_FILE, id.clone()], 0)?
+    let ty = std.json.Cursor.new(decl).field("type_expr")?.as_str()?
+    let body = std.json.Cursor.new(decl).field("value_expr")?.as_str()?
+    field_is(invoke(BIN, ["edges", ID_FILE, ty], 0)?, "kind", "forall")?
+    field_is(invoke(BIN, ["edges", ID_FILE, body], 0)?, "kind", "lam")?
+}
+
+const INIT: str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"lab","version":"1"}}}"#
+const READY: str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
+
+priv fn mcp_test() needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let frames = "$INIT\n$READY\n"
+    frames.push(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+    frames.push("\n")
+    frames.push(r#"{"jsonrpc":"2.0","id":"root","method":"tools/call","params":{"name":"graph","arguments":{}}}"#)
+    frames.push("\n")
+    for name in ["replay", "compare"] {
+        frames.push("{\"jsonrpc\":\"2.0\",\"id\":\"$name\",\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":{\"root\":\"bl_identity\"}}}\n")
+    }
+    let out = exchange(["mcp", ID_FILE, ID_FILE], frames, 0)?
+    let stream = std.json.Cursor.new(out)
+    let count = 0u64
+    loop {
+        let .Some(row) = stream.next_doc()? else { break }
+        let res = row.field("result")?
+        if count < 2 {
+            ensure(row.field("id")?.as_u64()? == count, "mcp_id")?
+            if count == 1 {
+                let tools = res.field("tools")?
+                for name in ["graph","check","plan","emit","replay","compare"] {
+                    let .Some(tool) = tools.next_elem()? else { fail Failure { label: "missing_tool" } }
+                    ensure(tool.field("name")?.as_str()? == name, "tools_list")?
+                }
+                ensure(!tools.next_elem()?.is_some(), "tools_size")?
+            }
+        } else {
+            let key = row.field("id")?.as_str()?
+            let items = res.field("content")?
+            let .Some(item) = items.next_elem()? else { fail Failure { label: "mcp_content" } }
+            let value = item.field("text")?.as_str()?
+            if count == 2 { ensure(key == "root" && value == node("root"), "root")? }
+            else if count == 3 { ensure(key == "replay", "replay")?; field_is(value,"status","verified")? }
+            else { ensure(key == "compare", "compare")?; field_is(value,"code","same_statement")? }
+        }
+        count += 1
+    }
+    ensure(count == 5, "frames")?
+    let req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compare","arguments":"#
+    let many = "$INIT\n$READY\n"
+    for args in [r#"{"roots":["bl_identity"]}"#,r#"{"roots":[]}"#,
+                 r#"{"root":"bl_identity","roots":["bl_identity"]}"#,
+                 r#"{"roots":["bl_identity","bl_identity"]}"#,r#"{"roots":["missing"]}"#] {
+        many.push("$req$args}}\n")
+    }
+    many.push(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"graph","arguments":{"node":"ref/0","side":"candidate"}}}"#)
+    many.push("\n")
+    let replies = exchange(["mcp", ID_FILE, ID_FILE], many, 0)?
+    let docs = std.json.Cursor.new(replies)
+    let _ = docs.next_doc()?
+    for key in ["same_statement","-32602","-32602","-32602","missing_theorem","bl_identity"] {
+        let .Some(doc) = docs.next_doc()? else { fail Failure { label: "batch_count" } }
+        ensure(std.text.from_utf8_lossy(doc.raw()?).contains(key), "batch_reply $key")?
+    }
+}
+
+priv fn smoke(tmp: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let goal = "example (n : Nat) (h : 2 * n < 7) : n ≤ 3"
+    let plan = exchange(["plan", "-"], goal, 0)?
+    let suffix = std.json.Cursor.new(plan).field("proof")?.as_str()?
+    field_is(exchange(["check", "-"], "$goal$suffix", 0)?, "status", "proved")?
+    let bad = exchange(["plan","-"], goal.replace("≤ 3", "≤ 2"), 1)?
+    ensure(bad.contains(r#""witness":[{"name":"n","value":3}]"#), "witness")?
+    field_is(exchange(["check","-"], "$goal := by sorry", 2)?, "status", "unknown")?
+    snapshot_test(tmp)?
+    mcp_test()?
+    ensure(leaner.audit_lanes(), "pack_wide")?
+}
+
+priv fn experiment(args: Vec<str>, tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    if args.len() == 2 && (args[0] == "gate" || args[0] == "agent-gate") {
+        return benchmark_gate(args[1], args[0] == "agent-gate")?
+    }
+    if args.len() == 2 && args[0] == "hot" { return std.json.encode(hotspots(args[1])?) }
+    if args.len() >= 5 && args[0] == "profile" {
+        let reps = std.num.parse_u64(args[2]) ?? 0
+        let workers = std.num.parse_u64(args[3]) ?? 0
+        ensure(reps > 0 && reps <= 5000 && workers > 0 && workers <= 16, "range")?
+        return std.json.encode(measure(args[1], reps, workers, args.slice(4, args.len()), args[1])?)
+    }
+    ensure(args.len() == 1, "arguments")?
+    if args[0] == "wtn" || args[0] == "kernel" { return wtn(tmp, args[0] == "kernel")? }
+    if args[0] == "bench" { return nat_bench(tmp)? }
+    if args[0] == "test" { return differential(tmp)? }
+    if args[0] == "smoke" {
+        smoke(tmp)?
+        return r#"{"smoke":"ok","masks":65536}"#
+    }
+    fail Failure { label: "command" }
+}
+
+pub fn experiments(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, leaner.Pages } {
+    let tmp = ".build/lab-${std.perf.now_ns()}"
+    let problem = try {
+        std.sys.Fs.create_dir_mode(tmp, 448)?
+        defer {
+            try { std.sys.Fs.remove_tree(tmp)? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("cleanup $tmp") }
+        }
+        let result = experiment(args, tmp)?
+        std.sys.Stdio.write_out("$result\n")?
+        return 0
+    } catch {
+        Failure { label } => label.clone(),
+        leaner.KernelError { kind, msg } => "$kind $msg",
+        std.sys.IoError { path, .. } => "io $path",
+        std.Malformed { .. } => "utf8",
+        std.json.Bad { .. } => "json",
+    }
+    std.sys.Stdio.eprintln(std.json.encode(problem))
+    1
+}

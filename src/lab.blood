@@ -1,0 +1,7 @@
+namespace blood_lean.lab
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, leaner.Pages } {
+        blood_lean.experiments(std.os.args())
+    }
+}

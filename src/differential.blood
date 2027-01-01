@@ -1,0 +1,240 @@
+namespace blood_lean
+
+priv fn coefficient(mut state: u64, width: u64) -> i64 {
+    state = (state * 48271) % 2147483647
+    (state % (2 * width + 1)).to_i64() - width.to_i64()
+}
+
+priv fn draw_row(mut state: u64, n: u64) -> Vec<i64> {
+    let row = Vec.new<i64>()
+    for j in 0..n { row.push(coefficient(mut state, 4)) }
+    row.push(coefficient(mut state, 7))
+    row
+}
+
+priv fn sample_program(mut state: u64, i: u64) -> Program {
+    let n = 1 + i % 3
+    let rows = Vec.new<Vec<i64>>()
+    for j in 0..n {
+        let bound = Vec.new<i64>()
+        for k in 0..n { bound.push(if j == k { 1 } else { 0 }) }
+        bound.push(-4)
+        rows.push(move bound)
+    }
+    for j in 0..(i % 4) { rows.push(draw_row(mut state, n)) }
+    Program { name: "p$i", le: move rows, goal: draw_row(mut state, n) }
+}
+
+priv fn holds(x: [i64; 3], row: Vec<i64>) -> bool {
+    let end = row.len() - 1
+    let sum = row[end]
+    for j in 0..end { sum += x[j] * row[j] }
+    sum <= 0
+}
+
+priv fn refutes(p: Program, x: [i64; 3]) -> bool {
+    for h in p.le { if !holds(x, h) { return false } }
+    !holds(x, p.goal)
+}
+
+priv fn enumerate(p: Program) -> bool {
+    let count = 1u64
+    for j in 1..p.goal.len() { count *= 5 }
+    for k in 0..count {
+        if refutes(p, [(k % 5).to_i64(), (k / 5 % 5).to_i64(), (k / 25).to_i64()]) { return true }
+    }
+    false
+}
+
+priv fn programs(mut accepted: str) -> u64 fails { Failure, std.json.Bad } {
+    let state = 3541u64
+    let proved = 0u64
+    let phase = 2u8
+    for i in 0..512 {
+        let p = sample_program(mut state, i)
+        let spec = std.json.encode(p)
+        let invalid = enumerate(p)
+        let frame = "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"id\":$i,\"params\":{\"name\":\"emit\",\"arguments\":$spec}}"
+        let answer = rpc(mut phase, frame, .None, .None)?
+        let r = emit_program(spec)
+        ensure(answer == tool_result("$i", std.json.encode(r), exit_code(r) != 0), "rpc_emit")?
+        if r.status == "proved" {
+            ensure(!invalid, "invalid proof $spec")?
+            accepted.push(r.proof)
+            accepted.push("\n")
+            proved += 1
+        } else {
+            ensure(r.status == "counterexample" && invalid && r.witness.len() + 1 == p.goal.len(), "$spec ${std.json.encode(r)}")?
+            let x: [i64; 3] = [-1; 3]
+            for binding in r.witness {
+                for j in 0..r.witness.len() {
+                    if binding.name == "x$j" { x[j] = binding.value }
+                }
+            }
+            for j in 0..r.witness.len() { ensure(x[j] >= 0 && x[j] <= 4, "bounds")? }
+            ensure(refutes(p, x), "witness $spec")?
+        }
+    }
+    ensure(proved > 100 && proved < 412, "distribution")?
+    proved
+}
+
+priv fn negative_lines(output: str, first: u64, count: u64) fails { std.json.Bad, Failure } {
+    let lines = Set.new<u64>()
+    for row in output.lines() {
+        if row.is_empty() { continue }
+        let d = std.json.Cursor.new(row)
+        if d.str_or("severity","")? == "error" {
+            let _ = lines.insert(d.field("pos")?.field("line")?.as_u64()?)
+        }
+    }
+    ensure(lines.len() == count, "error_count")?
+    for i in 0..count { ensure(lines.contains(first + i), "error_location")? }
+}
+
+priv fn arithmetic_test(tmp: str) -> u64
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure, std.json.Bad } {
+    let text = ""
+    for line in ["example (x y : Nat) (h : x < y) : x + 1 ≤ y := by omega",
+                 "example (x : Nat) (h : 2 * x = 3) : 0 > 1 := by omega",
+                 "example {x : Nat} : x + x = 2 * x ∧ x ≤ x + 1 := by omega",
+                 "example : 2 * (3 + 1) = 8 := by decide"] { text.push("$line\n") }
+    let zero = emit_program(r#"{"name":"zero","le":[],"goal":[0,0]}"#)
+    text.push("${zero.proof}\n")
+    let count = programs(mut text)?
+    let r = arith(text, false)
+    ensure(r.status == "proved" && r.checked == count + 5, "batch")?
+    let path = "$tmp/Generated.lean"
+    std.sys.write_text(path, text)?
+    let _ = invoke("lean", ["--json","-DwarningAsError=true",path.clone()], 0)?
+    let negative = ""
+    for line in ["example (x y : Nat) (h : x < y) : x + 2 ≤ y := by omega",
+                 "example (x : Nat) : x = 0 := by omega",
+                 "example : 1 + 1 = 3 := by decide",
+                 "example (x : Nat) : x ≤ x ∧ x < x := by omega"] {
+        ensure(arith(line, false).status == "counterexample", line)?
+        negative.push("$line\n")
+    }
+    std.sys.write_text(path, negative)?
+    negative_lines(invoke("lean", ["--json",path], 1)?, 1, 4)?
+    count
+}
+
+priv fn protocol_test() needs { std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let request = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":"#
+    let text = "$request{\"name\":\"graph\"}}\n$INIT\n$READY\nbad\n"
+    for i in 0..700 { text.push("                                                                                                    ") }
+    text.push("\n$request{\"name\":\"plan\"}}\n$request{\"name\":\"replay\",\"arguments\":{\"root\":\"foo\"}}}\n")
+    text.push(r#"{"jsonrpc":"2.0","id":"q\"1","method":"ping"}"#)
+    text.push("\n$request{\"name\":\"check\",\"arguments\":{\"source\":\"\",\"path\":\"x\"}}}\n")
+    let result = exchange(["mcp"], text, 0)?
+    let stream = std.json.Cursor.new(result)
+    let codes: [i64; 8] = [-32002,0,-32700,-32600,-32602,-32602,0,-32602]
+    for i in 0..codes.len() {
+        let .Some(row) = stream.next_doc()? else { fail Failure { label: "rpc_count" } }
+        if i == 1 { ensure(row.field("id")?.as_u64()? == 0, "init")? }
+        else if i == 6 { ensure(row.field("id")?.as_str()? == "q\"1", "ping")? }
+        else { ensure(row.field("error")?.field("code")?.as_i64()? == codes[i], "error $i")? }
+    }
+    ensure(!stream.next_doc()?.is_some(), "trailing")?
+}
+
+priv fn source_test(tmp: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let src = "$tmp/Cases.lean"
+    let stages = ["lean", "kernel", "export"]
+    let codes = ["hasSorry", "UnpermittedAxiom", "not_local_theorem"]
+    let examples = ["theorem t : False := by sorry", "axiom bad : False\ntheorem t : False := bad", "def t : Nat := 7"]
+    for i in 0..examples.len() {
+        std.sys.write_text(src, "${examples[i]}\n")?
+        let rejected = invoke(BIN, ["verify",src.clone(),"t"], 1)?
+        field_is(rejected, "code", codes[i])?
+        field_is(rejected, "engine", stages[i])?
+    }
+    let good = "tests/fixtures/Identity.lean"
+    field_is(invoke(BIN, ["verify",good.clone(),"Nat.add_comm"], 1)?, "code", "not_local_theorem")?
+    let file = "$tmp/Id.ndjson"
+    let pack: Vec<str> = ["pack",good,file.clone(),"bl_identity"]
+    field_is(invoke(BIN, pack, 0)?, "status", "verified")?
+    field_is(invoke(BIN, pack, 2)?, "code", "create_new")?
+    field_is(invoke(BIN, ["compare",ID_FILE,file.clone(),"bl_identity"], 0)?, "code", "same_statement")?
+    field_is(invoke(BIN, ["edges",file.clone(),"expr/9999"], 2)?, "error", "expr_id")?
+    field_is(invoke(BIN, ["edges",file.clone(),"level/0"], 0)?, "kind", "zero")?
+    field_is(invoke(BIN, ["replay",ID_FILE,"bl_identity","missing"], 1)?, "status", "rejected")?
+    let short = std.sys.Fs.read_text(file)?
+    std.sys.write_text(file, short[..short.len()-8])?
+    field_is(invoke(BIN, ["replay",file,"bl_identity"], 1)?, "status", "rejected")?
+}
+
+priv fn identity_test(tmp: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let src = "$tmp/Cases.lean"
+    let base = "$tmp/0.ndjson"
+    let common = "def Guard (p : Prop) := p\ntheorem t (p : Prop) (h : Guard p) : Guard p := h"
+    let cases = [common,
+                 "def Guard (q : Prop) := q\ntheorem t (q : Prop) (hyp : Guard q) : Guard q := id hyp",
+                 "def Guard (_p : Prop) := True\ntheorem t (p : Prop) (h : Guard p) : Guard p := h",
+                 "def Guard (p : Prop) := p\ntheorem t (p : Prop) (h : Guard p) : p := h",
+                 "theorem t (p : Prop) (h : p) : p := h"]
+    for i in 0..cases.len() {
+        let file = "$tmp/$i.ndjson"
+        std.sys.write_text(src, "${cases[i]}\n")?
+        field_is(invoke(BIN, ["pack", src.clone(), file.clone(), "t"], 0)?, "status", "verified")?
+        if i == 0 { continue }
+        let code = if i == 1 { 0u8 } else { 1u8 }
+        let r = invoke(BIN, ["compare",base.clone(),file,"t"], code)?
+        field_is(r, "code", if i == 1 { "same_statement" } else { "different_structure" })?
+        if i == 2 { field_is(r, "detail", "Guard")? }
+    }
+}
+
+priv fn variant(tmp: str, left: str, right: str, same: bool)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let a = "$tmp/Left.ndjson"
+    let b = "$tmp/Right.ndjson"
+    let file = "$tmp/Cases.lean"
+    for i in 0..2 {
+        let path = if i == 0 { a.clone() } else { b.clone() }
+        if i == 0 { std.sys.write_text(file, "$left\n")? }
+        else { std.sys.write_text(file, "$right\n")? }
+        field_is(invoke(BIN, ["pack",file.clone(),path,"t"], 0)?, "status", "verified")?
+    }
+    let args: Vec<str> = ["compare",a.clone(),b.clone(),"t"]
+    let r = invoke(BIN, args, if same { 0 } else { 1 })?
+    field_is(r, "code", if same { "same_statement" } else { "different_structure" })?
+    if !same {
+        let doc = std.json.Cursor.new(r)
+        for side in ["reference", "candidate"] {
+            let key = doc.field(side)?.as_str()?
+            let path = if side == "reference" { a.clone() } else { b.clone() }
+            let node = invoke(BIN, ["edges",path,key], 0)?
+            ensure(std.json.Cursor.new(node).get_field("kind")?.is_some(), "diff_node")?
+        }
+    }
+    std.sys.Fs.remove(a)?
+    std.sys.Fs.remove(b)?
+}
+
+priv fn interface_test(tmp: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let universe = "theorem t.{u,v} (α : Type u) (β : Type v) (f : α → β) : f = f := rfl"
+    variant(tmp, universe, "theorem t.{x,y} (A : Type x) (B : Type y) (g : A → B) : g = g := rfl", true)?
+    variant(tmp, universe, "theorem t.{u,v} (α : Type v) (β : Type u) (f : α → β) : f = f := rfl", false)?
+    let hue = "inductive Hue where | a | b\ntheorem t (x : Hue) : x = x := rfl"
+    variant(tmp, hue, hue.replace("| a | b", "| a | b | c"), false)?
+    let huge = "theorem t : (18446744073709551616 : Nat) = 18446744073709551616 := rfl"
+    variant(tmp, huge, huge.replace("51616","51617"), false)?
+    let word = "theorem t : \"yes\" = \"yes\" := rfl"
+    variant(tmp, word, word.replace("yes","yep"), false)?
+}
+
+priv fn differential(tmp: str) -> str needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    protocol_test()?
+    let count = arithmetic_test(tmp)?
+    source_test(tmp)?
+    identity_test(tmp)?
+    interface_test(tmp)?
+    "{\"programs\":512,\"proved\":$count,\"counterexample\":${512-count},\"identity\":\"ok\"}"
+}

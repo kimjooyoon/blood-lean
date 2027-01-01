@@ -1,0 +1,58 @@
+--- a/src/check.blood
++++ b/src/check.blood
+@@ -514 +514 @@
+-const MIN_CHUNK: u64 = 64
++const MIN_CHUNK: u64 = 1
+@@ -518 +518 @@
+-    let per = total / (workers * 2)
++    let per = total / (workers * 256)
+@@ -527,2 +527 @@
+-    next: std.sync.Atomic<u64>,
+-    range_end: u64,
++    regions: Vec<WorkRange>,
+@@ -535 +534,3 @@
+-    check_runs(mut tc, mut hc[0], env, cfg, next, range_end, chunk, first_failed, first_err)
++    for k in worker..regions.len() {
++        check_runs(mut tc, mut hc[0], env, cfg, regions[k].next, regions[k].end, chunk, first_failed, first_err)
++    }
+@@ -623 +624 @@
+-    let next = std.sync.Atomic.new(start)
++    let regions = work_ranges(env, start, end, cfg.num_threads)
+@@ -628 +629 @@
+-        check_worker(env, cfg, tables, wid, next, end, chunk, first_failed, first_err)
++        check_worker(env, cfg, tables, wid, regions, chunk, first_failed, first_err)
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -310 +310 @@
+-@inline(never)
++@inline(always)
+@@ -313,0 +314 @@
++    if m & (m + 1) == 0 { return v & std.simd.u32x8.load_slice(packs[0..8192u64], at + 8) }
+@@ -318 +319 @@
+-@inline(never)
++@inline(always)
+@@ -320,0 +322 @@
++    if m < 256 { return Words { lo: pack_words(packs, v.lo, m), hi: std.simd.u32x8.splat(0) } }
+@@ -339 +341 @@
+-@inline(never)
++@inline(always)
+@@ -346 +348 @@
+-@inline(never)
++@inline(always)
+@@ -352 +354 @@
+-@inline(never)
++@inline(always)
+--- a/src/regions.blood
++++ b/src/regions.blood
+@@ -686,2 +686 @@
+-    env.base_exprs = Vec.filled<ExprNode>(total, blank_expr())
+-    let b = Batch { at: 0, out: Vec.with_capacity<ExprNode>(RUN) }
++    let b = Batch { at: 0, out: Vec.with_capacity<ExprNode>(total) }
+@@ -697,5 +695,0 @@
+-        if b.out.len() == RUN || id == total {
+-            publish(env, 0, total, b.at, b.out)
+-            b.at += b.out.len()
+-            b.out.clear()
+-        }
+@@ -702,0 +697 @@
++    env.base_exprs = move b.out

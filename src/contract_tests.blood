@@ -1,0 +1,97 @@
+namespace blood_lean
+
+test "agent graph" {
+    let queue: Vec<str> = ["root"]
+    let seen = Set.new<str>()
+    let i = 0u64
+    while i < queue.len() {
+        let key = queue[i].clone()
+        i += 1
+        if !seen.insert(key.clone()) { continue }
+        let page = node(key)
+        assert page.len() < 768
+        let doc = std.json.Cursor.new(page)
+        assert !doc.get_field("error")?.is_some()
+        if doc.get_field("next")? is .Some(list) {
+            let it = list
+            loop {
+                let .Some(next) = it.next_elem()? else { break }
+                queue.push(next.as_str()?)
+            }
+        }
+        if doc.get_field("edges")? is .Some(edges) {
+            let it = edges
+            loop {
+                let .Some(f) = it.next_field()? else { break }
+                let children = f.value
+                loop {
+                    let .Some(next) = children.next_elem()? else { break }
+                    queue.push(next.as_str()?)
+                }
+            }
+        }
+    }
+    assert seen.contains("math")
+    assert seen.contains("identity") && seen.contains("agent-bench")
+}
+
+test "closed arithmetic fragment" {
+    for line in ["", "import Std", "example : 1 = 1 := by sorry", "example (n : Nat) : n*n ≥ n := by omega",
+                 "example (x x : Nat) : x = x := by omega", "example : 2=2 := by omega junk",
+                 "example : 100000001 = 1 := by decide", "example : 99999999*99 = 0 := by omega",
+                 "example : ((((((((((((((((((((((((((1)))))))))))))))))))))))))) = 1 := by decide",
+                 "theorem a : 0=0 := by omega\ntheorem a : 0=0 := by omega\n",
+                 "example (x : Nat) : x=x := by decide", "example (a b c d e f g h i : Nat) : 1=1 := by omega",
+                 "example : 2=2 := by omega\n#eval 1", "example : 0 = 0 := by omega\u{0}"] {
+        assert arith(line, false).status == "unknown"
+    }
+    for spec in [r#"{"le":[],"name":"bad\n","goal":[1]}"#,
+                 r#"{"le":[[1]],"goal":[2,3],"name":"width"}"#,
+                 r#"{"le":[],"goal":[-9223372036854775808],"name":"range"}"#] {
+        assert emit_program(spec).status == "unknown"
+    }
+}
+
+test "typed root segments" {
+    assert is_name("Outer.a_b2'")
+    for bad in ["", ".", "x.", ".y", "x..y", "a.23", "x.@", "x/y"] { assert !is_name(bad) }
+    assert bucket("A.a_b2") == bucket("B.a_b2")
+}
+
+test "distinct pairs" {
+    assert leaner.unpack_u64(1, 2) != leaner.unpack_u64(2, 1)
+    assert leaner.unpack_u64(0, 1) != leaner.unpack_u64(1, 0)
+}
+
+test "ordered medians" {
+    assert median([2, 2, 1, 4, 0]) == 2
+    assert median([1]) == 1
+}
+
+test "complete bounded search and truncation" {
+    assert emit_program(r#"{"name":"gap","le":[[1,0,0,-4],[0,1,0,-4],[0,0,1,-4],[0,1,-1,-3],[-2,1,4,-5]],"goal":[-2,-3,4,-4]}"#).status == "proved"
+    let m = Matrix { n: 1, rows: [] }
+    let order = [0u64; 8]
+    let xs = [0i64; 8]
+    let fuel = 0u64
+    let incomplete = false
+    assert !search(m, order, 1, 1, mut xs, mut fuel, mut incomplete)
+    assert incomplete
+    assert arith("example (x y : Nat) (h : 100000000 * y ≤ x) (k : 2 ≤ y) : x = 1 := by omega", false).status != "proved"
+}
+
+test "bound tool capabilities" {
+    assert !list_tools(false, false).contains("\"compare\"")
+    assert !list_tools(true, false).contains("\"compare\"")
+    let doc = std.json.Cursor.new(list_tools(true, true))
+    let tools = doc.field("tools")?
+    let count = 0u64
+    loop {
+        let .Some(t) = tools.next_elem()? else { break }
+        if t.field("name")?.as_str()? == "compare" {
+            assert t.field("inputSchema")?.field("properties")?.field("roots")?.field("maxItems")?.as_u64()? == 256
+            count += 1
+        }
+    }
+    assert count == 1
+}

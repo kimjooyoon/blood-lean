@@ -2,9 +2,9 @@ name: smoke
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'tests/smoke.py', 'tests/fixtures/**', 'scripts/**', 'Makefile', 'package.*', 'workspace.blood', '.github/workflows/check.yml']
+    paths: ['src/**', 'tests/fixtures/**', 'scripts/**', 'Makefile', 'package.*', 'workspace.blood', '.github/workflows/check.yml']
   pull_request:
-    paths: ['src/**', 'tests/smoke.py', 'tests/fixtures/**', 'scripts/**', 'Makefile', 'package.*', 'workspace.blood', '.github/workflows/check.yml']
+    paths: ['src/**', 'tests/fixtures/**', 'scripts/**', 'Makefile', 'package.*', 'workspace.blood', '.github/workflows/check.yml']
 permissions:
   contents: read
 concurrency:

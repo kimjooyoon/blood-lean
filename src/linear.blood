@@ -105,7 +105,7 @@ priv fn eval_at(f: Linear, xs: [i64; 8], n: u64) -> i64 {
 }
 
 priv fn search(m: Matrix, order: [u64; 8], left: u64, mask: u64,
-               mut xs: [i64; 8], mut fuel: u64) -> bool {
+               mut xs: [i64; 8], mut fuel: u64, mut incomplete: bool) -> bool {
     if left == 0 {
         for r in m.rows {
             if eval_at(r.form, xs, m.n) > 0 { return false }
@@ -116,7 +116,7 @@ priv fn search(m: Matrix, order: [u64; 8], left: u64, mask: u64,
     let rest = mask ^ (1u64 << j)
     xs[j] = 0
     let lo = 0i64
-    let hi = LIMIT
+    let hi = std.i64.MAX
     for r in m.rows {
         if (r.used & rest) != 0 || r.form.c[j] == 0 { continue }
         let value = eval_at(r.form, xs, m.n)
@@ -130,19 +130,23 @@ priv fn search(m: Matrix, order: [u64; 8], left: u64, mask: u64,
         }
         if lo > hi { return false }
     }
+    if hi > LIMIT { incomplete = true; hi = LIMIT }
     while lo <= hi && fuel > 0 {
         fuel -= 1
         xs[j] = lo
-        if search(m, order, left - 1, rest, mut xs, mut fuel) { return true }
+        if search(m, order, left - 1, rest, mut xs, mut fuel, mut incomplete) { return true }
         lo += 1
     }
+    if lo <= hi { incomplete = true }
     false
 }
 
 priv fn reconstruct(m: Matrix, order: [u64; 8], gone: u64) -> Outcome fails { Unknown } {
     let xs = [0i64; 8]
     let fuel = 512u64
-    if search(m, order, m.n, gone, mut xs, mut fuel) { return .Model { values: xs } }
+    let incomplete = false
+    if search(m, order, m.n, gone, mut xs, mut fuel, mut incomplete) { return .Model { values: xs } }
+    if !incomplete { return .Proved }
     fail Unknown { code: "integer_gap" }
 }
 

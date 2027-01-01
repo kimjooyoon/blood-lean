@@ -16,7 +16,15 @@ for f in "$stage"/upstream/src/*.blood; do
     cp "$f" "$stage/lib/src/"
 done
 sed '/entry:/d' "$stage/upstream/package.blood" > "$stage/lib/package.blood"
-if test -e vendor/leaner; then
+pristine=0
+if test -d vendor/leaner && diff -qr vendor/leaner "$stage/lib" >/dev/null; then
+    pristine=1
+fi
+patch -s -f -F0 -d "$stage/lib" -p1 < scripts/arm64.patch
+cp scripts/lanes.blood "$stage/lib/src/"
+if test "$pristine" = 1; then
+    for name in check hc regions lanes; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
+elif test -e vendor/leaner; then
     diff -r vendor/leaner "$stage/lib"
 else
     mv "$stage/lib" vendor/leaner

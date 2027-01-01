@@ -14,10 +14,13 @@ priv fn tool_result(id: str, data: str, error: bool) -> str {
     result(id, "{\"content\":[{\"type\":\"text\",\"text\":$msg}],\"isError\":$error}")
 }
 
-priv fn list_tools(loaded: bool) -> str {
-    let data = r#"{"tools":[{"name":"graph","description":"One node. Start at root.","inputSchema":{"type":"object","properties":{"node":{"type":"string"},"start":{"type":"integer","minimum":0}},"additionalProperties":false}},{"name":"check","description":"Check Lean Nat inequalities. Arithmetic only.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"plan","description":"Nat goal to proof suffix or counterexample.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"emit","description":"Generate a checked theorem. See graph emit.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"le":{"type":"array","items":{"type":"array","items":{"type":"integer"}}},"goal":{"type":"array","items":{"type":"integer"}}},"required":["name","le","goal"],"additionalProperties":false}}"#
+priv fn list_tools(loaded: bool, paired: bool) -> str {
+    let data = r#"{"tools":[{"name":"graph","description":"One node. Start at root.","inputSchema":{"type":"object","properties":{"node":{"type":"string"},"start":{"type":"integer","minimum":0},"side":{"enum":["reference","candidate"]}},"additionalProperties":false}},{"name":"check","description":"Check Lean Nat inequalities. Arithmetic only.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"plan","description":"Nat goal to proof suffix or counterexample.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"emit","description":"Generate a checked theorem. See graph emit.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"le":{"type":"array","items":{"type":"array","items":{"type":"integer"}}},"goal":{"type":"array","items":{"type":"integer"}}},"required":["name","le","goal"],"additionalProperties":false}}"#
     if loaded {
         data.push(r#",{"name":"replay","description":"Require a theorem in the kernel-checked startup snapshot.","inputSchema":{"type":"object","properties":{"root":{"type":"string"}},"required":["root"],"additionalProperties":false}}"#)
+    }
+    if paired {
+        data.push(r#",{"name":"compare","description":"Compare statements and definitions on both checked snapshots.","inputSchema":{"type":"object","properties":{"root":{"type":"string"},"roots":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256,"uniqueItems":true}},"oneOf":[{"required":["root"]},{"required":["roots"]}],"additionalProperties":false}}"#)
     }
     data.push("]}")
     data
@@ -41,23 +44,29 @@ priv fn valid_keys(args: std.json.Cursor, keys: [str]) -> bool fails { std.json.
     true
 }
 
-priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>) -> str fails { std.json.Bad } {
+priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>, candidate: Option<Snapshot>) -> str fails { std.json.Bad } {
     let name = params.field("name")?.as_str()?
     let args = params.get_field("arguments")? ?? std.json.Cursor.new("{}")
     if args.kind()? != .Object { return rpc_error(id, -32602, "arguments") }
     let valid = match name {
-        "graph" => valid_keys(args, ["node", "start"])?,
+        "graph" => valid_keys(args, ["node", "start", "side"])?,
         "check" | "plan" => valid_keys(args, ["source"])?,
         "emit" => valid_keys(args, ["name", "le", "goal"])?,
         "replay" => valid_keys(args, ["root"])?,
+        "compare" => valid_keys(args, ["root", "roots"])?,
         _ => false,
     }
     if !valid { return rpc_error(id, -32602, "arguments") }
     if name == "graph" {
         let key = args.str_or("node", "root")?
         let start = args.u64_or("start", 0)?
+        let side = args.str_or("side", "reference")?
+        if side != "candidate" && side != "reference" { return rpc_error(id, -32602, "side") }
         let data = if key.contains("/") {
-            if snapshot is .Some(snap) { snapshot_node(snap, key, start) }
+            if side == "candidate" {
+                let .Some(snap) = candidate else { return rpc_error(id, -32602, "no_candidate") }
+                snapshot_node(snap, key, start)
+            } else if snapshot is .Some(snap) { snapshot_node(snap, key, start) }
             else { r#"{"error":"no_snapshot"}"# }
         } else { node(key) }
         return tool_result(id, data, data.starts_with("{\"error\""))
@@ -66,6 +75,23 @@ priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>) 
         arith(args.field("source")?.as_str()?, name == "plan")
     } else if name == "emit" {
         emit_program(std.text.from_utf8_lossy(args.raw()?))
+    } else if name == "compare" {
+        let .Some(a) = snapshot else { return rpc_error(id, -32602, "no_snapshot") }
+        let .Some(b) = candidate else { return rpc_error(id, -32602, "no_candidate") }
+        if args.get_field("roots")? is .Some(values) {
+            if args.get_field("root")?.is_some() { return rpc_error(id, -32602, "roots") }
+            let it = values
+            let names = Set.new<str>()
+            let roots = Vec.new<str>()
+            loop {
+                let .Some(elem) = it.next_elem()? else { break }
+                let key = elem.as_str()?
+                if roots.len() >= 256 || !is_name(key) || !names.insert(key.clone()) { return rpc_error(id, -32602, "roots") }
+                roots.push(move key)
+            }
+            if roots.is_empty() { return rpc_error(id, -32602, "roots") }
+            compare_roots(a, b, roots)
+        } else { compare_roots(a, b, [args.field("root")?.as_str()?]) }
     } else if name == "replay" {
         let .Some(snap) = snapshot else { return rpc_error(id, -32602, "no_snapshot") }
         attest(snap, [args.field("root")?.as_str()?])
@@ -73,7 +99,7 @@ priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>) 
     tool_result(id, std.json.encode(r), exit_code(r) != 0)
 }
 
-priv fn rpc(mut phase: u8, frame: [u8], snapshot: Option<Snapshot>) -> str fails { std.json.Bad } {
+priv fn rpc(mut phase: u8, frame: [u8], snapshot: Option<Snapshot>, candidate: Option<Snapshot>) -> str fails { std.json.Bad } {
     let stream = std.json.Cursor.new(frame)
     let .Some(doc) = stream.next_doc()? else { return rpc_error("null", -32700, "parse") }
     if stream.next_doc()?.is_some() { return rpc_error("null", -32700, "parse") }
@@ -102,16 +128,16 @@ priv fn rpc(mut phase: u8, frame: [u8], snapshot: Option<Snapshot>) -> str fails
         return result(id, "{\"protocolVersion\":\"$agreed\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"blood-lean\",\"version\":\"0.1.0\"}}")
     }
     if phase != 2 { return rpc_error(id, -32002, "not_initialized") }
-    if method == "tools/list" { return result(id, list_tools(snapshot.is_some())) }
+    if method == "tools/list" { return result(id, list_tools(snapshot.is_some(), candidate.is_some())) }
     if method == "tools/call" {
         return try {
-            tool_call(id, doc.field("params")?, snapshot)?
+            tool_call(id, doc.field("params")?, snapshot, candidate)?
         } catch { std.json.Bad { .. } => rpc_error(id, -32602, "params") }
     }
     rpc_error(id, -32601, "method")
 }
 
-priv fn stdio(snapshot: Option<Snapshot>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+priv fn stdio(snapshot: Option<Snapshot>, candidate: Option<Snapshot>) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let phase = 0u8
     let frame = std.bytes.Bytes.new()
     let chunk = std.bytes.Bytes.new()
@@ -129,7 +155,7 @@ priv fn stdio(snapshot: Option<Snapshot>) needs { std.sys.Stdio } fails { std.sy
             if end == data.len() { break }
             let reply = if over { rpc_error("null", -32600, "frame_limit") }
                 else {
-                    try { rpc(mut phase, frame, snapshot)? }
+                    try { rpc(mut phase, frame, snapshot, candidate)? }
                     catch { std.json.Bad { .. } => rpc_error("null", -32700, "parse") }
                 }
             if !reply.is_empty() {

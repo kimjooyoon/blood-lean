@@ -1,0 +1,131 @@
+namespace blood_lean
+
+@derive(std.Json)
+pub struct Timing {
+    checked: u64,
+    exprs: u64,
+    workers: u64,
+    reference_read_ns: u64,
+    load_ns: Vec<u64>,
+    roots_ns: Vec<u64>,
+    identity_ns: Vec<u64>,
+    interface_decls: u64,
+    kernel_ns: Vec<u64>,
+    fallback: Option<u64>,
+}
+
+pub fn policy(workers: u64) -> leaner.CheckConfig {
+    let cfg = leaner.CheckConfig.default()
+    cfg.num_threads = workers
+    cfg.permitted_axioms = ["propext", "Classical.choice", "Quot.sound"]
+    cfg
+}
+
+pub fn measure(file: str, reps: u64, workers: u64, roots: Vec<str>, reference_file: str) -> Timing
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let start = std.perf.now_ns()
+    let data = std.sys.Fs.read(reference_file)?
+    let read = std.perf.now_ns()
+    let reference = decode_snapshot(data)?
+    let cfg = policy(workers)
+    let report = Timing { checked: reference.count, exprs: reference.env.base_exprs.len(), workers,
+                          reference_read_ns: read - start, load_ns: [], roots_ns: [], kernel_ns: [], identity_ns: [],
+                          interface_decls: 0, fallback: .None }
+    for i in 0..reps {
+        let from = std.perf.now_ns()
+        let env = read_env(file)?
+        let t = std.perf.now_ns()
+        let stats = leaner.check_env(env, cfg)?
+        let checked = std.perf.now_ns()
+        if stats.total_decls != env.decls.len() || stats.total_decls != reference.count { fail leaner.KernelError.make("Count", "") }
+        if workers == 1 { report.fallback = .Some(stats.gave_up) }
+        let candidate = index_snapshot(move env, move stats)
+        let ok = attest(candidate, roots)
+        let indexed = std.perf.now_ns()
+        if ok.status != "verified" { fail leaner.KernelError.make("Root", ok.detail) }
+        let comparison = compare_roots(reference, candidate, roots)
+        let compared = std.perf.now_ns()
+        if comparison.status != "verified" { fail leaner.KernelError.make(comparison.code, comparison.detail) }
+        report.interface_decls = comparison.checked
+        report.load_ns.push(t - from)
+        report.kernel_ns.push(checked - t)
+        report.roots_ns.push(indexed - checked)
+        report.identity_ns.push(compared - indexed)
+    }
+    report
+}
+
+@derive(std.Json)
+struct Hot {
+    validate_ns: u64,
+    setup_ns: u64,
+    total_decl_ns: u64,
+    slowest_ns: u64,
+    slowest: str,
+    parse_ns: u64,
+    parallel_ns: Option<u64>,
+}
+
+priv fn hotspots(file: str) -> Vec<Hot>
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let reports = Vec.new<Hot>()
+    for k in 0..7 {
+        let before = std.perf.now_ns()
+        let data = std.sys.Fs.read(file)?
+        let env = leaner.parse_ndjson(data)?
+        let loaded = std.perf.now_ns()
+        let p = leaner.try_parallel(fd, 4)
+        let parsed = std.perf.now_ns()
+        let parallel: Option<u64> = .None
+        if p is .Some(other) {
+            let result = leaner.check_env(other, policy(4))?
+            if result.total_decls != env.decls.len() { fail leaner.KernelError.make("Count", "") }
+            parallel = .Some(parsed - loaded)
+        }
+        let ns = leaner.inspect_decl_times(env, policy(1))?
+        let top = 2u64
+        let total = 0u64
+        for j in 2..ns.len() {
+            if ns[j] > ns[top] { top = j }
+            total += ns[j]
+        }
+        if total == 0 { fail leaner.KernelError.make("empty", "") }
+        reports.push(Hot { validate_ns: ns[0], setup_ns: ns[1], total_decl_ns: total,
+                           slowest_ns: ns[top], slowest: env.name_to_str(env.decls[top - 2].name),
+                           parse_ns: loaded - before, parallel_ns: parallel })
+    }
+    reports
+}
+
+@derive(Copy, std.Json)
+struct SerialProfile {
+    validate_ns: u64,
+    setup_ns: u64,
+    declarations_ns: u64,
+    max_declaration_ns: u64,
+    single_load_ns: u64,
+    parallel_load_ns: u64,
+}
+
+priv fn serial_profile(file: str) -> SerialProfile
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let validation = Vec.new<u64>()
+    let setup = Vec.new<u64>()
+    let declarations = Vec.new<u64>()
+    let slowest = Vec.new<u64>()
+    let single = Vec.new<u64>()
+    let parallel = Vec.new<u64>()
+    for item in hotspots(file)? {
+        validation.push(item.validate_ns)
+        setup.push(item.setup_ns)
+        declarations.push(item.total_decl_ns)
+        slowest.push(item.slowest_ns)
+        single.push(item.parse_ns)
+        let .Some(t) = item.parallel_ns else { fail leaner.KernelError.make("ParallelLoad", file) }
+        parallel.push(t)
+    }
+    SerialProfile { validate_ns: median(validation), setup_ns: median(setup), declarations_ns: median(declarations),
+                    max_declaration_ns: median(slowest), single_load_ns: median(single), parallel_load_ns: median(parallel) }
+}

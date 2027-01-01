@@ -1,0 +1,79 @@
+namespace leaner
+
+pub fn audit_lanes() -> bool {
+    let p = hc_packs()
+    let words = Words { lo: std.simd.u32x8.from_array([1,2,3,4,5,6,7,8]),
+                        hi: std.simd.u32x8.from_array([9,10,11,12,13,14,15,16]) }
+    for mask in 0u64..65536 {
+        let w = pack_wide(p, words, mask)
+        let expected: [u32; 16] = [0; 16]
+        let size = 0u64
+        for i in 0u64..16 {
+            if (mask & (1u64 << i)) != 0 {
+                expected[size] = (i + 1).to_u32()
+                size += 1
+            }
+        }
+        let lo = std.simd.u32x8.to_array(w.lo)
+        let hi = std.simd.u32x8.to_array(w.hi)
+        for i in 0u64..8 {
+            if lo[i] != expected[i] || hi[i] != expected[i + 8] { return false }
+        }
+    }
+    true
+}
+
+pub fn inspect_decl_times(env: Env, cfg: CheckConfig) -> Vec<u64>
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let start = std.perf.now_ns()
+    let _ = validate_env(env, cfg, true)?
+    let verified = std.perf.now_ns()
+    let engine = InOrder.new(env, cfg)?
+    defer { engine.hc[0].second.give_back() }
+    let times = Vec.with_capacity<u64>(env.decls.len() + 2)
+    times.push(verified - start)
+    times.push(std.perf.now_ns() - verified)
+    for i in 0..env.decls.len() {
+        let before = std.perf.now_ns()
+        let _ = engine.run(env, i, i + 1, cfg)?
+        times.push(std.perf.now_ns() - before)
+    }
+    times
+}
+
+pub fn try_parallel(fd: std.os.Fd, workers: u64) -> Option<Env> needs { std.sys.Fs, std.tasks.Tasks, Pages } {
+    let huge = HugePages.new(HUGE_OFF)
+    load_parallel(fd, workers, 262144, .Whole, mut huge)
+}
+
+struct WorkRange {
+    next: std.sync.Atomic<u64>,
+    end: u64,
+}
+
+fn work_ranges(env: Env, start: u64, end: u64, workers: u64) -> Vec<WorkRange> {
+    let ranges = Vec.with_capacity<WorkRange>(workers)
+    let load = Vec.with_capacity<u64>(end - start)
+    let cost = 0u64
+    let peak = 0u64
+    for i in start..end {
+        let d = env.decls[i]
+        let last = if has_body(d) { std.num.max(d.type_expr, d.value_expr) } else { d.type_expr }
+        let high = expr_index(last.to_u64())
+        if high > peak {
+            if i != start || start == 0 { cost += high - peak }
+            peak = high
+        }
+        cost += 12
+        load.push(cost)
+    }
+    let pos = start
+    for w in 1..workers {
+        let from = pos
+        let limit = (cost * w) / workers
+        while pos < end && load[pos - start] < limit { pos += 1 }
+        ranges.push(WorkRange { next: std.sync.Atomic.new(from), end: pos })
+    }
+    ranges.push(WorkRange { next: std.sync.Atomic.new(pos), end })
+    ranges
+}

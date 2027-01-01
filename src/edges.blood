@@ -41,8 +41,14 @@ priv fn refs(env: leaner.Env, expr: u32, tag: str, mut edges: Vec<str>) {
 }
 
 priv fn decl_page(snapshot: Snapshot, root: str, start: u64) -> str {
-    let .Some(j) = lookup(snapshot.env, root) else { return r#"{"error":"missing_decl"}"# }
+    let .Some(j) = lookup(snapshot, root) else { return r#"{"error":"missing_decl"}"# }
+    by_id(snapshot, j, start)
+}
+
+priv fn by_id(snapshot: Snapshot, j: u64, start: u64) -> str {
+    if j >= snapshot.count { return r#"{"error":"decl_id"}"# }
     let d = snapshot.env.decls[j]
+    let root = snapshot.env.name_to_str(d.name)
     let edges = Vec.new<str>()
     refs(snapshot.env, d.type_expr, "type", mut edges)
     let value: Option<str> = .None
@@ -135,6 +141,8 @@ priv fn snapshot_node(snapshot: Snapshot, key: str, offset: u64) -> str {
         expression_node(snapshot.env, std.num.parse_u64(key[5..]) ?? std.u64.MAX)
     } else if key.starts_with("level/") {
         level_node(snapshot.env, std.num.parse_u64(key[6..]) ?? std.u64.MAX)
+    } else if key.starts_with("ref/") {
+        by_id(snapshot, std.num.parse_u64(key[4..]) ?? std.u64.MAX, offset)
     } else if key.starts_with("decl/") {
         decl_page(snapshot, key[5..], offset)
     } else {

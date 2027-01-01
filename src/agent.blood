@@ -1,0 +1,67 @@
+namespace blood_lean
+
+@derive(Copy, std.Json)
+struct Wire {
+    calls: u64 = 0,
+    request_bytes: u64 = 0,
+    response_bytes: u64 = 0,
+}
+
+@derive(Copy, std.Json)
+struct AgentTrial {
+    graph: Wire,
+    batch: Wire,
+    byte_ratio: f64,
+    call_ratio: u64,
+}
+
+priv fn rpc_size(a: Option<Snapshot>, b: Option<Snapshot>, tool: str, args: str, mut w: Wire)
+    fails { std.json.Bad, Failure } {
+    let frame = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$args}}"
+    let phase = 2u8
+    let reply = rpc(mut phase, frame, a, b)?
+    let result = std.json.Cursor.new(reply).field("result")?
+    ensure(!result.field("isError")?.as_bool()?, "$tool $args")?
+    if tool == "compare" { ensure(reply.contains("same_statement"), "compare")? }
+    w.calls += 1
+    w.request_bytes += frame.len() + 1
+    w.response_bytes += reply.len() + 1
+}
+
+priv fn pages(a: Option<Snapshot>, b: Option<Snapshot>, pairs: Set<u64>, kind: str, mut w: Wire)
+    fails { std.json.Bad, Failure } {
+    let ids = pairs.items()
+    let .Some(left) = a else { fail Failure { label: "reference" } }
+    let .Some(right) = b else { fail Failure { label: "candidate" } }
+    for candidate in [false,true] {
+        let seen = Set.new<u32>()
+        for pair in ids {
+            let id = if candidate { leaner.pack_u64_hi(pair) } else { leaner.pack_u64_lo(pair) }
+            if !seen.insert(id) { continue }
+            let key = if kind == "ref" {
+                let i = if candidate { right.env.find_decl_id(id) } else { left.env.find_decl_id(id) }
+                "ref/$i"
+            } else if kind == "expr" { expr_link(id) } else { "level/$id" }
+            let args = if candidate { "{\"node\":\"$key\",\"side\":\"candidate\"}" } else { "{\"node\":\"$key\"}" }
+            rpc_size(a, b, "graph", args, mut w)?
+        }
+    }
+}
+
+priv fn agent_trial(a: Option<Snapshot>, b: Option<Snapshot>, roots: Vec<str>) -> AgentTrial
+    fails { std.json.Bad, Failure } {
+    let .Some(left) = a else { fail Failure { label: "reference" } }
+    let .Some(right) = b else { fail Failure { label: "candidate" } }
+    let c = comparison()
+    let r = compare_core(left, right, roots, mut c)
+    ensure(r.status == "verified", "agent_pair")?
+    let graph = Wire {}
+    pages(a, b, c.visited, "ref", mut graph)?
+    pages(a, b, c.expressions, "expr", mut graph)?
+    pages(a, b, c.universes, "level", mut graph)?
+    let batch = Wire {}
+    rpc_size(a, b, "compare", "{\"roots\":${std.json.encode(roots)}}", mut batch)?
+    let original = graph.request_bytes + graph.response_bytes
+    let compact = batch.request_bytes + batch.response_bytes
+    AgentTrial { graph, batch, byte_ratio: original.to_f64() / compact.to_f64(), call_ratio: graph.calls / batch.calls }
+}

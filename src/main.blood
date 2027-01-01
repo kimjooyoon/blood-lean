@@ -20,6 +20,9 @@ pub struct Reply {
     @std.Json(omit_empty) byte: Option<u64> = .None,
     @std.Json(omit_empty) roots: Vec<str> = [],
     @std.Json(omit_empty) axioms: Vec<str> = [],
+    @std.Json(omit_empty) targets: Option<u64> = .None,
+    @std.Json(omit_empty) reference: str = "",
+    @std.Json(omit_empty) candidate: str = "",
     @std.Json(omit_empty) proof: str = "",
     @std.Json(omit_empty) witness: Vec<Binding> = [],
 }
@@ -53,6 +56,9 @@ priv fn dispatch(args: Vec<str>) -> Reply
         if args[0] == "emit" { return emit_program(input) }
         return arith(input, args[0] == "plan")
     }
+    if args.len() >= 4 && args[0] == "compare" {
+        return compare_files(args[1], args[2], args.slice(3, args.len()))
+    }
     if (args.len() >= 3 && (args[0] == "replay" || args[0] == "verify")) ||
        (args.len() >= 4 && args[0] == "pack") {
         let pack = args[0] == "pack"
@@ -76,7 +82,7 @@ priv fn cli(args: Vec<str>) -> u8
         std.sys.Stdio.write_out(page)?
         return if page.starts_with("{\"error") { 2 } else { 0 }
     }
-    if (args[0] == "mcp" && args.len() <= 2) ||
+    if (args[0] == "mcp" && args.len() <= 3) ||
        (args[0] == "edges" && (args.len() == 3 || args.len() == 4)) {
         let snapshot: Option<Snapshot> = if args.len() == 1 { .None } else {
             try { .Some(open_snapshot(args[1])?) } catch {
@@ -89,7 +95,16 @@ priv fn cli(args: Vec<str>) -> u8
             }
         }
         if args[0] == "mcp" {
-            stdio(snapshot)?
+            let candidate: Option<Snapshot> = if args.len() < 3 { .None } else {
+                try { .Some(open_snapshot(args[2])?) } catch {
+                    e => {
+                        let r = kernel_problem(e)
+                        std.sys.Stdio.eprintln(std.json.encode(r))
+                        return exit_code(r)
+                    },
+                }
+            }
+            stdio(snapshot, candidate)?
             return 0
         }
         let .Some(snap) = snapshot else { return 2 }

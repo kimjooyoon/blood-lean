@@ -1,0 +1,91 @@
+import Export.Parse
+import Lean.Replay
+import Lean.Data.Json
+
+open Lean
+deriving instance BEq for Lean.QuotKind
+
+abbrev Entries := Std.HashMap Name ConstantInfo
+
+private def quotient : List Name := [`Quot, `Quot.mk, `Quot.lift, `Quot.ind]
+
+private def validate (m : Entries) (env : Kernel.Environment) (roots : List Name) : IO Unit := do
+  if quotient.any m.contains then
+    for n in quotient do
+      let some (.quotInfo original) := m[n]? | throw <| IO.userError s!"input quotient {n}"
+      let some (.quotInfo actual) := env.find? n | throw <| IO.userError s!"missing {n}"
+      unless actual.name == original.name && actual.levelParams == original.levelParams &&
+        actual.type == original.type && actual.kind == original.kind do throw <| IO.userError s!"quotient {n}"
+  for n in roots do
+    unless (env.find? n).any (·.isTheorem) do throw <| IO.userError s!"missing theorem {n}"
+
+private def insert (env : Kernel.Environment) (d : Declaration) : IO Kernel.Environment := do
+  match env.addDeclCore 0 0 d (cancelTk? := none) with
+  | .ok e => return e
+  | .error ex => throw <| IO.userError (← ex.toMessageData {} |>.toString)
+
+private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) : IO Kernel.Environment := do
+  let m := data.constMap
+  let mut env := start
+  for n in data.constOrder do
+    let some ci := m[n]? | throw <| IO.userError s!"unknown {n}"
+    match ci with
+    | .axiomInfo x => env ← insert env (.axiomDecl x)
+    | .defnInfo x => env ← insert env (.defnDecl x)
+    | .opaqueInfo x => env ← insert env (.opaqueDecl x)
+    | .thmInfo x => env ← insert env (.thmDecl x)
+    | .quotInfo _ => if n == `Quot then env ← insert env .quotDecl
+    | .inductInfo x =>
+      if (env.find? n).isSome then continue
+      let members ← x.all.mapM fun k => do
+        let some (ConstantInfo.inductInfo v) := m[k]? | throw <| IO.userError s!"inductive {k}"
+        let ctors ← v.ctors.mapM fun c => do
+          let some (ConstantInfo.ctorInfo f) := m[c]? | throw <| IO.userError s!"ctor {c}"
+          return Constructor.mk c f.type
+        return InductiveType.mk k v.type ctors
+      env ← insert env (.inductDecl x.levelParams x.numParams members false)
+    | .ctorInfo x =>
+      let some (.ctorInfo v) := env.find? n | throw <| IO.userError s!"missing {n}"
+      unless x == v do throw <| IO.userError s!"ctor {n}"
+    | .recInfo x =>
+      let some (.recInfo v) := env.find? n | throw <| IO.userError s!"missing {n}"
+      unless x == v do throw <| IO.userError s!"recursor {n}"
+  return env
+
+private def check (data : Export.ExportedEnv) (roots : List Name) (direct : Bool) : IO Nat := do
+  let t ← IO.monoNanosNow
+  let clean ← mkEmptyEnvironment
+  let m := data.constMap
+  for (k, ci) in m do
+    if k != ci.name || ci.isUnsafe || ci.isPartial then throw <| IO.userError s!"invalid {k}"
+    if ci.isAxiom && ![`propext, `Classical.choice, `Quot.sound].contains k then
+      throw <| IO.userError s!"axiom {k}"
+    if let .quotInfo _ := ci then
+      unless quotient.contains k do throw <| IO.userError s!"unexpected quotient {k}"
+  let env ← if direct then ordered data clean.toKernelEnv else
+    clean.toKernelEnv.replay (quotient.tail.foldl (fun acc n => acc.erase n) m)
+  validate m env roots
+  return (← IO.monoNanosNow) - t
+
+def main (args : List String) : IO Unit := do
+  let path :: count :: targets := args | throw <| IO.userError "file iterations roots"
+  let some n := count.toNat? | throw <| IO.userError "iterations"
+  let roots := targets.map String.toName
+  if n == 0 || roots.isEmpty then throw <| IO.userError "need iterations and roots"
+  let mut loads := #[]
+  let mut direct := #[]
+  let mut replay := #[]
+  let mut checked := 0
+  for i in [:n] do
+    let t ← IO.monoNanosNow
+    let data ← IO.FS.withFile path .read fun f => Export.parseStream (.ofHandle f)
+    loads := loads.push ((← IO.monoNanosNow) - t)
+    checked := data.constMap.size
+    if i % 2 == 0 then
+      direct := direct.push (← check data roots true)
+      replay := replay.push (← check data roots false)
+    else
+      replay := replay.push (← check data roots false)
+      direct := direct.push (← check data roots true)
+  IO.println <| (Json.mkObj [("checked", toJson checked), ("load_ns", toJson loads),
+    ("kernel_ns", toJson direct), ("replay_ns", toJson replay)]).compress

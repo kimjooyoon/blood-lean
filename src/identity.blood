@@ -1,0 +1,234 @@
+namespace blood_lean
+
+@derive(Copy)
+struct Pair {
+    x: u32,
+    y: u32,
+}
+
+struct Compare {
+    decls: Vec<Pair>,
+    terms: Vec<Pair>,
+    levels: Vec<Pair>,
+    aliases: Vec<Pair>,
+    visited: Set<u64>,
+    expressions: Set<u64>,
+    universes: Set<u64>,
+}
+
+priv fn same_name(a: leaner.Env, b: leaner.Env, x: u32, y: u32) -> bool {
+    let i = x
+    let j = y
+    while i != 0 && j != 0 {
+        let l = a.names[i.to_u64()]
+        let r = b.names[j.to_u64()]
+        if l.is_str() != r.is_str() { return false }
+        if l.is_str() {
+            if a.name_strs[l.str_idx()] != b.name_strs[r.str_idx()] { return false }
+        } else if a.name_num(l) != b.name_num(r) { return false }
+        i = l.pre
+        j = r.pre
+    }
+    i == j
+}
+
+priv fn enqueue(mut stack: Vec<Pair>, x: u32, y: u32) {
+    stack.push(Pair { x, y })
+}
+
+priv fn take_pair(mut stack: Vec<Pair>) -> Pair {
+    let last = stack.len() - 1
+    let p = stack[last]
+    stack.truncate(last)
+    p
+}
+
+priv fn names_in(mut c: Compare, a: leaner.Env, b: leaner.Env, i: u32, j: u32, n: u32) {
+    for k in 0..n.to_u64() {
+        enqueue(mut c.decls, a.decl_names_pool[i.to_u64() + k], b.decl_names_pool[j.to_u64() + k])
+    }
+}
+
+priv fn compare_decl(mut c: Compare, a: leaner.Env, b: leaner.Env, p: Pair) -> bool {
+    if !same_name(a, b, p.x, p.y) { return false }
+    let i = a.find_decl_id(p.x)
+    let j = b.find_decl_id(p.y)
+    if i == leaner.NONE_U32 || j == leaner.NONE_U32 { return false }
+    let l = a.decls[i.to_u64()]
+    let r = b.decls[j.to_u64()]
+    if l.kind != r.kind || l.lparams_len != r.lparams_len || l.safety != r.safety { return false }
+    c.aliases.clear()
+    let renamed = false
+    for k in 0..l.lparams_len.to_u64() {
+        let x = a.decl_lparams_pool[l.lparams_off.to_u64() + k]
+        let y = b.decl_lparams_pool[r.lparams_off.to_u64() + k]
+        if !same_name(a, b, x, y) { renamed = true }
+        enqueue(mut c.aliases, x, y)
+    }
+    if !renamed { c.aliases.clear() }
+    enqueue(mut c.terms, l.type_expr, r.type_expr)
+    let u = l.aux_idx.to_u64()
+    let v = r.aux_idx.to_u64()
+    if l.kind == leaner.DECL_DEF || l.kind == leaner.DECL_OPAQUE {
+        enqueue(mut c.terms, l.value_expr, r.value_expr)
+    } else if l.kind == leaner.DECL_IND {
+        let x = a.ind_infos[u]
+        let y = b.ind_infos[v]
+        let aligned = x
+        aligned.all_off = y.all_off
+        aligned.ctors_off = y.ctors_off
+        if aligned != y { return false }
+        names_in(mut c, a, b, x.all_off, y.all_off, x.all_len)
+        names_in(mut c, a, b, x.ctors_off, y.ctors_off, x.ctors_len)
+    } else if l.kind == leaner.DECL_CTOR {
+        let x = a.ctor_infos[u]
+        let y = b.ctor_infos[v]
+        enqueue(mut c.decls, x.induct, y.induct)
+        x.induct = y.induct
+        if x != y { return false }
+    } else if l.kind == leaner.DECL_REC {
+        let x = a.rec_infos[u]
+        let y = b.rec_infos[v]
+        let aligned = x
+        aligned.rules_off = y.rules_off
+        aligned.all_off = y.all_off
+        if aligned != y { return false }
+        names_in(mut c, a, b, x.all_off, y.all_off, x.all_len)
+        for k in 0..x.rules_len.to_u64() {
+            let f = a.rec_rules[x.rules_off.to_u64() + k]
+            let g = b.rec_rules[y.rules_off.to_u64() + k]
+            if f.nfields != g.nfields { return false }
+            enqueue(mut c.decls, f.ctor, g.ctor)
+            enqueue(mut c.terms, f.rhs, g.rhs)
+        }
+    } else if l.kind == leaner.DECL_QUOT {
+        return l.quot_kind == r.quot_kind
+    } else if l.kind != leaner.DECL_AXIOM && l.kind != leaner.DECL_THM { return false }
+    true
+}
+
+priv fn compare_term(mut c: Compare, a: leaner.Env, b: leaner.Env, p: Pair) -> bool {
+    let l = a.base_exprs[leaner.expr_index(p.x.to_u64())]
+    let r = b.base_exprs[leaner.expr_index(p.y.to_u64())]
+    if l.tag != r.tag { return false }
+    if l.tag == leaner.EXPR_APP {
+        enqueue(mut c.terms, l.a, r.a)
+        enqueue(mut c.terms, l.b, r.b)
+    } else if l.tag == leaner.EXPR_LAM || l.tag == leaner.EXPR_FORALL || l.tag == leaner.EXPR_LET {
+        if l.tag == leaner.EXPR_LET { enqueue(mut c.terms, l.d, r.d) }
+        else if leaner.expr_binder_info(l) != leaner.expr_binder_info(r) { return false }
+        enqueue(mut c.terms, l.c, r.c)
+        enqueue(mut c.terms, l.b, r.b)
+    } else if l.tag == leaner.EXPR_CONST {
+        if l.c != r.c { return false }
+        enqueue(mut c.decls, l.a, r.a)
+        for k in 0..l.c.to_u64() {
+            enqueue(mut c.levels, a.base_us_pool[l.b.to_u64() + k], b.base_us_pool[r.b.to_u64() + k])
+        }
+    } else if l.tag == leaner.EXPR_PROJ {
+        if l.b != r.b { return false }
+        enqueue(mut c.decls, l.a, r.a)
+        enqueue(mut c.terms, l.c, r.c)
+    } else if l.tag == leaner.EXPR_SORT {
+        enqueue(mut c.levels, l.a, r.a)
+    } else if l.tag == leaner.EXPR_BVAR {
+        return l.a == r.a
+    } else if l.tag == leaner.EXPR_LIT_NAT_SMALL {
+        return l.a == r.a && l.b == r.b
+    } else if l.tag == leaner.EXPR_LIT_NAT_BIG {
+        return a.base_big_nats[l.a.to_u64()] == b.base_big_nats[r.a.to_u64()]
+    } else if l.tag == leaner.EXPR_LIT_STR || l.tag == leaner.EXPR_LIT_BYTES {
+        return a.base_lit_strs[l.a.to_u64()] == b.base_lit_strs[r.a.to_u64()]
+    } else { return false }
+    true
+}
+
+priv fn compare_level(mut c: Compare, a: leaner.Env, b: leaner.Env, p: Pair) -> bool {
+    let l = a.base_levels[p.x.to_u64()]
+    let r = b.base_levels[p.y.to_u64()]
+    if l.tag != r.tag { return false }
+    if l.tag == leaner.LVL_ZERO { return true }
+    if l.tag == leaner.LVL_PARAM {
+        if c.aliases.is_empty() { return same_name(a, b, l.a, r.a) }
+        for pair in c.aliases {
+            if pair.x == l.a { return pair.y == r.a }
+        }
+        return false
+    }
+    if l.tag == leaner.LVL_MAX || l.tag == leaner.LVL_IMAX { enqueue(mut c.levels, l.b, r.b) }
+    else if l.tag != leaner.LVL_SUCC { return false }
+    enqueue(mut c.levels, l.a, r.a)
+    true
+}
+
+priv fn comparison() -> Compare {
+    Compare { decls: [], terms: [], levels: [], aliases: [], visited: Set.new<u64>(),
+              expressions: Set.new<u64>(), universes: Set.new<u64>() }
+}
+
+priv fn compare_roots(a: Snapshot, b: Snapshot, roots: Vec<str>) -> Reply {
+    let c = comparison()
+    compare_core(a, b, roots, mut c)
+}
+
+priv fn compare_core(a: Snapshot, b: Snapshot, roots: Vec<str>, mut c: Compare) -> Reply {
+    if roots.is_empty() { return problem("identity", "missing_root", "") }
+    if a.env.lean_version != b.env.lean_version || a.env.format_version != b.env.format_version {
+        return problem("identity", "version_mismatch", "")
+    }
+    for name in roots {
+        let missing = Reply { status: "rejected", engine: "identity", code: "missing_theorem", detail: name.clone() }
+        let .Some(i) = lookup(a, name) else { return missing }
+        let .Some(j) = lookup(b, name) else { return missing }
+        if a.env.decls[i].kind != leaner.DECL_THM || b.env.decls[j].kind != leaner.DECL_THM { return missing }
+        enqueue(mut c.decls, a.env.decls[i].name, b.env.decls[j].name)
+    }
+    while !c.decls.is_empty() {
+        let d = take_pair(mut c.decls)
+        if !c.visited.insert(leaner.unpack_u64(d.x, d.y)) { continue }
+        let ok = compare_decl(mut c, a.env, b.env, d)
+        let scoped = !c.aliases.is_empty()
+        let local_terms = Set.new<u64>()
+        let local_levels = Set.new<u64>()
+        let reference = ""
+        let candidate = ""
+        while ok && !c.terms.is_empty() {
+            let p = take_pair(mut c.terms)
+            let key = leaner.unpack_u64(p.x, p.y)
+            let first = if scoped { local_terms.insert(key) } else { c.expressions.insert(key) }
+            if first {
+                ok = compare_term(mut c, a.env, b.env, p)
+                if !ok { reference = expr_link(p.x); candidate = expr_link(p.y) }
+            }
+        }
+        while ok && !c.levels.is_empty() {
+            let p = take_pair(mut c.levels)
+            let key = leaner.unpack_u64(p.x, p.y)
+            let first = if scoped { local_levels.insert(key) } else { c.universes.insert(key) }
+            if first {
+                ok = compare_level(mut c, a.env, b.env, p)
+                if !ok { reference = "level/${p.x}"; candidate = "level/${p.y}" }
+            }
+        }
+        if !ok {
+            if reference.is_empty() {
+                reference = "ref/${a.env.find_decl_id(d.x)}"
+                candidate = "ref/${b.env.find_decl_id(d.y)}"
+            }
+            return Reply { status: "rejected", engine: "identity", code: "different_structure",
+                           detail: a.env.name_to_str(d.x), checked: c.visited.len(),
+                           reference, candidate, action: "graph" }
+        }
+    }
+    Reply { status: "verified", engine: "identity", checked: c.visited.len(), targets: .Some(roots.len()),
+            code: "same_statement" }
+}
+
+priv fn compare_files(left: str, right: str, roots: Vec<str>) -> Reply
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } {
+    try {
+        let a = open_snapshot(left)?
+        let b = open_snapshot(right)?
+        compare_roots(a, b, roots)
+    } catch { e => kernel_problem(e) }
+}
