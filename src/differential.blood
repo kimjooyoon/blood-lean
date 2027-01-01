@@ -167,6 +167,23 @@ priv fn source_test(tmp: str)
     field_is(invoke(BIN, ["replay",file,"bl_identity"], 1)?, "status", "rejected")?
 }
 
+priv fn parallel_test(tmp: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let file = "$tmp/Laws.ndjson"
+    let pack: Vec<str> = ["pack","tests/Laws.lean",file.clone(),"BL.eliminate"]
+    field_is(invoke(BIN, pack, 0)?, "status", "verified")?
+    let lab = ".build/blood-lean-lab"
+    for n in ["2","6"] {
+        let row = invoke(lab, ["workers",file.clone(),n.clone()], 0)?
+        ensure(row.contains(r#""probes":7"#), "workers")?
+    }
+    let text = std.sys.Fs.read_text(file)?
+    let damaged = text.replace(r#""pre":1,"str":"zero""#, r#""pre":1,"str":"zeroBAD""#)
+    ensure(text != damaged, "primitive_fixture")?
+    std.sys.write_text(file, damaged)?
+    field_is(invoke(BIN, ["replay",file,"BL.eliminate"], 1)?, "code", "InvalidPrimitive")?
+}
+
 priv fn identity_test(tmp: str)
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
     let src = "$tmp/Cases.lean"
@@ -234,6 +251,7 @@ priv fn differential(tmp: str) -> str needs { std.sys.Fs, std.sys.Process }
     protocol_test()?
     let count = arithmetic_test(tmp)?
     source_test(tmp)?
+    parallel_test(tmp)?
     identity_test(tmp)?
     interface_test(tmp)?
     "{\"programs\":512,\"proved\":$count,\"counterexample\":${512-count},\"identity\":\"ok\"}"

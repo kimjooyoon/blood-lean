@@ -151,6 +151,13 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args.len() == 2 && (args[0] == "gate" || args[0] == "agent-gate" || args[0] == "report") {
         return benchmark_gate(args[1], args[0])?
     }
+    if (args.len() == 3 || args.len() == 4 && args[3] == "--raw") && args[0] == "workers" {
+        let n = std.num.parse_u64(args[2]) ?? 0
+        ensure(n >= 2 && n <= 16, "range")?
+        let rows = worker_probes(args[1], n)?
+        if args.len() == 4 { return std.json.encode(rows) }
+        return std.json.encode(worker_profile(rows))
+    }
     if args.len() == 2 && args[0] == "hot" { return std.json.encode(hotspots(args[1])?) }
     if args.len() >= 5 && args[0] == "profile" {
         let reps = std.num.parse_u64(args[2]) ?? 0

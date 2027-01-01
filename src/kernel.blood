@@ -71,7 +71,7 @@ priv fn decode_snapshot(data: [u8]) -> Snapshot
 
 priv fn checked_env(move env: leaner.Env) -> Snapshot
     needs { std.tasks.Tasks, leaner.Pages } fails { leaner.KernelError } {
-    let stats = leaner.check_env(env, policy(worker_count(env)))?
+    let stats = leaner.run_env(env, policy(worker_count(env)))?
     index_snapshot(move env, move stats)
 }
 

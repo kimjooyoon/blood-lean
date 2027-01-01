@@ -159,6 +159,7 @@ struct KernelTrial {
     blood_median_ns: u64,
     identity_median_ns: u64,
     serial_profile: SerialProfile,
+    worker_profile: WorkerProfile,
     speedup: f64,
     goal_met: bool,
 }
@@ -227,7 +228,8 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool) -> str
     let native = median(baseline.kernel_ns)
     let blood = median(times)
     let agent = agent_trial(.Some(decode_snapshot(std.sys.Fs.read(alternate)?)?), .Some(move snapshot), roots)?
-    let trial = KernelTrial { corpus: move data, serial_profile: serial_profile(path)?, agent, lean: move baseline, serial: move serial,
+    let trial = KernelTrial { corpus: move data, worker_profile: worker_profile(worker_probes(path, fast.workers)?),
+                              serial_profile: serial_profile(path)?, agent, lean: move baseline, serial: move serial,
                               lean_median_ns: native, blood_median_ns: blood,
                               identity_median_ns: median(fast.identity_ns), speedup: native.to_f64() / blood.to_f64(),
                               goal_met: native >= 1000 * blood, blood: move fast }
@@ -248,6 +250,6 @@ priv fn wtn(tmp: str, bench: bool) -> str
     let cpu = invoke("sysctl", ["-n","machdep.cpu.brand_string"], 0)?.trim()
     let os = invoke("sw_vers", ["-productVersion"], 0)?.trim()
     let compiler = invoke(".tools/blood/blood", ["--version"], 0)?.trim()
-    let header = r#"{"v":1,"unit":"ns","goal":1000,"stat":"median","reference":"Lean.Kernel.Environment.addDeclCore in export order + roots","candidate":"leaner.check_env + index + roots","parse":"separate per iteration","proof_cache":false,"agent":"in-process MCP JSON-RPC with LF, both snapshots prechecked, one graph call per distinct reachable declaration (first page), term and universe on each side versus one compare call, no handshake","identity":"same source, reversed root order, both verified, excluded from speedup""#
+    let header = r#"{"v":1,"unit":"ns","goal":1000,"stat":"median","reference":"Lean.Kernel.Environment.addDeclCore in export order + roots","candidate":"leaner.run_env + index + roots","parse":"separate per iteration","worker_profile":"instrumented, seven independent probes, medians, excluded from speedup","proof_cache":false,"agent":"in-process MCP JSON-RPC with LF, both snapshots prechecked, one graph call per distinct reachable declaration (first page), term and universe on each side versus one compare call, no handshake","identity":"same source, reversed root order, both verified, excluded from speedup""#
     "$header,\"src_sha256\":\"${source_key()?}\",\"macos\":${std.json.encode(os)},\"cpu\":${std.json.encode(cpu)},\"compiler\":${std.json.encode(compiler)},\"lean\":${std.json.encode(lean)},\"samples\":[$a,$b]}"
 }

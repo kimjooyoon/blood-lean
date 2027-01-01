@@ -35,7 +35,7 @@ pub fn measure(file: str, reps: u64, workers: u64, roots: Vec<str>, reference_fi
         let from = std.perf.now_ns()
         let env = read_env(file)?
         let t = std.perf.now_ns()
-        let stats = leaner.check_env(env, cfg)?
+        let stats = leaner.run_env(env, cfg)?
         let checked = std.perf.now_ns()
         if stats.total_decls != env.decls.len() || stats.total_decls != reference.count { fail leaner.KernelError.make("Count", "") }
         if workers == 1 { report.fallback = .Some(stats.gave_up) }
@@ -80,7 +80,7 @@ priv fn hotspots(file: str) -> Vec<Hot>
         let parsed = std.perf.now_ns()
         let parallel: Option<u64> = .None
         if p is .Some(other) {
-            let result = leaner.check_env(other, policy(4))?
+            let result = leaner.run_env(other, policy(4))?
             if result.total_decls != env.decls.len() { fail leaner.KernelError.make("Count", "") }
             parallel = .Some(parsed - loaded)
         }
@@ -128,4 +128,61 @@ priv fn serial_profile(file: str) -> SerialProfile
     }
     SerialProfile { validate_ns: median(validation), setup_ns: median(setup), declarations_ns: median(declarations),
                     max_declaration_ns: median(slowest), single_load_ns: median(single), parallel_load_ns: median(parallel) }
+}
+
+@derive(std.Json)
+struct WorkerProfile {
+    probes: u64,
+    primitives_ns: u64,
+    blocks_ns: u64,
+    validated_ns: u64,
+    max_init_ns: u64,
+    last_start_ns: u64,
+    max_work_ns: u64,
+    max_decl_ns: u64,
+    instrumented_ns: u64,
+}
+
+priv fn worker_probes(file: str, workers: u64) -> Vec<leaner.Schedule>
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let rows = Vec.new<leaner.Schedule>()
+    for k in 0..7 {
+        let env = read_env(file)?
+        rows.push(leaner.time_workers(env, policy(workers))?)
+    }
+    rows
+}
+
+priv fn worker_profile(rows: Vec<leaner.Schedule>) -> WorkerProfile {
+    let primitives = Vec.new<u64>()
+    let blocks = Vec.new<u64>()
+    let validation = Vec.new<u64>()
+    let setup = Vec.new<u64>()
+    let started = Vec.new<u64>()
+    let work = Vec.new<u64>()
+    let decl = Vec.new<u64>()
+    let kernel = Vec.new<u64>()
+    for row in rows {
+        let init = 0u64
+        let last = 0u64
+        let longest = 0u64
+        let peak = 0u64
+        for lane in row.lanes {
+            init = std.num.max(init, lane.init_ns)
+            last = std.num.max(last, lane.work_start_ns)
+            longest = std.num.max(longest, lane.work_ns)
+            peak = std.num.max(peak, lane.slowest_ns)
+        }
+        primitives.push(row.primitives_ns)
+        blocks.push(row.blocks_ns)
+        validation.push(row.validated_ns)
+        setup.push(init)
+        started.push(last)
+        work.push(longest)
+        decl.push(peak)
+        kernel.push(row.kernel_ns)
+    }
+    WorkerProfile { probes: rows.len(), primitives_ns: median(primitives), blocks_ns: median(blocks),
+                    validated_ns: median(validation), max_init_ns: median(setup), last_start_ns: median(started),
+                    max_work_ns: median(work), max_decl_ns: median(decl), instrumented_ns: median(kernel) }
 }

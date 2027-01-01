@@ -1,5 +1,41 @@
 namespace leaner
 
+@inline(always)
+fn sparse_key(id: u64, bits: u64) -> u64 { id | 1 | (bits << 32) }
+
+@inline(always)
+fn sparse_words(packs: [u32; 8192], stk: [u32; 65800], from: u64, bits: u64) -> Words {
+    let lo = std.simd.u32x8.load_slice(stk[0..65800u64], from) & std.simd.u32x8.load_slice(packs[0..8192u64], (bits & 255) * 32 + 24)
+    let hi = std.simd.u32x8.load_slice(stk[0..65800u64], from + 8) & std.simd.u32x8.load_slice(packs[0..8192u64], (bits >> 8) * 32 + 24)
+    Words { lo, hi }
+}
+
+fn audit_sparse(p: [u32; 8192]) -> bool {
+    let stack: [u32; 65800] = [0; 65800]
+    if ID_STEP != 4 { return false }
+    for base in [1u64, 65536u64] {
+        for i in 0u64..32 {
+            stack[base + i] = if base > 1 && i % 3 == 0 { 0 } else { (base + i).to_u32() }
+        }
+        for mask in 0u64..4096 {
+            let skip = std.u64.trailing_zeros(mask) & 63
+            let bits = mask >> skip
+            let a = sparse_key(12, bits)
+            if (a & 3) != 1 || (a & 0xfffffffc) != 12 || (a >> 32) != bits { return false }
+            let w = sparse_words(p, stack, base + skip, bits)
+            let lo = std.simd.u32x8.to_array(w.lo)
+            let hi = std.simd.u32x8.to_array(w.hi)
+            for i in 0u64..16 {
+                let actual = if i < 8 { lo[i] } else { hi[i - 8] }
+                let j = skip + i
+                let expected = if (mask & (1u64 << j)) == 0 { 0u32 } else { stack[base + j] }
+                if actual != expected { return false }
+            }
+        }
+    }
+    true
+}
+
 pub fn audit_lanes() -> bool {
     let p = hc_packs()
     let words = Words { lo: std.simd.u32x8.from_array([1,2,3,4,5,6,7,8]),
@@ -20,7 +56,7 @@ pub fn audit_lanes() -> bool {
             if lo[i] != expected[i] || hi[i] != expected[i + 8] { return false }
         }
     }
-    true
+    audit_sparse(p)
 }
 
 pub fn inspect_decl_times(env: Env, cfg: CheckConfig) -> Vec<u64>
@@ -76,4 +112,152 @@ fn work_ranges(env: Env, start: u64, end: u64, workers: u64) -> Vec<WorkRange> {
     }
     ranges.push(WorkRange { next: std.sync.Atomic.new(pos), end })
     ranges
+}
+
+@inline(always)
+fn stamp(cfg: CheckConfig, i: u64) {
+    if !cfg.trace.is_empty() { store_at(cfg.trace, i, std.perf.now_ns()) }
+}
+
+@derive(std.Json)
+pub struct Lane {
+    entered_ns: u64,
+    init_ns: u64,
+    work_start_ns: u64,
+    work_ns: u64,
+    exit_ns: u64,
+    decls: u64 = 0,
+    nodes: u64,
+    fallback: u64,
+    slowest_ns: u64 = 0,
+    slowest_id: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct Schedule {
+    primitives_ns: u64,
+    blocks_ns: u64,
+    validated_ns: u64,
+    kernel_ns: u64,
+    lanes: Vec<Lane>,
+}
+
+pub fn time_workers(env: Env, move cfg: CheckConfig) -> Schedule
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let n = cfg.num_threads
+    if !can_prepare(env, n) {
+        fail KernelError.make("ProfileMode", "")
+    }
+    let base = 8 + n * 8
+    cfg.trace = Vec.zeroed_atomic_u64(base + env.decls.len())
+    let start = std.perf.now_ns()
+    let stats = run_env(env, cfg)?
+    let elapsed = std.perf.now_ns() - start
+    if stats.total_decls != env.decls.len() { fail KernelError.make("Count", "") }
+    let validated = load_at(cfg.trace, 4)
+    if validated < start || validated > start + elapsed { fail KernelError.make("ProfileValidation", "") }
+    let lanes = Vec.with_capacity<Lane>(n)
+    for w in 0..n {
+        let k = 8 + w * 8
+        let t = load_at(cfg.trace, k)
+        let init = load_at(cfg.trace, k + 1)
+        let ready = load_at(cfg.trace, k + 6)
+        let done = load_at(cfg.trace, k + 2)
+        let exit = load_at(cfg.trace, k + 5)
+        if t < start || init < t || ready < init || ready < validated || done < ready || exit < done || exit > start + elapsed { fail KernelError.make("ProfileWorker", "") }
+        lanes.push(Lane { entered_ns: t - start, init_ns: init - t, work_start_ns: ready - start,
+                          work_ns: done - ready, exit_ns: exit - done,
+                          nodes: load_at(cfg.trace, k + 3), fallback: load_at(cfg.trace, k + 4) })
+    }
+    for i in 0..env.decls.len() {
+        let slot = load_at(cfg.trace, base + i)
+        let tag = slot & 255
+        if tag == 0 || tag > n { fail KernelError.make("ProfileDeclaration", "") }
+        let k = tag - 1
+        let ns = slot >> 8
+        lanes[k].decls += 1
+        if ns > lanes[k].slowest_ns {
+            lanes[k].slowest_ns = ns
+            lanes[k].slowest_id = i
+        }
+    }
+    Schedule { primitives_ns: load_at(cfg.trace, 2) - load_at(cfg.trace, 1),
+               blocks_ns: load_at(cfg.trace, 3) - load_at(cfg.trace, 2),
+               validated_ns: validated - start, kernel_ns: elapsed, lanes: move lanes }
+}
+
+struct Ready {
+    tc: TypeChecker,
+    hc: Vec<Hc>,
+}
+
+fn can_prepare(env: Env, n: u64) -> bool {
+    n > 1 && n <= 16 && env.decls.len() >= FEW_DECLS && env.open_order == NONE_U32
+        && env.regions.list.is_empty() && !env.bare_apps && !hc2_there(true)
+}
+
+pub fn run_env(env: Env, cfg: CheckConfig) -> CheckStats
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let n = cfg.num_threads
+    let total = env.decls.len()
+    if !can_prepare(env, n) { return check_env(env, cfg)? }
+    let buffers = Vec.with_capacity<std.sync.Mutex<Option<Ready>>>(n)
+    for i in 0..n { buffers.push(std.sync.Mutex.new(.None)) }
+    defer { for m in move buffers { let _ = std.sync.Mutex.into_inner(move m) } }
+    let verified: std.sync.Mutex<Option<CheckStats>> = std.sync.Mutex.new(.None)
+    let failure: std.sync.Mutex<Option<KernelError>> = std.sync.Mutex.new(.None)
+    let ranges = work_ranges(env, 0, total, n)
+    let chunk = chunk_size_for(total, n)
+    let first_failed = std.sync.Atomic.new(NO_FAILURE)
+    std.tasks.parallel_for(n + 1, { i =>
+        if i == 0 {
+            let outcome: Option<CheckStats> = try {
+                .Some(validate_env(env, cfg, false)?)
+            } catch {
+                e => {
+                    failure.with { mut slot => slot = .Some(KernelError.make(e.kind, e.msg)) }
+                    .None
+                }
+            }
+            stamp(cfg, 4)
+            verified.with { mut slot => slot = std.mem.replace(mut outcome, .None) }
+        } else {
+            let pos = 8 + (i - 1) * 8
+            stamp(cfg, pos)
+            buffers[i - 1].with { mut state =>
+                state = .Some(Ready { tc: TypeChecker.new(env), hc: fast_engine(env, cfg, Hc2.off()) })
+            }
+            stamp(cfg, pos + 1)
+        }
+    })
+    let .Some(stats) = std.sync.Mutex.into_inner(move verified) else {
+        let .Some(e) = std.sync.Mutex.into_inner(move failure) else { fail KernelError.make("InternalError", "validation") }
+        fail e
+    }
+    std.tasks.parallel_for(n, { wid =>
+        let pos = 8 + wid * 8
+        stamp(cfg, pos + 6)
+        let ready = buffers[wid].with { mut state => std.mem.replace(mut state, .None) }
+        if move ready is .Some(buf) {
+            run_prepared(mut buf, env, cfg, wid, ranges, chunk, first_failed, failure)
+            stamp(cfg, pos + 2)
+            if !cfg.trace.is_empty() {
+                store_at(cfg.trace, pos + 3, buf.hc[0].nodes.len())
+                store_at(cfg.trace, pos + 4, buf.hc[0].gave_up)
+            }
+        } else {
+            record_failure(first_failed, failure, 0, KernelError.make("InternalError", "worker"))
+        }
+        stamp(cfg, pos + 5)
+    })
+    let err = std.sync.Mutex.into_inner(move failure)
+    if err is .Some(e) { blocks_first(env, e)? }
+    stats
+}
+
+fn run_prepared(mut buf: Ready, env: Env, cfg: CheckConfig, wid: u64, regions: Vec<WorkRange>, chunk: u64,
+                first_failed: std.sync.Atomic<u64>, failure: view std.sync.Mutex<Option<KernelError>>) needs { Pages } {
+    for k in wid..regions.len() {
+        check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, chunk, first_failed, failure)
+    }
 }
