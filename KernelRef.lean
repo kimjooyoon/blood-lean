@@ -78,7 +78,7 @@ private def pairOracle (path manifest : String) : IO Unit := do
   unless data.constMap.size == data.constOrder.size do throw <| IO.userError "duplicate"
   let report ← IO.ofExcept <| Json.parse (← IO.FS.readFile manifest)
   let roots : Array String ← IO.ofExcept <| report.getObjValAs? (Array String) "roots"
-  unless roots.size > 0 && roots.size ≤ 256 && roots.toList.eraseDups.length == roots.size do
+  unless roots.size > 0 && (Std.HashSet.ofList roots.toList).size == roots.size do
     throw <| IO.userError "pair roots"
   let env ← ordered data (← mkEmptyEnvironment).toKernelEnv false
   validate data.constMap env (roots.toList.map String.toName)

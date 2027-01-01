@@ -1,53 +1,59 @@
 --- a/src/check.blood
 +++ b/src/check.blood
-@@ -3,0 +4,2 @@
+@@ -3,0 +4,3 @@
 +    retry_depth: bool = false,
++    pub compact: bool = false,
 +    trace: Vec<std.sync.Atomic<u64>> = [],
-@@ -166 +168 @@
+@@ -166 +169 @@
 -fn hc_accepts(mut hc: Hc, env: Env, decl: DeclEntry, max_allowed: u32) -> bool needs { Pages } {
 +fn hc_accepts(mut hc: Hc, env: Env, decl: DeclEntry, max_allowed: u32) -> bool {
-@@ -181 +183 @@
+@@ -181 +184 @@
 -) needs { Pages } fails { KernelError } {
 +) fails { KernelError } {
-@@ -204,0 +207 @@
+@@ -204,0 +208 @@
 +    if cfg.retry_depth && hc.depth < 0 { fail KernelError.make("ResourceLimit", "max typechecker recursion depth exceeded") }
-@@ -251 +254 @@
+@@ -235 +239,3 @@
+-    v.push(if second.on { Hc.for_rest(env, cfg.num_threads) } else { Hc.for_workers(env, cfg.num_threads) })
++    v.push(if second.on { Hc.for_rest(env, cfg.num_threads) }
++        else if cfg.compact && cfg.num_threads == 1 { Hc.for_region(env, .None, Window.none()) }
++        else { Hc.for_workers(env, cfg.num_threads) })
+@@ -251 +257 @@
 -) needs { Pages } fails { KernelError } {
 +) fails { KernelError } {
-@@ -364 +367 @@
+@@ -364 +370 @@
 -fn InOrder.run(mut o: InOrder, env: Env, i: u64, end: u64, cfg: CheckConfig) -> u64 needs { Pages } fails { KernelError } {
 +fn InOrder.run(mut o: InOrder, env: Env, i: u64, end: u64, cfg: CheckConfig) -> u64 fails { KernelError } {
-@@ -380 +383 @@
+@@ -380 +386 @@
 -fn InOrder.check(mut o: InOrder, env: Env, i: u64, cfg: CheckConfig) needs { Pages } fails { KernelError } {
 +fn InOrder.check(mut o: InOrder, env: Env, i: u64, cfg: CheckConfig) fails { KernelError } {
-@@ -450,0 +454 @@
+@@ -450,0 +457 @@
 +    if !env.regions.list.is_empty() { fail KernelError.make("UnsupportedVersion", "requires whole environment") }
-@@ -456,0 +461 @@
+@@ -456,0 +464 @@
 +    stamp(cfg, 1)
-@@ -457,0 +463 @@
+@@ -457,0 +466 @@
 +    stamp(cfg, 2)
-@@ -464,0 +471 @@
+@@ -464,0 +474 @@
 +    stamp(cfg, 3)
-@@ -514 +521 @@
+@@ -514 +524 @@
 -const MIN_CHUNK: u64 = 64
 +const MIN_CHUNK: u64 = 1
-@@ -518 +525 @@
+@@ -518 +528 @@
 -    let per = total / (workers * 2)
 +    let per = total / (workers * 256)
-@@ -527,2 +534 @@
+@@ -527,2 +537 @@
 -    next: std.sync.Atomic<u64>,
 -    range_end: u64,
 +    regions: Vec<WorkRange>,
-@@ -535 +541,3 @@
+@@ -535 +544,3 @@
 -    check_runs(mut tc, mut hc[0], env, cfg, next, range_end, chunk, first_failed, first_err)
 +    for k in worker..regions.len() {
 +        check_runs(mut tc, mut hc[0], env, cfg, worker, regions[k].next, regions[k].end, chunk, first_failed, first_err)
 +    }
-@@ -543,0 +552 @@
+@@ -543,0 +555 @@
 +    worker: u64,
-@@ -566,0 +576 @@
+@@ -566,0 +579 @@
 +            let before = if cfg.trace.is_empty() { 0u64 } else { std.perf.now_ns() }
-@@ -568,0 +579,7 @@
+@@ -568,0 +582,7 @@
 +                if !cfg.trace.is_empty() {
 +                    let ns = std.perf.now_ns() - before
 +                    let slot = 8 + cfg.num_threads * 8 + i
@@ -55,13 +61,13 @@
 +                        fail KernelError.make("DuplicateDeclaration", "")
 +                    }
 +                }
-@@ -623 +640 @@
+@@ -623 +643 @@
 -    let next = std.sync.Atomic.new(start)
 +    let regions = work_ranges(env, start, end, cfg.num_threads)
-@@ -628 +645 @@
+@@ -628 +648 @@
 -        check_worker(env, cfg, tables, wid, next, end, chunk, first_failed, first_err)
 +        check_worker(env, cfg, tables, wid, regions, chunk, first_failed, first_err)
-@@ -698 +715 @@
+@@ -698 +718 @@
 -fn blocks_first(env: Env, e: KernelError) needs { Pages } fails { KernelError } {
 +fn blocks_first(env: Env, e: KernelError) fails { KernelError } {
 --- a/src/hc.blood

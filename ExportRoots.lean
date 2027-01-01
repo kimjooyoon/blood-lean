@@ -283,6 +283,64 @@ private structure Control where
   expect : String
   deriving FromJson, ToJson
 
+private def controlRows : IO (Array Control) := do
+  let diagnostics ← IO.FS.lines "tests/fixtures/diagnostics.ndjson"
+  let cases := diagnostics ++ (← IO.FS.lines "tests/fixtures/parser.ndjson")
+  cases.mapM fun line => IO.ofExcept <| (Json.parse line).bind fromJson?
+
+private partial def matchesForm (ctx : Parser.InputContext) (s : Syntax) (c : Control) : Bool := Id.run do
+  let quoted := quotation s.getKind
+  let tag := if c.phase == "quotation" then s[0].getKind else s.getKind
+  if quoted == (c.phase == "quotation") && tag.toString == c.expect then
+    if let some a := s.getPos? then
+      if let some b := s.getTailPos? then
+        if String.Pos.Raw.extract ctx.inputString a b == c.source then return true
+  return !quoted && s.getArgs.any (matchesForm ctx · c)
+
+private def stableOutput (cmd : Syntax) (text : String) : IO String := do
+  let line := (text.splitOn "\n").headD ""
+  if cmd.isOfKind `Lean.Parser.timeCmd then
+    unless line.startsWith "time: " && line.endsWith "ms" &&
+        ((line.drop 6).dropEnd 2).toString.toNat?.isSome do throw <| IO.userError "time output"
+    return "time: <ms>"
+  if cmd.isOfKind `Lean.infoTreesCmd && line.startsWith "• [Command] @" then
+    unless line.endsWith " @ Lean.Elab.Command.elabCheck" do throw <| IO.userError "info tree"
+    return "Lean.Elab.Command.elabCheck"
+  return line
+
+private def certificate (dir : System.FilePath) : IO Unit := do
+  let some c := (← controlRows).find? (·.kind == "Lean.Parser.Tactic.bvCheck")
+    | throw <| IO.userError "missing bvCheck"
+  let source := "import Std.Tactic.BVDecide\n" ++ c.source
+  let ctx := Parser.mkInputContext source (dir / "Carry.lean").toString
+  unsafe enableInitializersExecution
+  let (head, start, log) ← Parser.parseHeader ctx
+  let (base, msgs) ← Elab.processHeader head {} log ctx (mainModule := `Carry)
+  if msgs.hasErrors then throw <| IO.userError "bvCheck import"
+  let proof ← IO.FS.readFile "tests/fixtures/adder.lrat"
+  let invalid := proof.replace "95 0 94 93 62 0\n" "95 0 94 0\n"
+  unless proof != invalid do throw <| IO.userError "certificate mutation"
+  for bad in [true, false] do
+    IO.FS.writeFile (dir / "adder.lrat") (if bad then invalid else proof)
+    let st ← Elab.IO.processCommands ctx start (Elab.Command.mkState base msgs {})
+    let errors := st.commandState.messages.toList.filter (·.severity == .error)
+    let env := st.commandState.env
+    unless st.commands.any (fun cmd => (visitSyntax cmd {}).toList.any (·.toString == c.kind)) do
+      throw <| IO.userError "bvCheck parser"
+    if bad then
+      let [err] := errors | throw <| IO.userError s!"bvCheck error count {errors.length}"
+      unless (← err.data.toString).startsWith "Tactic `bv_decide` failed: The LRAT certificate could not be verified" do
+        throw <| IO.userError (← err.toString)
+    else
+      for err in errors do IO.eprintln (← err.toString)
+      unless errors.isEmpty && (env.find? `Probe).any (·.isTheorem) do
+        throw <| IO.userError "bvCheck theorem"
+      IO.FS.withFile (dir / "certificate.ndjson") .write fun h =>
+        IO.withStdout (.ofHandle h) <| smallExport env do
+          initState env
+          dumpMetadata
+          dumpConstant `Probe
+
 private def controls (dir : System.FilePath) (only : String) : IO Unit := do
   unsafe enableInitializersExecution
   let init := Parser.mkInputContext "" "Control.lean"
@@ -295,9 +353,7 @@ private def controls (dir : System.FilePath) (only : String) : IO Unit := do
     registered := spec.kinds.foldl (fun acc k _ => acc.insert k.toString cat) registered
   let mut seen : Std.HashSet String := {}
   let mut checked := #[]
-  let cases ← IO.FS.lines "tests/fixtures/diagnostics.ndjson"
-  for line in cases ++ (← IO.FS.lines "tests/fixtures/parser.ndjson") do
-    let c : Control ← IO.ofExcept <| (Json.parse line).bind fromJson?
+  for c in ← controlRows do
     if !only.isEmpty && only != c.kind then continue
     let some cat := registered[c.kind]? | throw <| IO.userError s!"not registered {c.kind}"
     unless !seen.contains c.kind && !c.expect.isEmpty do
@@ -307,6 +363,45 @@ private def controls (dir : System.FilePath) (only : String) : IO Unit := do
     if c.phase == "parse_error" then
       let .error reason := Parser.runParserCategory base cat c.source | throw <| IO.userError s!"accepted {c.kind}"
       unless reason.endsWith c.expect do throw <| IO.userError s!"mismatch {c.kind} {reason}"
+      continue
+    if ["boundary","effect"].contains c.phase then
+      let tok ← IO.ofExcept <| Parser.runParserCategory base cat c.source
+      unless cat == `command && tok.getKind.toString == c.kind && tok.getPos? == some 0 &&
+          tok.getTailPos? == some c.source.rawEndPos do throw <| IO.userError s!"command syntax {c.kind}"
+      if let .ok _ := Parser.runParserCategory base cat (c.source ++ "\n)") then
+        throw <| IO.userError s!"trailing command {c.kind}"
+      let terminal := tok.isOfKind `Lean.Parser.Command.exit
+      let extra := if terminal then "\ntheorem AfterExit : True := True.intro" else ""
+      let ctx := Parser.mkInputContext (c.source ++ extra) "Boundary.lean"
+      let (out, st) ← IO.FS.withIsolatedStreams <|
+        Elab.IO.processCommands ctx {} (Elab.Command.mkState base msgs {})
+      let logs := st.commandState.messages.toList
+      if c.phase == "boundary" then
+        let [err] := logs.filter (·.severity == .error)
+          | throw <| IO.userError s!"expected error {c.kind} {logs.length}"
+        let message ← err.data.toString
+        unless message.startsWith c.expect do throw <| IO.userError s!"command {c.kind} {message}"
+      else if terminal then
+        let [msg] := logs | throw <| IO.userError "exit message"
+        unless msg.severity == .warning && (← msg.data.toString) == c.expect &&
+            st.commands.size == 1 && !st.commandState.env.contains `AfterExit do
+          throw <| IO.userError "exit control"
+      else if tok.isOfKind `Lean.Parser.Command.init_quot then
+        let names := [`Quot, `Quot.mk, `Quot.lift, `Quot.ind]
+        unless logs.isEmpty && String.intercalate "," (names.map Name.toString) == c.expect do
+          throw <| IO.userError "quotient effect"
+        let added ← st.commandState.env.getLocalConstantInfos
+        unless (← base.getLocalConstantInfos).isEmpty && added.toList.map (·.name) == names do
+          throw <| IO.userError "quotient declarations"
+        for name in names do
+          let some (.quotInfo _) := st.commandState.env.toKernelEnv.find? name
+            | throw <| IO.userError s!"quotient {name}"
+      else
+        let [msg] := logs | throw <| IO.userError s!"dump messages {logs.length}"
+        let text ← msg.data.toString
+        unless tok.isOfKind `Lean.Parser.Command.dumpAsyncEnvState && msg.severity == .information &&
+            out.isEmpty && text.startsWith c.expect && text.contains "asyncConsts:" &&
+            text.contains "base.private.constants.map₂:" do throw <| IO.userError s!"dump control {text}"
       continue
     if ["lexical", "grammar", "quotation", "normalized"].contains c.phase then
       let token ← IO.ofExcept <| Parser.runParserCategory base cat c.source
@@ -355,6 +450,16 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
     (ctx : Parser.InputContext) (msgs : MessageLog) : IO Unit := do
   let mut roots := #[]
   let mut rows := #[]
+  let cases ← controlRows
+  let mut generated := #[]
+  for (n, ci) in env.constants.map₂ do
+    if ci.isTheorem && [`Surface.Unsigned.UInt8, `Surface.Signed.Int8].contains n.getPrefix then
+      let some r := declRangeExt.find? (level := .server) env n <|> declRangeExt.find? (level := .exported) env n
+        | throw <| IO.userError s!"generated source {n}"
+      generated := generated.push (n, r.range.pos.line)
+  generated := generated.qsort (fun a b => Name.quickLt a.1 b.1)
+  let mut warned := #[]
+  let mut linked := 0
   for cmd in cmds do
     let some pos := cmd.getPos? | continue
     let line := (ctx.fileMap.toPosition pos).line
@@ -367,6 +472,13 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
     roots := roots ++ names
     let kinds := (visitSyntax cmd {}).toList.toArray.qsort Name.quickLt
     let keys := kinds.map Name.toString
+    let generatedHere := (generated.filter (·.2 == line)).map (·.1.toString)
+    linked := linked + generatedHere.size
+    let mut forms := #[]
+    for c in cases do
+      if (["lexical", "normalized"].contains c.phase && !root.isEmpty) ||
+          (c.phase == "quotation" && cmd.isOfKind `Lean.runCmd) then
+        if matchesForm ctx cmd c then forms := forms.push c.kind
     let mut alternatives := #[]
     if !root.isEmpty then
       for parser in kinds do
@@ -379,19 +491,30 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
     if root.isEmpty then
       for m in msgs.toList do
         if m.pos.line == line && m.severity == .information then
-          let txt := (← m.data.toString).trimAscii.toString
-          outputs := outputs.push ((txt.splitOn "\n").headD "")
+          outputs := outputs.push (← stableOutput cmd (← m.data.toString).trimAscii.toString)
+    else
+      let stop := (ctx.fileMap.toPosition (cmd.getTailPos?.getD pos)).line
+      for m in msgs.toList do
+        if line ≤ m.pos.line && m.pos.line ≤ stop && m.severity == .warning then
+          let text ← m.data.toString
+          let some c := cases.find? fun c => ["deprecated","elaboration"].contains c.phase &&
+              keys.contains c.kind && text.startsWith c.expect
+            | throw <| IO.userError s!"unexpected warning {root} {text}"
+          warned := warned.push c.kind
     rows := rows.push <| Json.mkObj [("root", toJson root), ("line", toJson line),
       ("command", toJson cmd.getKind.toString), ("kinds", toJson keys), ("outputs", toJson outputs),
-      ("alternatives", Json.arr alternatives)]
+      ("alternatives", Json.arr alternatives), ("generated", toJson generatedHere), ("forms", toJson forms)]
   unless !roots.isEmpty && roots.toList.eraseDups.length == roots.size do throw <| IO.userError "surface roots"
-  let index := Json.mkObj [("lean", toJson versionString), ("roots", toJson (roots.map Name.toString)),
-    ("rows", Json.arr rows)]
+  unless linked == generated.size && !generated.isEmpty do throw <| IO.userError "generated link"
+  unless warned.size == (msgs.toList.filter (·.severity == .warning)).length do throw <| IO.userError "warnings"
+  let all := roots ++ generated.map (·.1)
+  let index := Json.mkObj [("lean", toJson versionString), ("roots", toJson (all.map Name.toString)),
+    ("generated", toJson generated.size), ("warned", toJson warned), ("rows", Json.arr rows)]
   IO.FS.writeFile (dir / "index.json") (index.compress ++ "\n")
   smallExport env do
     initState env
     dumpMetadata
-    for n in roots do dumpConstant n
+    for n in all do dumpConstant n
 
 private def exampleSource (path : String) (mod : Name) (target : Option System.FilePath) : IO Unit := do
   let ctx := Parser.mkInputContext (← IO.FS.readFile path) path
@@ -438,6 +561,7 @@ def main (args : List String) : IO Unit := do
   if let ["--ranges", file] := args then return ← dumpRanges file
   if let ["--scan", file] := args then return ← scanSources file
   if let ["--witnesses", file] := args then return ← exportCases file
+  if let ["--certificate", dir] := args then return ← certificate dir
   if let ["--controls", dir, query] := args then return ← controls dir query
   if let ["--surface", dir] := args then return ← exampleSource "tests/Surface.lean" `Surface (some dir)
   if let ["--golden", dir] := args then return ← exampleSource "tests/Golden.lean" `Golden (some dir)

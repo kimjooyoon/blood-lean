@@ -3,6 +3,11 @@ import Lean.Elab.Command
 import Std.Tactic.Do
 import Std.Internal.Do
 import Std.Tactic.BVDecide
+import Lean.Elab.Tactic.Try
+import Lean.LibrarySuggestions.Basic
+import Lean.Meta.Tactic.Cbv.CbvSimproc
+import Lean.Meta.Tactic.Simp.Simproc
+import Lean.ErrorExplanation
 
 namespace Surface
 
@@ -270,12 +275,12 @@ theorem drop : 3 + 0 = 3 := by drop_zero
 initialize token : Nat ← pure 9
 run_cmd do
   let xs := #[
-    (← `(rcasesPat| ⟨x, y⟩)).raw, (← `(rintroPat| _)).raw,
+    (← `(rcasesPat| ⟨x, y⟩)).raw, (← `(rcasesPat| _)).raw, (← `(rintroPat| _)).raw,
     (← `(conv| lhs)).raw, (← `(grind| skip)).raw,
     (← `(binderPred| > 0)).raw, (← `(grind_ref| h)).raw,
     (← `(sym_simproc| ground)).raw, (← `(sym_dsimproc| beta)).raw,
     (← `(sym_simp_field| maxSteps := 2)).raw,
-    (← `(sym_dsimp_field| maxSteps := 3)).raw,
+    (← `(sym_dsimp_field| maxSteps := 2)).raw,
     (← `(sym_discharger| grind)).raw,
     (← `(#check True)).raw, (← ``(True)).raw,
     (← `(command| #check True)).raw, (← `(tactic| rfl)).raw,
@@ -373,10 +378,164 @@ theorem stepVC (n : Nat) :
 
 end
 
+section
 open Std.Internal.Do
 set_option mvcgen.warning false in
 theorem stepVC2 (n : Nat) :
     ⦃fun k => k = n⦄ (set (n + 2) : StateM Nat Unit) ⦃fun _ k => k = n + 2⦄ := by
   vcgen with finish
+
+end
+
+section
+open Lean Meta
+
+theorem defaultFromFields : (struct_inst_default% : Wrap).val = 0 := rfl
+
+elab "asEight%" e:term : term =>
+  Elab.Term.elabToSyntax (fun _ => pure (mkNatLit 8)) fun _ => Elab.Term.elabTerm e none
+theorem fixedElaborator : asEight% (elabToSyntax% 0) = (8 : Nat) := rfl
+
+set_option genInjectivity false in
+inductive Boxed where
+  | atPos (n : Nat)
+gen_injective_theorems% Boxed
+theorem boxedPosition (n k : Nat) (h : Boxed.atPos n = Boxed.atPos k) : n = k :=
+  Boxed.atPos.inj h
+
+theorem tokens (x : Nat) : (x, 42, "abc", 'A', (1.0 : Float)) = (x, 42, "abc", 'A', (1.0 : Float)) := by { rfl }
+theorem orderLE (x y : Nat) : x <= y ↔ x ≤ y := Iff.rfl
+theorem orderGE (x y : Nat) : x >= y ↔ y ≤ x := Iff.rfl
+theorem holds (x : Nat) : (satisfies_binder_pred% x > 0) ↔ 0 < x := Iff.rfl
+
+def marker (x : Nat) := x
+theorem markerId (x : Nat) : marker x = x := rfl
+grind_pattern markerId => marker x
+#grind_lint inspect markerId
+#grind_lint check in Surface
+#grind_lint mute markerId
+#grind_lint skip markerId
+grind_annotated "2026-01-01"
+recommended_spelling "marker" for "tag%" in [marker]
+simproc simplifyMark (marker _) := fun e => do
+  let x := e.appArg!
+  return .done { expr := x, proof? := some (mkApp (mkConst ``markerId) x) }
+dsimproc reduceMark (marker _) := fun e => return .done e.appArg!
+cbv_simproc evalMark (marker _) := fun _ => return .rfl
+simproc_decl onMark (marker _) := fun _ => return .continue
+dsimproc_decl onMarkD (marker _) := fun _ => return .continue
+cbv_simproc_decl onMarkC (marker _) := fun _ => return .rfl
+
+builtin_simproc builtinMark (marker _) := fun _ => return .continue
+builtin_dsimproc builtinMarkD (marker _) := fun _ => return .continue
+builtin_cbv_simproc builtinMarkC (marker _) := fun _ => return .rfl
+builtin_simproc_decl baseMark (marker _) := fun _ => return .continue
+builtin_dsimproc_decl baseMarkD (marker _) := fun _ => return .continue
+builtin_cbv_simproc_decl baseMarkC (marker _) := fun _ => return .rfl
+
+meta def matchMark : Simp.Simproc := fun _ => return .continue
+simproc_pattern% marker _ => matchMark
+def matchBase : Simp.Simproc := fun _ => return .continue
+builtin_simproc_pattern% marker _ => matchBase
+meta def matchMarkC : Sym.Simp.Simproc := fun _ => return .rfl
+cbv_simproc_pattern% marker _ => matchMarkC
+def matchBaseC : Sym.Simp.Simproc := fun _ => return .rfl
+builtin_cbv_simproc_pattern% marker _ => matchBaseC
+
+run_meta do
+  for p in [``simplifyMark, ``reduceMark, ``evalMark, ``onMark, ``onMarkD, ``onMarkC,
+      ``builtinMark, ``builtinMarkD, ``builtinMarkC, ``baseMark, ``baseMarkD, ``baseMarkC,
+      ``matchMark, ``matchMarkC, ``matchBase, ``matchBaseC] do
+    unless (← getEnv).contains p do throwError "procedure"
+
+theorem simplifyRun (n : Nat) : marker n = n := by simp only [simplifyMark]
+theorem simplifyD (n : Nat) : marker n = n := by dsimp only [reduceMark]
+theorem evalRun : marker 4 = 4 := by cbv
+
+unif_hint (n : Nat) where
+  ⊢ marker n ≟ n
+theorem markerNe (x y : Nat) : (marker x ≠ marker y) ↔ x ≠ y := Iff.rfl
+norm_cast_add_elim markerNe
+
+syntax (name := oldMark) "oldMark%" : term
+deprecated_syntax oldMark (since := "2026-01-01")
+/-- -/
+add_decl_doc marker
+docs_to_verso marker
+/-- -/
+tactic_extension Lean.Parser.Tactic.intro
+#print tactic tags
+
+def hd : Lean.Parser.Parser := leading_parser "tag%"
+def tl := trailing_parser:70 "tail%"
+unsafe def unbox : Nat := unsafe 3
+
+set_library_suggestions fun _ _ => pure #[{ name := ``markerId, score := 1.0 }]
+theorem suggestMark (n : Nat) : marker n = n := by suggestions; rfl
+register_try?_tactic rfl
+/-- -/
+register_error_explanation surface.probe { summary := "probe", sinceVersion := "4.34.1" }
+run_cmd do
+  let old ← get
+  let ref ← getRef
+  logNamedWarning surface.probe "w"
+  logNamedWarningAt ref surface.probe "w2"
+  logNamedError surface.probe "e"
+  logNamedErrorAt ref surface.probe "e2"
+  try throwNamedError surface.probe "a" catch e => logError e.toMessageData
+  try throwNamedErrorAt ref surface.probe "b" catch e => logError e.toMessageData
+  let fresh := (← get).messages.toList.drop old.messages.toList.length
+  let logged ← fresh.mapM fun m => m.data.toString
+  set old
+  unless logged == ["w", "w2", "e", "e2", "a", "b"] do throwError "log {logged}"
+
+run_cmd do
+  let x := mkIdent `sample
+  let raw ← `(rawStx| $x)
+  let filter ← `(grind_filter| h)
+  if raw.raw.isMissing || filter.raw.isMissing then throwError "quotation"
+
+builtin_grind_propagator markUp ↑marker := fun _ => pure ()
+unlock_limits in
+run_cmd do
+  unless Lean.maxHeartbeats.get (← getOptions) == 0 do throwError "limits"
+#time #guard (marker 2 == 2)
+#info_trees in #check marker
+deprecated_module (since := "2026-01-01")
+reset_grind_attrs%
+run_meta do
+  if ← Lean.Meta.Grind.grindExt.isEMatchTheorem ``markerId then throwError "grind reset"
+end
+
+namespace Unsigned
+open Std (LawfulOrderLT IsLinearOrder)
+open UInt8
+attribute [-simp] _root_.UInt8.not_le
+abbrev UInt8.toFin := _root_.UInt8.toFin
+declare_bitwise_uint_theorems UInt8 8
+declare_uint_theorems UInt8 8
+end Unsigned
+
+namespace Signed
+open Int8
+declare_int_theorems Int8 8
+declare_bitwise_int_theorems Int8 8
+end Signed
+
+theorem unsignedSum (x y : UInt8) : (x + y).toBitVec = x.toBitVec + y.toBitVec :=
+  Unsigned.UInt8.toBitVec_add
+theorem unsignedBits (x y : UInt8) : (x &&& y).toBitVec = x.toBitVec &&& y.toBitVec :=
+  Unsigned.UInt8.toBitVec_and x y
+theorem signedSum (x y : Int8) : (x + y).toBitVec = x.toBitVec + y.toBitVec :=
+  Signed.Int8.toBitVec_add
+theorem signedBits (x y : Int8) : (x ^^^ y).toBitVec = x.toBitVec ^^^ y.toBitVec :=
+  Signed.Int8.toBitVec_xor x y
+
+set_option warningAsError false in
+theorem legacyStep (n : Nat) : n < n+1 := by cutsat
+set_option warningAsError false in
+theorem legacyBind (p : Prop) (hp : p) : p := let_fun h := hp; h
+set_option warningAsError false in
+theorem omittedType (n : Nat) : @Eq ⋯ n n := rfl
 
 end Surface

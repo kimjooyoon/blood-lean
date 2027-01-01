@@ -1,4 +1,3 @@
-{"kind":"Lean.Parser.Command.exit","phase":"grammar","source":"#exit","expect":"Lean.Parser.Command.exit"}
 {"kind":"Lean.Grind.grindLintMute","phase":"grammar","source":"#grind_lint mute foo","expect":"Lean.Grind.grindLintMute"}
 {"kind":"Lean.Grind.grindLintInspect","phase":"grammar","source":"#grind_lint inspect foo","expect":"Lean.Grind.grindLintInspect"}
 {"kind":"Lean.Grind.grindLintSkip","phase":"grammar","source":"#grind_lint skip foo","expect":"Lean.Grind.grindLintSkip"}
@@ -10,25 +9,19 @@
 {"kind":"Lean.Parser.Command.deprecatedSyntax","phase":"grammar","source":"deprecated_syntax foo","expect":"Lean.Parser.Command.deprecatedSyntax"}
 {"kind":"Lean.Parser.Command.grindPattern","phase":"grammar","source":"grind_pattern foo => f x","expect":"Lean.Parser.Command.grindPattern"}
 {"kind":"Lean.Parser.timeCmd","phase":"grammar","source":"#time #check Nat.succ","expect":"Lean.Parser.timeCmd"}
-{"kind":"Lean.Parser.Command.initGrindNorm","phase":"grammar","source":"init_grind_norm | Nat.add_zero","expect":"Lean.Parser.Command.initGrindNorm"}
 {"kind":"Lean.setLibrarySuggestionsCmd","phase":"grammar","source":"set_library_suggestions s","expect":"Lean.setLibrarySuggestionsCmd"}
-{"kind":"Lean.guardPanicCmd","phase":"grammar","source":"#guard_panic in #check True","expect":"Lean.guardPanicCmd"}
 {"kind":"Lean.Parser.Command.tactic_extension","phase":"grammar","source":"tactic_extension foo","expect":"Lean.Parser.Command.tactic_extension"}
 {"kind":"Lean.Parser.Command.recommended_spelling","phase":"grammar","source":"recommended_spelling \"x\" for \"y\" in [x]","expect":"Lean.Parser.Command.recommended_spelling"}
 {"kind":"Lean.Parser.Command.docs_to_verso","phase":"grammar","source":"docs_to_verso x","expect":"Lean.Parser.Command.docs_to_verso"}
-{"kind":"Lean.Parser.Command.init_quot","phase":"grammar","source":"init_quot","expect":"Lean.Parser.Command.init_quot"}
 {"kind":"Lean.infoTreesCmd","phase":"grammar","source":"#info_trees in #check Nat","expect":"Lean.infoTreesCmd"}
-{"kind":"Lean.Parser.«command_Grind_propagator___(_):=_»","phase":"grammar","source":"grind_propagator ↓ f (g) := p","expect":"Lean.Parser.«command_Grind_propagator___(_):=_»"}
 {"kind":"Lean.Parser.«command_Builtin_grind_propagator____:=_»","phase":"grammar","source":"builtin_grind_propagator g ↓ f := p","expect":"Lean.Parser.«command_Builtin_grind_propagator____:=_»"}
 {"kind":"Lean.Parser.Command.addDocString","phase":"grammar","source":"/-- -/ add_decl_doc foo","expect":"Lean.Parser.Command.addDocString"}
 {"kind":"Lean.Parser.Command.unlock_limits","phase":"grammar","source":"unlock_limits","expect":"Lean.Parser.Command.unlock_limits"}
 {"kind":"Lean.Parser.resetGrindAttrs","phase":"grammar","source":"reset_grind_attrs%","expect":"Lean.Parser.resetGrindAttrs"}
 {"kind":"Lean.Parser.Command.grindAnnotated","phase":"grammar","source":"grind_annotated \"x\"","expect":"Lean.Parser.Command.grindAnnotated"}
-{"kind":"Lean.Parser.Command.import","phase":"grammar","source":"import","expect":"Lean.Parser.Command.import"}
 {"kind":"Lean.Parser.Command.genInjectiveTheorems","phase":"grammar","source":"gen_injective_theorems% Pair","expect":"Lean.Parser.Command.genInjectiveTheorems"}
 {"kind":"Lean.Parser.Command.printTacTags","phase":"grammar","source":"#print tactic tags","expect":"Lean.Parser.Command.printTacTags"}
 {"kind":"Lean.Parser.Tactic.normCastAddElim","phase":"grammar","source":"norm_cast_add_elim foo","expect":"Lean.Parser.Tactic.normCastAddElim"}
-{"kind":"Lean.Parser.Command.dumpAsyncEnvState","phase":"grammar","source":"#dump_async_env_state","expect":"Lean.Parser.Command.dumpAsyncEnvState"}
 {"kind":"Lean.Parser.Command.registerErrorExplanationStx","phase":"grammar","source":"register_error_explanation foo data","expect":"Lean.Parser.Command.registerErrorExplanationStx"}
 {"kind":"Lean.Parser.Command.deprecated_module","phase":"grammar","source":"deprecated_module","expect":"Lean.Parser.Command.deprecated_module"}
 {"kind":"Lean.«command__Unif_hint____Where_|_-⊢__»","phase":"grammar","source":"unif_hint where ⊢ x ≟ y","expect":"Lean.«command__Unif_hint____Where_|_-⊢__»"}

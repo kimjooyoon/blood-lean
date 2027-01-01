@@ -166,6 +166,7 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args.len() == 1 && args[0] == "discover" { return std.json.encode(discover(tmp)?) }
     if args.len() == 1 && args[0] == "conformance" { return conformance(tmp)? }
     if args.len() == 1 && args[0] == "surface" { return surface()? }
+    if args.len() == 2 && args[0] == "surface" && args[1] == "--default-tables" { return surface(false)? }
     if args.len() == 1 && args[0] == "golden" { return golden(false)? }
     if args.len() == 2 && args[0] == "witness" { return witness_unit(tmp, args[1])? }
     if args.len() == 2 && args[0] == "unit" { return golden_unit(tmp, args[1])? }

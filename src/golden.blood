@@ -193,9 +193,10 @@ priv fn golden_unit(tmp: str, query: str) -> str
     witness_unit(tmp, query)?
 }
 
-priv fn negative_cases(mut env: leaner.Env, only: Vec<u64>) -> u64
+priv fn negative_cases(mut env: leaner.Env, only: Vec<u64>, compact: bool = true) -> u64
     needs { std.tasks.Tasks, leaner.Pages } fails { Failure } {
     let cfg = policy(1)
+    cfg.compact = compact && !only.is_empty()
     let n = 0u64
     for i in 0..env.decls.len() {
         if !only.is_empty() && !only.contains(i) { continue }
@@ -272,10 +273,12 @@ priv fn forbidden_terms(mut seen: Set<str>) needs { std.sys.Fs }
     }
 }
 
-priv fn fixture_snapshot(move env: leaner.Env, full: bool) -> Snapshot
+priv fn fixture_snapshot(move env: leaner.Env, full: bool, compact: bool = true) -> Snapshot
     needs { std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { leaner.KernelError } {
     if full { return checked_env(move env)? }
-    let result = leaner.validate_all(move env, policy(1))?
+    let cfg = policy(1)
+    cfg.compact = compact
+    let result = leaner.validate_all(move env, move cfg)?
     index_snapshot(move result.env, move result.stats)
 }
 
@@ -361,7 +364,7 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
         let _ = paired.insert(item.kind.clone())
         if item.parser != item.kind { let _ = aliases.insert(item.kind.clone()) }
     }
-    let phases: Vec<str> = ["remaining","proof","commands","linked","direct","unobserved","paired","installed"]
+    let phases: Vec<str> = ["remaining","proof","commands","linked","direct","unobserved","paired","installed","mapped","generated","warnings"]
     let tests = controls()?
     for c in tests { if !phases.contains(c.phase) { phases.push(c.phase.clone()) } }
     ensure(phases.contains(view), "view")?
@@ -372,6 +375,8 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
     let proof = 0u64
     let commands = 0u64
     let installed = 0u64
+    let mapped = 0u64
+    let effects = 0u64
     let missing = 0u64
     let open = 0u64
     let total = 0u64
@@ -382,24 +387,32 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
         let item = std.json.Cursor.new(line)
         if route != "all" && item.field("route")?.as_str()? != route { continue }
         let kind = item.field("kind")?.as_str()?
+        let control = for c in tests {
+            if c.kind == kind { break c.phase.clone() }
+        } else { "" }
         let phase = if item.field("seen")?.as_bool()? { direct += 1; "direct" }
             else if linked.contains(kind) { imported += 1; "linked" }
             else if spec.proof.contains(kind) { proof += 1; "proof" }
             else if spec.commands.contains(kind) { commands += 1; "commands" }
             else if aliases.contains(kind) { installed += 1; "installed" }
+            else if spec.mapped.contains(kind) { mapped += 1; "mapped" }
+            else if control == "effect" { effects += 1; "effect" }
             else {
                 missing += 1
-                for c in tests {
-                    if c.kind == kind { break c.phase.clone() }
-                } else { open += 1; "unobserved" }
+                if control.is_empty() { open += 1; "unobserved" } else { control.clone() }
             }
         if view == "remaining" {
-            if phase == "direct" || phase == "linked" || phase == "proof" || phase == "commands" || phase == "installed" { continue }
+            if phase != control && phase != "unobserved" || phase == "effect" { continue }
         } else if view == "paired" {
             if !paired.contains(kind) { continue }
-        } else if view == "import" {
-            if phase != "import" && !paired.contains(kind) { continue }
-        } else if view != phase { continue }
+        } else if view == "generated" {
+            let found = for group in spec.generated {
+                if group.command == kind { break true }
+            } else { false }
+            if !found { continue }
+        } else if view == "warnings" {
+            if !spec.warned.contains(kind) { continue }
+        } else if view != phase && view != control { continue }
         total += 1
         if total <= offset || rows.len() >= (if route == "all" { 6 } else { 4 }) || room == 0 { continue }
         let handler = ""
@@ -417,5 +430,5 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
     let key = if view == "remaining" { "missing" } else { "kinds" }
     let next = if offset < total && rows.len() < total - offset { "${offset + rows.len()}" } else { "null" }
     let head = "{\"category\":\"$category\",\"route\":\"$route\",\"view\":\"$view\",\"offset\":$offset,\"next\":$next,\"total\":$total"
-    "$head,\"direct\":$direct,\"linked\":$imported,\"proof\":$proof,\"commands\":$commands,\"installed\":$installed,\"remaining\":$missing,\"unobserved\":$open,\"$key\":${std.json.encode(rows)},\"phase\":${std.json.encode(modes)},\"first_handler\":${std.json.encode(handlers)}}"
+    "$head,\"direct\":$direct,\"linked\":$imported,\"proof\":$proof,\"commands\":$commands,\"installed\":$installed,\"mapped\":$mapped,\"effect\":$effects,\"remaining\":$missing,\"unobserved\":$open,\"$key\":${std.json.encode(rows)},\"phase\":${std.json.encode(modes)},\"first_handler\":${std.json.encode(handlers)}}"
 }

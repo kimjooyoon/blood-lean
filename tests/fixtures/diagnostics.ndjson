@@ -27,7 +27,7 @@
 {"kind":"Lean.Parser.Tactic.bvDecide","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_decide","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
 {"kind":"Lean.Parser.Tactic.bvNormalize","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_normalize","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
 {"kind":"Lean.Parser.Tactic.bvTrace","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_decide?","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
-{"kind":"Lean.Parser.Tactic.bvCheck","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_check \"unused\"","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
+{"kind":"Lean.Parser.Tactic.bvCheck","phase":"import","source":"theorem Probe (x y : BitVec 3) : x + y = (x ^^^ y) + ((x &&& y) + (x &&& y)) := by bv_check (config := { binaryProofs := false }) \"adder.lrat\"","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
 {"kind":"Lean.Parser.Tactic.firstPar","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by first_par | rfl | eq_refl","expect":"Tactic `Lean.Parser.Tactic.firstPar` has not been implemented"}
 {"kind":"Lean.Parser.Tactic.attemptAll","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by attempt_all | rfl | eq_refl","expect":"Tactic `Lean.Parser.Tactic.attemptAll` has not been implemented"}
 {"kind":"Lean.Parser.Tactic.attemptAllPar","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by attempt_all_par | rfl | eq_refl","expect":"Tactic `Lean.Parser.Tactic.attemptAllPar` has not been implemented"}
@@ -57,3 +57,10 @@
 {"kind":"Lean.Parser.Term.pipeCompletion","phase":"elaboration","source":"#check (1 : Nat) |>.","expect":"Invalid field notation: Identifier or numeral expected"}
 {"kind":"Lean.Parser.Command.registerTryTactic","phase":"import","source":"register_try?_tactic rfl","expect":"Add `import Lean.Elab.Tactic.Try`"}
 {"kind":"Lean.Parser.Tactic.unknown","phase":"parse_error","source":"unknown_new_tactic","expect":"unknown tactic"}
+{"kind":"Lean.Parser.Command.exit","phase":"effect","source":"#exit","expect":"using 'exit' to interrupt Lean"}
+{"kind":"Lean.Parser.Command.initGrindNorm","phase":"boundary","source":"init_grind_norm | Nat.add_zero","expect":"`grind` normalization theorems have already been initialized"}
+{"kind":"Lean.guardPanicCmd","phase":"boundary","source":"#guard_panic in #check True","expect":"Expected a PANIC but none was found"}
+{"kind":"Lean.Parser.Command.init_quot","phase":"effect","source":"init_quot","expect":"Quot,Quot.mk,Quot.lift,Quot.ind"}
+{"kind":"Lean.Parser.«command_Grind_propagator___(_):=_»","phase":"boundary","source":"grind_propagator ↓ f (g) := p","expect":"elaboration function for"}
+{"kind":"Lean.Parser.Command.import","phase":"boundary","source":"import","expect":"invalid 'import' command"}
+{"kind":"Lean.Parser.Command.dumpAsyncEnvState","phase":"effect","source":"#dump_async_env_state","expect":"asyncCtx.declPrefix:"}
