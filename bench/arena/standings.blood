@@ -1,19 +1,45 @@
 namespace blood_lean
 
+const ARENA_ARCHIVE: str = ".build/arena-2027-01-01"
+const ARENA_RATE: u64 = 6_000_000_000
+
 @derive(std.Json)
 struct ArenaStanding {
     checker: str,
+    language: str = "",
+    version: Option<str> = .None,
+    blood: Option<str> = .None,
+    threads: Option<u64> = .None,
+    url: Option<str> = .None,
+    rev: Option<str> = .None,
+    rank: u64 = 0,
     false_accept: u64 = 0,
     false_reject: u64 = 0,
     declines: u64 = 0,
-    instructions: u64 = 0,
-    max_rss: u64 = 0,
+    mathlib: str = "",
+    instructions: Option<u64> = .None,
+    max_rss: Option<u64> = .None,
+    virtual_s: Option<f64> = .None,
+    wall_s: Option<f64> = .None,
+    time_over_leader: Option<f64> = .None,
+    rss_over_leader: Option<f64> = .None,
+    time_over_ours: Option<f64> = .None,
+    rss_over_ours: Option<f64> = .None,
+    matched_perf_ok: u64 = 0,
+    matched_perf_instructions: Option<u64> = .None,
+    matched_perf_max_rss: Option<u64> = .None,
 }
 
 @derive(std.Json)
 struct ArenaCase {
     name: str,
     size: u64,
+    sha256: str,
+}
+
+@derive(std.Json)
+struct ArenaTask {
+    file: str,
     sha256: str,
 }
 
@@ -29,43 +55,130 @@ struct ArenaBoard {
     either: u64 = 0,
     matched_good: u64 = 0,
     matched_bad: u64 = 0,
+    matched_perf: u64 = 0,
     changed: u64 = 0,
     missing: Vec<ArenaCase> = [],
     leader: ArenaStanding,
     ours: Option<ArenaStanding> = .None,
-    instructions_per_second: u64 = 6000000000,
+    instructions_per_second: u64 = ARENA_RATE,
     command: str = "make -s -f bench/arena/Makefile standings",
+    checker: str = "make -s -f bench/arena/Makefile checker CHECKER=blood-lean",
+    verify: str = "make -s -f bench/arena/Makefile verify",
+    cached_results: str = ".build/arena-compare/results.json",
     controls: str = "make -s -f bench/arena/Makefile controls",
+    table: str = "make -s -f bench/arena/Makefile table",
+    compare: str = "make -s -f bench/arena/Makefile compare",
+    official_table: str = "bench/arena/official.tsv",
+    local_table: str = "bench/arena/mac.tsv",
+    per_case: str = "bench/arena/cases.tsv",
+    replay_local: str = "make -s -f bench/arena/Makefile cases",
+    raw_local: str = "bench/arena/mac.json",
+    peers: str = "bench/arena/compilers.lock",
+    rss_unit: str = "bytes",
+    perf_scope: str = "official results on SHA256-matched compare-perf cases, sum instructions and peak RSS only if complete",
+    standings: Vec<ArenaStanding> = [],
+}
+
+struct ArenaPeer {
+    checker: str,
+    url: str,
+    rev: str,
+    blood: str,
+}
+
+priv fn arena_peers() -> Vec<ArenaPeer>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Failure } {
+    let out = Vec.new<ArenaPeer>()
+    let names = Set.new<str>()
+    for line in std.sys.Fs.read_text("bench/arena/compilers.lock")?.lines() {
+        let parts = line.split("\t")
+        ensure(parts.len() == 4 && names.insert(parts[0].clone()) && parts[2].len() == 40, "peer_pin")?
+        out.push(ArenaPeer { checker:parts[0].clone(), url:parts[1].clone(), rev:parts[2].clone(), blood:parts[3].clone() })
+    }
+    out
 }
 
 priv fn ahead(x: ArenaStanding, y: ArenaStanding) -> bool {
     if x.false_accept != y.false_accept { return x.false_accept < y.false_accept }
     if x.false_reject != y.false_reject { return x.false_reject < y.false_reject }
-    if x.instructions != y.instructions {
-        return x.instructions != 0 && (y.instructions == 0 || x.instructions < y.instructions)
-    }
+    let a = x.instructions ?? 0
+    let b = y.instructions ?? 0
+    if a != b { return a != 0 && (b == 0 || a < b) }
     x.declines < y.declines
 }
 
-pub fn arena_standings(file: str) -> str
-    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
-    let archive = ".build/arena-2027-01-01"
-    let local = Set.new<str>()
-    for line in std.sys.Fs.read_text("$archive/list")?.lines() {
-        ensure(line.ends_with(".ndjson") && (line.starts_with("good/") || line.starts_with("bad/")) &&
-               !line.contains("..") && local.insert(line.clone()), "local_list")?
-    }
-    let data = std.sys.Fs.read_regular_bounded_nofollow(file, 67108864)?
-    std.json.encode(score_matrix(data.view_of(), archive, local)?)
+priv fn arena_ratio(x: Option<u64>, y: Option<u64>) -> Option<f64> {
+    let .Some(a) = x else { return .None }
+    let .Some(b) = y else { return .None }
+    if a == 0 || b == 0 { return .None }
+    .Some(a.to_f64() / b.to_f64())
 }
 
-priv fn score_matrix(data: [u8], archive: str, local: Set<str>) -> ArenaBoard
+priv fn arena_text(c: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad } {
+    let .Some(v) = c.get_field(key)? else { return .None }
+    if v.kind()? == .Null { return .None }
+    .Some(v.as_str()?)
+}
+
+priv fn arena_u64(c: std.json.Cursor, key: str) -> Option<u64> fails { std.json.Bad } {
+    let .Some(v) = c.get_field(key)? else { return .None }
+    if v.kind()? == .Null { return .None }
+    let value = v.as_u64()?
+    if value == 0 { return .None }
+    .Some(value)
+}
+
+priv fn arena_board(file: str, mut playable: Vec<ArenaTask>) -> ArenaBoard
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let local = Set.new<str>()
+    if std.sys.Fs.exists("$ARENA_ARCHIVE/list")? {
+        for line in std.sys.Fs.read_text("$ARENA_ARCHIVE/list")?.lines() {
+            ensure(line.ends_with(".ndjson") && (line.starts_with("good/") || line.starts_with("bad/")) &&
+                   !line.contains("..") && local.insert(line.clone()), "local_list")?
+        }
+    }
+    let data = std.sys.Fs.read_regular_bounded_nofollow(file, 67108864)?
+    score_matrix(data.view_of(), ARENA_ARCHIVE, local, mut playable)?
+}
+
+priv fn finish_board(mut out: ArenaBoard, mut scores: Vec<ArenaStanding>) {
+    scores.sort_by { a, b =>
+        if ahead(a, b) { .Less } else if ahead(b, a) { .Greater } else { a.checker.cmp(b.checker) }
+    }
+    let lead = scores[0].instructions
+    let peak = scores[0].max_rss
+    let own: Option<u64> = .None
+    let rss: Option<u64> = .None
+    for row in scores {
+        if row.checker == "blood-lean" {
+            own = row.instructions
+            rss = row.max_rss
+        }
+    }
+    let rank = 1u64
+    for i in 0..scores.len() {
+        if i > 0 && ahead(scores[i - 1], scores[i]) { rank = i + 1 }
+        scores[i].rank = rank
+        scores[i].time_over_leader = arena_ratio(scores[i].instructions, lead)
+        scores[i].rss_over_leader = arena_ratio(scores[i].max_rss, peak)
+        scores[i].time_over_ours = arena_ratio(scores[i].instructions, own)
+        scores[i].rss_over_ours = arena_ratio(scores[i].max_rss, rss)
+        if out.matched_perf == 0 || scores[i].matched_perf_ok != out.matched_perf {
+            scores[i].matched_perf_instructions = .None
+            scores[i].matched_perf_max_rss = .None
+        }
+        if scores[i].checker == "blood-lean" { out.ours = .Some(scores[i].clone()) }
+    }
+    out.leader = scores[0].clone()
+}
+priv fn score_matrix(data: [u8], archive: str, local: Set<str>, mut playable: Vec<ArenaTask>) -> ArenaBoard
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let stream = std.json.Cursor.new(data)
     let .Some(doc) = stream.next_doc()? else { fail Failure { label: "no_results" } }
     ensure(!stream.next_doc()?.is_some(), "one_result")?
     let meta = doc.field("meta")?
     let people = doc.field("checkers")?
+    let pins = arena_peers()?
     let ids = Map.new<str,u64>()
     let scores = Vec.new<ArenaStanding>()
     loop {
@@ -73,7 +186,14 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>) -> ArenaBoard
         let name = row.field("name")?.as_str()?
         ensure(!name.is_empty() && !ids.contains(name), "duplicate_checker")?
         let _ = ids.insert(name.clone(), scores.len())
-        scores.push(ArenaStanding { checker:move name })
+        let rec = ArenaStanding { checker:move name, language:arena_text(row, "language")? ?? "",
+            version:arena_text(row, "version")?, url:arena_text(row, "url")?, rev:arena_text(row, "rev")?,
+            threads:arena_u64(row, "threads")? }
+        for pin in pins {
+            if rec.language == "blood" && rec.checker == pin.checker &&
+               (rec.url ?? "") == pin.url && (rec.rev ?? "") == pin.rev { rec.blood = .Some(pin.blood.clone()) }
+        }
+        scores.push(move rec)
     }
     ensure(!scores.is_empty(), "checkers")?
     let out = ArenaBoard { results_sha256:hex32(std.crypto.sha256(data)),
@@ -81,6 +201,7 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>) -> ArenaBoard
         checkers:scores.len(), leader:ArenaStanding { checker:"" } }
     let targets = Map.new<str,u64>()
     let labels = Vec.new<str>()
+    let perf = Vec.new<bool>()
     let tests = doc.field("tests")?
     loop {
         let .Some(sample) = tests.next_elem()? else { break }
@@ -90,6 +211,7 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>) -> ArenaBoard
         if name == "mathlib" { ensure(label == "accept", "mathlib_outcome")? }
         let _ = targets.insert(name.clone(), labels.len())
         labels.push(label.clone())
+        perf.push(false)
         if label == "either" { out.either += 1; continue }
         ensure(label == "accept" || label == "reject", "outcome")?
         let accept = label == "accept"
@@ -99,23 +221,52 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>) -> ArenaBoard
         if !local.contains(key) {
             out.missing.push(ArenaCase { name:move name, sha256:move sha, size:sample.field("size")?.as_u64()? })
         } else if file_key("$archive/$key")? != sha { out.changed += 1 }
-        else if accept { out.matched_good += 1 } else { out.matched_bad += 1 }
+        else {
+            if accept { out.matched_good += 1 } else { out.matched_bad += 1 }
+            if sample.get_field("compare-perf")? is .Some(flag) && flag.as_bool()? {
+                perf[labels.len() - 1] = true
+                playable.push(ArenaTask { file:move key, sha256:move sha })
+            }
+        }
     }
     ensure(targets.contains("mathlib"), "mathlib")?
-    let seen = Set.new<u64>()
+    out.matched_perf = playable.len()
+    let cells = ids.len() * labels.len()
+    ensure(cells <= data.len(), "matrix_size")?
+    let seen = std.BitSet.with_capacity(cells)
     let rows = doc.field("results")?
     loop {
         let .Some(item) = rows.next_elem()? else { break }
         let sample = item.field("test")?.as_str()?
         let .Some(i) = ids.lookup(item.field("checker")?.as_str()?) else { fail Failure { label:"unknown_checker" } }
         let .Some(j) = targets.lookup(sample) else { fail Failure { label:"unknown_test" } }
-        ensure(seen.insert(i * labels.len() + j), "duplicate_verdict")?
+        let index = i * labels.len() + j
+        ensure(!seen.get(index), "duplicate_verdict")?
+        ensure(seen.set(index), "matrix_size")?
         let status = item.field("status")?.as_str()?
+        if sample == "mathlib" { scores[i].mathlib = status.clone() }
+        if perf[j] && ((labels[j] == "accept" && status == "accepted") || (labels[j] == "reject" && status == "rejected")) {
+            let n = arena_u64(item, "instructions")?
+            let r = arena_u64(item, "max_rss")?
+            if n is .Some(ticks) && r is .Some(rss) {
+                let sum = scores[i].matched_perf_instructions ?? 0
+                ensure(ticks <= std.u64.MAX - sum, "instruction_sum")?
+                scores[i].matched_perf_instructions = .Some(sum + ticks)
+                scores[i].matched_perf_max_rss = .Some(std.num.max(scores[i].matched_perf_max_rss ?? 0, rss))
+                scores[i].matched_perf_ok += 1
+            }
+        }
         if status == "accepted" {
             if labels[j] == "reject" { scores[i].false_accept += 1 }
             if sample == "mathlib" {
-                scores[i].instructions = item.field("instructions")?.as_u64()?
-                scores[i].max_rss = item.field("max_rss")?.as_u64()?
+                scores[i].instructions = arena_u64(item, "instructions")?
+                scores[i].max_rss = arena_u64(item, "max_rss")?
+                scores[i].virtual_s = arena_ratio(scores[i].instructions, .Some(ARENA_RATE))
+                if item.get_field("wall_time")? is .Some(w) && w.kind()? != .Null {
+                    let wall = w.as_f64()?
+                    ensure(wall >= 0.0, "wall_time")?
+                    scores[i].wall_s = .Some(wall)
+                }
             }
         } else if status == "rejected" {
             if labels[j] == "accept" { scores[i].false_reject += 1 }
@@ -124,30 +275,35 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>) -> ArenaBoard
             scores[i].declines += 1
         }
     }
-    ensure(seen.len() == ids.len() * labels.len(), "incomplete_matrix")?
-    let best = 0u64
-    for i in 1..scores.len() { if ahead(scores[i], scores[best]) { best = i } }
-    if ids.lookup("blood-lean") is .Some(i) { out.ours = .Some(scores[i].clone()) }
-    out.leader = scores[best].clone()
+    ensure(seen.count_ones() == cells, "incomplete_matrix")?
+    finish_board(mut out, mut scores)
+    out.standings = move scores
     out
+}
+
+pub fn arena_standings(file: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let playable = Vec.new<ArenaTask>()
+    std.json.encode(arena_board(file, mut playable)?)
 }
 
 pub fn arena_controls() -> str needs { std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let order: Vec<ArenaStanding> = [
-        ArenaStanding { checker:"clean", instructions:9 },
-        ArenaStanding { checker:"decline", instructions:9, declines:1 },
-        ArenaStanding { checker:"slow", instructions:10 },
+        ArenaStanding { checker:"clean", instructions:.Some(9) },
+        ArenaStanding { checker:"decline", instructions:.Some(9), declines:1 },
+        ArenaStanding { checker:"slow", instructions:.Some(10) },
         ArenaStanding { checker:"missing" },
-        ArenaStanding { checker:"incomplete", false_reject:1, instructions:1 },
-        ArenaStanding { checker:"unsound", false_accept:1, instructions:1 },
+        ArenaStanding { checker:"incomplete", false_reject:1, instructions:.Some(1) },
+        ArenaStanding { checker:"unsound", false_accept:1, instructions:.Some(1) },
     ]
     for i in 0..order.len() {
         for j in 0..order.len() { ensure(ahead(order[i], order[j]) == (i < j), "priority")? }
     }
     let fixture = r#"{"meta":{"git_revision":"sample","timestamp":"sample"},"checkers":[{"name":"blood-lean"}],"tests":[{"name":"mathlib","outcome":"accept","sha256":"a","size":1},{"name":"b","outcome":"reject","sha256":"b","size":1},{"name":"c","outcome":"either"}],"results":[{"checker":"blood-lean","test":"mathlib","status":"rejected"},{"checker":"blood-lean","test":"b","status":"accepted"},{"checker":"blood-lean","test":"c","status":"timeout"}]}"#
+    let playable = Vec.new<ArenaTask>()
     let files = Set.new<str>()
-    let score = score_matrix(fixture, "", files)?
+    let score = score_matrix(fixture, "", files, mut playable)?
     let .Some(ours) = score.ours else { fail Failure { label:"absent" } }
     ensure(ours.false_accept == 1 && ours.false_reject == 1 && ours.declines == 1 &&
            score.either == 1 && score.missing.len() == 2, "errors")?
@@ -163,7 +319,7 @@ pub fn arena_controls() -> str needs { std.sys.Fs }
     ]
     for (key, change, expected) in checks {
         let ok = try {
-            let _ = score_matrix(fixture.replace(key, change), "", files)?
+            let _ = score_matrix(fixture.replace(key, change), "", files, mut playable)?
             false
         } catch {
             Failure { label } => label == expected,
@@ -171,5 +327,7 @@ pub fn arena_controls() -> str needs { std.sys.Fs }
         }
         ensure(ok, expected)?
     }
-    "{\"order\":${order.len()*order.len()},\"matrix\":1,\"invalid\":${checks.len()}}"
+    board_controls()?
+    mac_controls()?
+    "{\"order\":${order.len()*order.len()},\"matrix\":4,\"mac\":true,\"invalid\":${checks.len()}}"
 }

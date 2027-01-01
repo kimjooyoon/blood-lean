@@ -1,0 +1,225 @@
+namespace blood_lean
+
+const ARENA_ROUNDS: u64 = 3
+
+@derive(std.Json)
+struct MacSamples {
+    checker: str,
+    exit: Vec<u8> = [],
+    wall_ns: Vec<u64> = [],
+    instructions: Vec<u64> = [],
+    max_rss: Vec<u64> = [],
+}
+
+@derive(std.Json)
+struct MacCase {
+    task: ArenaTask,
+    expected: u8,
+    samples: Vec<MacSamples> = [],
+}
+
+@derive(std.Json)
+struct MacStats {
+    checker: str,
+    executable_sha256: str,
+    revision: str,
+    same_official_revision: bool = false,
+    argv: Vec<str>,
+    correct: u64 = 0,
+    wall_ns: Option<u64> = .None,
+    instructions: Option<u64> = .None,
+    max_rss: Option<u64> = .None,
+    wall_over_ours: Option<f64> = .None,
+    instructions_over_ours: Option<f64> = .None,
+    rss_over_ours: Option<f64> = .None,
+}
+
+@derive(std.Json)
+struct MacBoard {
+    official: bool = false,
+    command: str = "make -s -f bench/arena/Makefile compare",
+    source_sha256: str,
+    results_sha256: str,
+    computer: str,
+    system: str,
+    compiler: str,
+    flags: str = "--release --opt 3 --lto full --offline",
+    repetitions: u64 = ARENA_ROUNDS,
+    scope: str = "SHA256-matched compare-perf inputs, whole exports, separate processes, up to 8 workers",
+    order: str = "round-robin per case, rotate by case and repetition",
+    wall_ns: str = "sum of per-case median elapsed ns including process and time -l wrapper",
+    instructions: str = "sum of per-case median arm64 instructions retired, /usr/bin/time -l",
+    max_rss: str = "largest process maximum resident set size in bytes over all repetitions",
+    complete_only: bool = true,
+    tests: u64,
+    rows: Vec<MacStats> = [],
+    cases: Vec<MacCase> = [],
+}
+
+priv fn arena_exe(name: str) -> str fails { Failure } {
+    match name {
+        "blood-lean" => ".build/blood-lean-arena",
+        "leaner" | "blean" => ".build/arena-peers/$name",
+        _ => fail Failure { label:"checker_exe" },
+    }
+}
+
+priv fn mac_argv(name: str, file: str) -> Vec<str> fails { Failure } {
+    let exe = arena_exe(name)?
+    match name {
+        "leaner" => [move exe, "check", file.clone(), "--threads", "8", "--whole", "--max-depth", "20000", "--allow-all-axioms"],
+        "blean" => [move exe, "native", "-j", "8", file.clone()],
+        _ => [move exe, file.clone()],
+    }
+}
+
+priv fn read_counter(output: str, suffix: str) -> u64 fails { Failure } {
+    let value = 0u64
+    for line in output.lines() {
+        if line.ends_with(suffix) { value = std.num.parse_u64(line[..line.len() - suffix.len()].trim()) ?? 0 }
+    }
+    ensure(value > 0, "missing_counter $suffix")?
+    value
+}
+
+priv fn sample_process(mut samples: MacSamples, path: str)
+    needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let cmd = std.sys.command("/usr/bin/time")
+    cmd.args.push("-l")
+    for arg in mac_argv(samples.checker, path)? { cmd.args.push(arg.clone()) }
+    std.sys.timeout(mut cmd, 180_000_000_000)
+    let t = std.perf.now_ns()
+    let run = std.sys.Process.run_status(cmd)?
+    let elapsed = std.perf.now_ns() - t
+    let .Code { code } = run.status else { fail Failure { label:"interrupted ${samples.checker} $path" } }
+    samples.exit.push(code)
+    samples.wall_ns.push(elapsed)
+    samples.max_rss.push(read_counter(run.stderr, " maximum resident set size")?)
+    samples.instructions.push(read_counter(run.stderr, " instructions retired")?)
+}
+
+priv fn reduce_mac(mut row: MacStats, cases: Vec<MacCase>, pos: u64) fails { Failure } {
+    let ticks = 0u64
+    let peak = 0u64
+    let elapsed = 0u64
+    for entry in cases {
+        let trial = entry.samples[pos]
+        ensure(trial.checker == row.checker && trial.exit.len() == ARENA_ROUNDS &&
+               trial.wall_ns.len() == ARENA_ROUNDS && trial.instructions.len() == ARENA_ROUNDS &&
+               trial.max_rss.len() == ARENA_ROUNDS, "trial_count")?
+        let ok = true
+        for code in trial.exit { if code != entry.expected { ok = false } }
+        if !ok { continue }
+        row.correct += 1
+        for r in 0..ARENA_ROUNDS {
+            ensure(trial.max_rss[r] > 0 && trial.wall_ns[r] > 0 && trial.instructions[r] > 0, "missing_counter")?
+            peak = std.num.max(peak, trial.max_rss[r])
+        }
+        let duration = median(trial.wall_ns)
+        let retired = median(trial.instructions)
+        ensure(duration <= std.u64.MAX - elapsed && retired <= std.u64.MAX - ticks, "counter_overflow")?
+        elapsed += duration
+        ticks += retired
+    }
+    if row.correct == cases.len() && row.correct > 0 {
+        row.wall_ns = .Some(elapsed)
+        row.instructions = .Some(ticks)
+        row.max_rss = .Some(peak)
+    }
+}
+
+priv fn case_peak(s: MacSamples) -> u64 {
+    let top = 0u64
+    for n in s.max_rss { top = std.num.max(top, n) }
+    top
+}
+
+priv fn mac_tsv(board: MacBoard) -> str {
+    let buf = "checker\tcorrect\twall_ms\tinstructions\tpeak_MiB\twall_over_blood_lean\tinstructions_over_blood_lean\trss_over_blood_lean\tslower_cases_than_blood_lean\thigher_rss_cases_than_blood_lean\tcompiler\n"
+    for i in 0..board.rows.len() {
+        let r = board.rows[i]
+        buf.push("${r.checker}\t${r.correct}/${board.tests}\t${arena_fixed(arena_ratio(r.wall_ns, .Some(1000000)))}")
+        buf.push("\t${arena_number(r.instructions)}\t${arena_fixed(arena_ratio(r.max_rss, .Some(1048576)))}")
+        buf.push("\t${arena_fixed(r.wall_over_ours)}\t${arena_fixed(r.instructions_over_ours)}\t${arena_fixed(r.rss_over_ours)}")
+        if i == 0 || !r.wall_over_ours.is_some() { buf.push("\t\t\t${arena_cell(board.compiler)}\n"); continue }
+        let slower = 0u64
+        let larger = 0u64
+        for item in board.cases {
+            if median(item.samples[i].wall_ns) > median(item.samples[0].wall_ns) { slower += 1 }
+            if case_peak(item.samples[i]) > case_peak(item.samples[0]) { larger += 1 }
+        }
+        buf.push("\t$slower\t$larger\t${arena_cell(board.compiler)}\n")
+    }
+    move buf
+}
+
+priv fn arena_mac(board: ArenaBoard, playable: Vec<ArenaTask>) -> MacBoard
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Failure } {
+    ensure(!playable.is_empty(), "no_matched_perf")?
+    let cpu = invoke("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"], 0)?.trim()
+    let system = invoke("/usr/bin/sw_vers", ["-productVersion"], 0)?.trim()
+    let compiler = invoke(".tools/blood/blood", ["--version"], 0)?.trim()
+    let source = source_key()?
+    let mac = MacBoard { source_sha256:source.clone(), results_sha256:board.results_sha256.clone(),
+                         tests:playable.len(), computer:move cpu, system:"macOS $system arm64", compiler:move compiler }
+    let peers = arena_peers()?
+    let primary = "blood-lean"
+    mac.rows.push(MacStats { checker:primary.clone(), revision:move source, argv:mac_argv(primary, "FILE")?,
+                             executable_sha256:file_key(arena_exe(primary)?)? })
+    for pin in peers {
+        let same = false
+        for r in board.standings {
+            if r.checker == pin.checker && (r.url ?? "") == pin.url && (r.rev ?? "") == pin.rev { same = true }
+        }
+        mac.rows.push(MacStats { checker:pin.checker.clone(), revision:pin.rev.clone(), same_official_revision:same,
+                                 argv:mac_argv(pin.checker, "FILE")?, executable_sha256:file_key(arena_exe(pin.checker)?)? })
+    }
+    let count = mac.rows.len()
+    ensure(count == ARENA_ROUNDS, "rotation")?
+    for k in 0..playable.len() {
+        let item = playable[k]
+        let path = "$ARENA_ARCHIVE/${item.file}"
+        ensure(file_key(path)? == item.sha256, "input_changed")?
+        let entry = MacCase { task:item.clone(), expected:if item.file.starts_with("good/") { 0 } else { 1 } }
+        for row in mac.rows { entry.samples.push(MacSamples { checker:row.checker.clone() }) }
+        for round in 0..ARENA_ROUNDS {
+            for j in 0..count {
+                let pos = (j + round + k) % count
+                sample_process(mut entry.samples[pos], path)?
+            }
+        }
+        ensure(file_key(path)? == item.sha256, "input_changed")?
+        mac.cases.push(move entry)
+    }
+    for pos in 0..count {
+        ensure(file_key(arena_exe(mac.rows[pos].checker)?)? == mac.rows[pos].executable_sha256, "binary_changed")?
+    }
+    finish_mac(mut mac.rows, mac.cases)?
+    move mac
+}
+
+priv fn finish_mac(mut rows: Vec<MacStats>, cases: Vec<MacCase>) fails { Failure } {
+    for pos in 0..rows.len() {
+        reduce_mac(mut rows[pos], cases, pos)?
+        rows[pos].wall_over_ours = arena_ratio(rows[pos].wall_ns, rows[0].wall_ns)
+        rows[pos].instructions_over_ours = arena_ratio(rows[pos].instructions, rows[0].instructions)
+        rows[pos].rss_over_ours = arena_ratio(rows[pos].max_rss, rows[0].max_rss)
+    }
+}
+
+pub fn arena_compare(file: str, dest: str) -> str
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let playable = Vec.new<ArenaTask>()
+    let board = arena_board(file, mut playable)?
+    let local = arena_mac(board, playable)?
+    let official = official_tsv(board)
+    let table = mac_tsv(local)
+    std.sys.write_text("$dest/standings.json", "${std.json.encode(board)}\n")?
+    std.sys.write_text("$dest/official.tsv", official)?
+    std.sys.write_text("$dest/mac.json", "${std.json.encode(local)}\n")?
+    std.sys.write_text("$dest/mac.tsv", table)?
+    std.sys.write_text("$dest/cases.tsv", mac_breakdown(local)?)?
+    "$official\n$table"
+}

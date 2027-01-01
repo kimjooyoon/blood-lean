@@ -1,8 +1,8 @@
 include Makefile
 
 STANDINGS := .build/blood-lean-standings
-export FILE
-.PHONY: standings controls
+export FILE CHECKER
+.PHONY: standings table compare controls peers snapshot cases local-inputs checker verify
 $(STANDINGS): $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/Makefile $(wildcard bench/arena/*.blood)
 	@set -eu; root=$$PWD; mkdir -p .build; temp=$$(mktemp -d .build/standings.XXXXXXXX); \
 	trap 'rm -rf "$$temp"' EXIT; \
@@ -10,11 +10,52 @@ $(STANDINGS): $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/Makefile $(wildcard benc
 	cp bench/arena/*.blood "$$temp/src/"; \
 	(cd "$$temp" && "$$root/$(BLOOD)" build blood_lean.standings.main --release --opt 1 --offline -o "$$root/$@") >&2
 
-standings: $(STANDINGS) .build/arena-2027-01-01/sha256
-	@set -eu; if test -n "$$FILE"; then exec $(STANDINGS) "$$FILE"; fi; \
-	temp=$$(mktemp .build/arena-results.XXXXXXXX); trap 'rm -f "$$temp"' EXIT; \
-	curl -fsSL --retry 2 --max-time 90 --max-filesize 67108864 'https://arena.lean-lang.org/results.json' -o "$$temp"; \
-	$(STANDINGS) "$$temp"
+PEERS := .build/arena-peers
+OUT := .build/arena-compare
+
+$(PEERS)/sha256: bench/arena/compilers.lock bench/arena/peers.sh $(BLOOD)
+	@sh bench/arena/peers.sh >&2
+
+peers: $(PEERS)/sha256
+	@cd $(PEERS) && shasum -a 256 -c sha256 >&2
+
+local-inputs:
+	@$(MAKE) -s $(ARENA_BIN) .build/arena-2027-01-01/sha256 >&2
+
+compare snapshot: local-inputs peers
+standings table compare snapshot: $(STANDINGS)
+	@set -eu; temp=$$(mktemp -d .build/arena-board.XXXXXXXX); trap 'rm -rf "$$temp"' EXIT; \
+	input=$${FILE:-}; if test -z "$$input"; then \
+		input="$$temp/results.json"; \
+		curl -fsSL --retry 2 --max-time 90 --max-filesize 67108864 'https://arena.lean-lang.org/results.json' -o "$$input"; \
+	fi; \
+	case "$@" in \
+		standings) $(STANDINGS) "$$input" ;; \
+		table) $(STANDINGS) --table "$$input" ;; \
+		compare|snapshot) \
+			$(STANDINGS) --compare "$$input" "$$temp"; \
+			mkdir -p $(OUT); \
+			if test -n "$${FILE:-}"; then cp "$$input" "$$temp/results.json"; fi; \
+			mv "$$temp/results.json" "$(OUT)/results.json"; \
+			for f in standings.json official.tsv mac.tsv mac.json cases.tsv; do mv "$$temp/$$f" "$(OUT)/$$f"; done; \
+			if test "$@" = snapshot; then \
+				cp $(OUT)/standings.json bench/; \
+				cp $(OUT)/official.tsv $(OUT)/mac.tsv $(OUT)/mac.json $(OUT)/cases.tsv bench/arena/; \
+			fi ;; \
+	esac
+
+cases: $(STANDINGS)
+	@data=bench/arena/mac.json; if test -f "$(OUT)/mac.json"; then data=$(OUT)/mac.json; fi; \
+	$(STANDINGS) --cases "$${FILE:-$$data}"
+
+checker: $(STANDINGS)
+	@$(STANDINGS) --checker "$${CHECKER:-blood-lean}"
+
+verify: $(STANDINGS) controls
+	@set -eu; if test -n "$${FILE:-}"; then \
+	    tmp=$$(mktemp .build/replay.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; \
+	    $(STANDINGS) "$$FILE" >"$$tmp"; cmp "$$tmp" bench/standings.json; \
+	fi; $(STANDINGS) --verify
 
 controls: $(STANDINGS)
 	@$(STANDINGS) --controls

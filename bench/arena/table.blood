@@ -1,0 +1,38 @@
+namespace blood_lean
+
+priv fn arena_number(v: Option<u64>) -> str {
+    if v is .Some(n) { "$n" } else { "" }
+}
+
+priv fn arena_fixed(v: Option<f64>) -> str {
+    let .Some(x) = v else { return "" }
+    let n = (x * 1000.0 + 0.5).to_u64()
+    let d = n % 1000 + 1000
+    "${n / 1000}.${"$d"[1..]}"
+}
+
+priv fn arena_cell(s: str) -> str {
+    let text = s.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+    for prefix in ["=", "+", "-", "@"] {
+        if text.trim().starts_with(prefix) { return "'$text" }
+    }
+    move text
+}
+
+priv fn official_tsv(board: ArenaBoard) -> str {
+    let buf = "rank\tchecker\tlanguage\tversion\tblood\tthreads\tfalse_accept\tfalse_reject\tdeclines\tmathlib\tvirtual_s\twall_s\tpeak_MiB\ttime_over_leader\trss_over_leader\ttime_over_blood_lean\trss_over_blood_lean\tmatched_perf\tperf_instructions\tperf_peak_MiB\tsnapshot_utc\n"
+    for r in board.standings {
+        buf.push("${r.rank}\t${arena_cell(r.checker)}\t${arena_cell(r.language)}\t${arena_cell(r.version ?? "")}\t${r.blood ?? ""}\t${arena_number(r.threads)}")
+        buf.push("\t${r.false_accept}\t${r.false_reject}\t${r.declines}\t${r.mathlib}\t${arena_fixed(r.virtual_s)}\t${arena_fixed(r.wall_s)}")
+        buf.push("\t${arena_fixed(arena_ratio(r.max_rss, .Some(1048576)))}\t${arena_fixed(r.time_over_leader)}\t${arena_fixed(r.rss_over_leader)}")
+        buf.push("\t${arena_fixed(r.time_over_ours)}\t${arena_fixed(r.rss_over_ours)}\t${r.matched_perf_ok}/${board.matched_perf}")
+        buf.push("\t${arena_number(r.matched_perf_instructions)}\t${arena_fixed(arena_ratio(r.matched_perf_max_rss, .Some(1048576)))}\t${arena_cell(board.timestamp)}\n")
+    }
+    move buf
+}
+
+pub fn arena_table(file: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let playable = Vec.new<ArenaTask>()
+    official_tsv(arena_board(file, mut playable)?)
+}
