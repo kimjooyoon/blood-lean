@@ -16,8 +16,13 @@ jobs:
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
       - run: sh bench/arena/build.sh pgo
       - run: |
-          set -eu
-          sh scripts/arena.sh 2027-01-01
+          set -eux
+          bsd=$(nix shell github:NixOS/nixpkgs/ff8c1669a92f2e940794464130164ea73ed8c9a6#libarchive -c which bsdtar)
+          mkdir -p "$RUNNER_TEMP/bsd"
+          ln -s "$bsd" "$RUNNER_TEMP/bsd/tar"
+          export PATH="$RUNNER_TEMP/bsd:$PATH"
+          tar --version
+          sh -x scripts/arena.sh 2027-01-01
           export IN=.build/arena-2027-01-01/good/init-prelude.ndjson
           sh -c 'exec .build/round/arena "$IN"'
           export IN=.build/arena-2027-01-01/bad/bad-prelude/forged-bool-swapped-beq-false.ndjson
