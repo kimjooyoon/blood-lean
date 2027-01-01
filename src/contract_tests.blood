@@ -33,7 +33,7 @@ test "agent graph" {
     }
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
-    assert seen.contains("surface") && seen.contains("controls")
+    assert seen.contains("surface") && seen.contains("controls") && seen.contains("imports")
     assert seen.contains("minimum") && seen.contains("witnesses")
     assert seen.contains("defeq") && seen.contains("math")
     assert seen.contains("implementation") && seen.contains("preludes")
@@ -161,4 +161,23 @@ test "minimum witness cover versus all subsets" {
             assert union == 7 && chosen.len() == optimum
         }
     }
+}
+
+test "registered alternatives require a proof and a matching syntax node" {
+    let command = SurfaceRow { command: "check", line: 1, root: "", kinds: ["other"], alternatives: [], outputs: [] }
+    let proof = SurfaceRow { command: "theorem", line: 2, root: "T", kinds: ["node"],
+        alternatives: [TacticAlt { kind: "stub", parser: "node" }, TacticAlt { kind: "bad", parser: "absent" }], outputs: [] }
+    let index = SurfaceIndex { lean: "test", roots: ["T"], rows: [move command,move proof] }
+    assert imported_proof(index, "other")? is .None
+    for k in ["node","stub"] {
+        let .Some(hit) = imported_proof(index, k)? else { assert false; continue }
+        assert hit.kind == k && hit.root == "T" && hit.parser == "node"
+    }
+    let rejected = try {
+        let _ = imported_proof(index, "bad")?
+        false
+    } catch {
+        Failure { label } => label == "alternative_node bad",
+    }
+    assert rejected
 }

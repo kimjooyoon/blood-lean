@@ -355,7 +355,13 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
     for row in plan.selected {
         for k in row.kinds { let _ = linked.insert(k.clone()) }
     }
-    let phases: Vec<str> = ["remaining","proof","commands","linked","direct","unobserved"]
+    let paired = Set.new<str>()
+    let aliases = Set.new<str>()
+    for item in spec.paired {
+        let _ = paired.insert(item.kind.clone())
+        if item.parser != item.kind { let _ = aliases.insert(item.kind.clone()) }
+    }
+    let phases: Vec<str> = ["remaining","proof","commands","linked","direct","unobserved","paired","installed"]
     let tests = controls()?
     for c in tests { if !phases.contains(c.phase) { phases.push(c.phase.clone()) } }
     ensure(phases.contains(view), "view")?
@@ -365,6 +371,7 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
     let imported = 0u64
     let proof = 0u64
     let commands = 0u64
+    let installed = 0u64
     let missing = 0u64
     let open = 0u64
     let total = 0u64
@@ -379,6 +386,7 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
             else if linked.contains(kind) { imported += 1; "linked" }
             else if spec.proof.contains(kind) { proof += 1; "proof" }
             else if spec.commands.contains(kind) { commands += 1; "commands" }
+            else if aliases.contains(kind) { installed += 1; "installed" }
             else {
                 missing += 1
                 for c in tests {
@@ -386,7 +394,11 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
                 } else { open += 1; "unobserved" }
             }
         if view == "remaining" {
-            if phase == "direct" || phase == "linked" || phase == "proof" || phase == "commands" { continue }
+            if phase == "direct" || phase == "linked" || phase == "proof" || phase == "commands" || phase == "installed" { continue }
+        } else if view == "paired" {
+            if !paired.contains(kind) { continue }
+        } else if view == "import" {
+            if phase != "import" && !paired.contains(kind) { continue }
         } else if view != phase { continue }
         total += 1
         if total <= offset || rows.len() >= (if route == "all" { 6 } else { 4 }) || room == 0 { continue }
@@ -405,5 +417,5 @@ priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
     let key = if view == "remaining" { "missing" } else { "kinds" }
     let next = if offset < total && rows.len() < total - offset { "${offset + rows.len()}" } else { "null" }
     let head = "{\"category\":\"$category\",\"route\":\"$route\",\"view\":\"$view\",\"offset\":$offset,\"next\":$next,\"total\":$total"
-    "$head,\"direct\":$direct,\"linked\":$imported,\"proof\":$proof,\"commands\":$commands,\"remaining\":$missing,\"unobserved\":$open,\"$key\":${std.json.encode(rows)},\"phase\":${std.json.encode(modes)},\"first_handler\":${std.json.encode(handlers)}}"
+    "$head,\"direct\":$direct,\"linked\":$imported,\"proof\":$proof,\"commands\":$commands,\"installed\":$installed,\"remaining\":$missing,\"unobserved\":$open,\"$key\":${std.json.encode(rows)},\"phase\":${std.json.encode(modes)},\"first_handler\":${std.json.encode(handlers)}}"
 }

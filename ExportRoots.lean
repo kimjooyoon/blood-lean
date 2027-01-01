@@ -367,6 +367,14 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
     roots := roots ++ names
     let kinds := (visitSyntax cmd {}).toList.toArray.qsort Name.quickLt
     let keys := kinds.map Name.toString
+    let mut alternatives := #[]
+    if !root.isEmpty then
+      for parser in kinds do
+        if let some t := Parser.Tactic.Doc.alternativeOfTactic env parser then
+          unless (env.getModuleIdxFor? parser).isSome && Parser.Tactic.Doc.isTactic env parser &&
+              Parser.Tactic.Doc.isTactic env t do throw <| IO.userError s!"tactic metadata {parser}"
+          alternatives := alternatives.push <| Json.mkObj [
+            ("parser", toJson parser.toString), ("kind", toJson t.toString)]
     let mut outputs := #[]
     if root.isEmpty then
       for m in msgs.toList do
@@ -374,7 +382,8 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
           let txt := (← m.data.toString).trimAscii.toString
           outputs := outputs.push ((txt.splitOn "\n").headD "")
     rows := rows.push <| Json.mkObj [("root", toJson root), ("line", toJson line),
-      ("command", toJson cmd.getKind.toString), ("kinds", toJson keys), ("outputs", toJson outputs)]
+      ("command", toJson cmd.getKind.toString), ("kinds", toJson keys), ("outputs", toJson outputs),
+      ("alternatives", Json.arr alternatives)]
   unless !roots.isEmpty && roots.toList.eraseDups.length == roots.size do throw <| IO.userError "surface roots"
   let index := Json.mkObj [("lean", toJson versionString), ("roots", toJson (roots.map Name.toString)),
     ("rows", Json.arr rows)]

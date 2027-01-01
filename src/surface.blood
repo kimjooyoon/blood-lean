@@ -12,7 +12,21 @@ struct CommandResult {
 }
 
 @derive(std.Json)
+struct TacticAlt {
+    kind: str,
+    parser: str,
+}
+
+@derive(std.Json)
+struct ImportedProof {
+    kind: str,
+    parser: str,
+    root: str,
+}
+
+@derive(std.Json)
 struct SurfaceSpec {
+    paired: Vec<ImportedProof>,
     proof: Vec<str>,
     commands: Vec<str>,
     messages: Vec<CommandResult>,
@@ -24,6 +38,7 @@ struct SurfaceRow {
     line: u64,
     root: str,
     kinds: Vec<str>,
+    alternatives: Vec<TacticAlt>,
     outputs: Vec<str>,
 }
 
@@ -85,6 +100,30 @@ priv fn surface_snapshot() -> Snapshot
     fixture_snapshot(stream_witness(file, file_key(file)?)?, false)?
 }
 
+priv fn imported_proof(index: SurfaceIndex, kind: str) -> Option<ImportedProof> fails { Failure } {
+    for row in index.rows {
+        if row.root.is_empty() { continue }
+        if row.kinds.contains(kind) {
+            return .Some(ImportedProof { kind: kind.clone(), parser: kind.clone(), root: row.root.clone() })
+        }
+        for alt in row.alternatives {
+            if alt.kind != kind { continue }
+            ensure(alt.parser != kind && row.kinds.contains(alt.parser), "alternative_node $kind")?
+            return .Some(ImportedProof { kind: kind.clone(), parser: alt.parser.clone(), root: row.root.clone() })
+        }
+    }
+    .None
+}
+
+priv fn surface_proof(row: SurfaceRow) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, Failure, leaner.KernelError } {
+    let snap = surface_snapshot()?
+    let .Some(i) = lookup(snap, row.root) else { fail Failure { label: "surface_root" } }
+    ensure(negative_cases(mut snap.env, [i])? == 1, "surface_mutant")?
+    "{\"mode\":\"kernel\",\"file\":\"tests/Surface.lean\",\"line\":${row.line},\"root\":${std.json.encode(row.root)},\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}"
+}
+
 priv fn surface_unit(tmp: str, query: str) -> Option<str>
     needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
@@ -94,7 +133,25 @@ priv fn surface_unit(tmp: str, query: str) -> Option<str>
         let actual = std.json.decode<Vec<Control>>(raw)?
         ensure(actual.len() == 1 && std.json.encode(actual[0]) == std.json.encode(c), "control_mismatch")?
         if c.phase == "axiom" { policy_control("$tmp/$query.ndjson", c.expect)? }
-        return .Some("{\"status\":\"matched\",\"control\":${std.json.encode(c)}}")
+        let result = "{\"status\":\"matched\",\"control\":${std.json.encode(c)}"
+        if c.phase == "import" {
+            let index = std.json.decode<SurfaceIndex>(std.sys.Fs.read_text("$SURFACE/index.json")?)?
+            let spec = std.json.decode<SurfaceSpec>(std.sys.Fs.read_text(SURFACE_SPEC)?)?
+            let found = imported_proof(index, query)?
+            for link in spec.paired {
+                if link.kind != query { continue }
+                let .Some(hit) = found else { fail Failure { label: "missing_imported_proof $query" } }
+                ensure(std.json.encode(hit) == std.json.encode(link), "imported_proof_drift $query")?
+                for row in index.rows {
+                    if row.root == link.root {
+                        return .Some("$result,\"parser\":${std.json.encode(link.parser)},\"proof\":${surface_proof(row)?}}")
+                    }
+                }
+                fail Failure { label: "missing_imported_root" }
+            }
+            ensure(found is .None, "unexpected_imported_proof $query")?
+        }
+        return .Some("$result}")
     }
     let index = std.json.decode<SurfaceIndex>(std.sys.Fs.read_text("$SURFACE/index.json")?)?
     for proof in [true, false] {
@@ -113,10 +170,7 @@ priv fn surface_unit(tmp: str, query: str) -> Option<str>
                 }
                 return .Some("{\"mode\":\"cached_elaboration\",\"file\":\"tests/Surface.lean\",\"line\":$line,\"command\":${std.json.encode(row.command)},\"outputs\":${std.json.encode(row.outputs)}}")
             }
-            let snap = surface_snapshot()?
-            let .Some(i) = lookup(snap, row.root) else { fail Failure { label: "surface_root" } }
-            ensure(negative_cases(mut snap.env, [i])? == 1, "surface_mutant")?
-            return .Some("{\"mode\":\"kernel\",\"file\":\"tests/Surface.lean\",\"line\":$line,\"root\":${std.json.encode(row.root)},\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}")
+            return .Some(surface_proof(row)?)
         }
     }
     .None
@@ -160,10 +214,18 @@ priv fn surface() -> str
     ensure(std.json.encode(cached) == std.json.encode(tests), "controls_stale")?
     let classified = Set.new<str>()
     let counts = Diagnostics {}
+    let paired = Vec.new<ImportedProof>()
+    let aliases = Set.new<str>()
     for c in tests {
         ensure(classified.insert(c.kind.clone()), "duplicate_control")?
         match c.phase {
-            "import" => { counts.imports += 1 },
+            "import" => {
+                counts.imports += 1
+                if imported_proof(index, c.kind)? is .Some(hit) {
+                    if hit.parser != c.kind { let _ = aliases.insert(c.kind.clone()) }
+                    paired.push(hit.clone())
+                }
+            },
             "deprecated" => { counts.deprecated += 1 },
             "unimplemented" => { counts.unimplemented += 1 },
             "grammar" => { ensure(c.kind == c.expect, "parser_kind")?; counts.grammar += 1 },
@@ -182,11 +244,14 @@ priv fn surface() -> str
             _ => { fail Failure { label: "unknown_phase" } },
         }
     }
+    ensure(std.json.encode(paired) == std.json.encode(spec.paired), "import_pairs")?
     let present = Vec.new<str>()
     let other = Vec.new<str>()
     let direct = 0u64
     let imported = 0u64
     let controls_seen = 0u64
+    let installed = 0u64
+    let overlap = 0u64
     let remaining = 0u64
     let registry = Set.new<str>()
     for cat in ["command","term","tactic"] {
@@ -197,8 +262,12 @@ priv fn surface() -> str
             ensure(registry.insert(kind.clone()), "duplicate_registration")?
             if item.field("seen")?.as_bool()? { direct += 1 }
             else if linked.contains(kind) { imported += 1 }
-            else if proof.contains(kind) { present.push(kind.clone()) }
+            else if proof.contains(kind) {
+                if classified.contains(kind) { overlap += 1 }
+                present.push(kind.clone())
+            }
             else if commands.contains(kind) { other.push(kind.clone()) }
+            else if aliases.contains(kind) { installed += 1 }
             else if classified.contains(kind) { controls_seen += 1 }
             else { remaining += 1 }
         }
@@ -207,11 +276,12 @@ priv fn surface() -> str
     other.sort()
     ensure(std.json.encode(present) == std.json.encode(spec.proof) && std.json.encode(other) == std.json.encode(spec.commands), "surface_drift")?
     ensure(direct == plan.stats.direct && imported == plan.stats.extra && registry.len() == plan.stats.registered
-        && controls_seen == tests.len(), "registry_count")?
+        && controls_seen + paired.len() == tests.len() && installed == aliases.len()
+        && installed + overlap == paired.len(), "registry_count")?
     let total = direct + imported + present.len() + other.len()
-    ensure(total + controls_seen + remaining == registry.len(), "registry_partition")?
+    ensure(total + installed + controls_seen + remaining == registry.len(), "registry_partition")?
     ensure(remaining == 0, "missing_syntax_cases $remaining")?
     let scope = "Init command/term/tactic kinds, one primary observation per registration, no claim of semantic completeness"
-    let syntax = "{\"scope\":\"$scope\",\"registered\":${registry.len()},\"golden\":$direct,\"linked\":$imported,\"new_proof\":${present.len()},\"new_command\":${other.len()},\"positive\":$total,\"controls_only\":$controls_seen,\"unobserved\":$remaining}"
-    "{\"source_sha256\":\"${file_key("tests/Surface.lean")?}\",\"export_sha256\":\"${file_key("$SURFACE/kernel.ndjson")?}\",\"roots\":${ids.len()},\"checked\":${snap.count},\"theorems\":$theorems,\"rejected_mutants\":${oracle.mutants},\"pairs\":${std.json.encode(pairs)},\"command_outputs\":${outputs.len()},\"syntax\":$syntax,\"controls\":${std.json.encode(counts)}}"
+    let syntax = "{\"scope\":\"$scope\",\"registered\":${registry.len()},\"golden\":$direct,\"linked\":$imported,\"new_proof\":${present.len()},\"new_command\":${other.len()},\"positive\":$total,\"installed_alternative\":$installed,\"controls_only\":$controls_seen,\"unobserved\":$remaining}"
+    "{\"source_sha256\":\"${file_key("tests/Surface.lean")?}\",\"export_sha256\":\"${file_key("$SURFACE/kernel.ndjson")?}\",\"roots\":${ids.len()},\"checked\":${snap.count},\"theorems\":$theorems,\"rejected_mutants\":${oracle.mutants},\"pairs\":${std.json.encode(pairs)},\"command_outputs\":${outputs.len()},\"syntax\":$syntax,\"import_pairs\":{\"matched\":${paired.len()},\"same_parser\":$overlap,\"alternative\":$installed},\"controls\":${std.json.encode(counts)}}"
 }

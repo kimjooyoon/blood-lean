@@ -1,5 +1,8 @@
 import Lean.Elab.Tactic.Basic
 import Lean.Elab.Command
+import Std.Tactic.Do
+import Std.Internal.Do
+import Std.Tactic.BVDecide
 
 namespace Surface
 
@@ -290,4 +293,90 @@ run_meta do
   | Nat.succ n => unless n == k do throwError "nat"
   | _ => throwError "match"
 run_elab pure ()
+theorem bvNeutral (n : BitVec 8) : n + 0 = n := by bv_normalize
+theorem bvOr (n : BitVec 6) : n ||| n = n := by bv_decide
+theorem bvHint (n : BitVec 5) : n &&& n = n := by bv_decide?
+
+section
+open Std.Do
+
+theorem project (P Q : SPred [Nat]) : Q ∧ P ⊢ₛ P ∧ Q := by
+  mstart
+  mintro h
+  mcases h with ⟨q, p⟩
+  mrefine ⟨p, q⟩
+
+theorem retain (P Q : SPred [Nat]) : P ⊢ₛ Q → (P ∨ Q) ∧ (Q ∨ P) := by
+  mintro _ h
+  mclear h
+  mrename_i p
+  mconstructor
+  · mleft; massumption
+  · mright; mexact p
+
+theorem rotate (P Q : SPred [Nat]) : Q ⊢ₛ P → P ∧ Q := by
+  mintro q p
+  mrevert p
+  mintro h
+  mrefine ⟨h, q⟩
+
+theorem retainState (P : SPred [Nat]) (x y : Nat) : ⌜x = y⌝ ∧ P ⊢ₛ P := by
+  mintro hp
+  mframe
+  massumption
+
+theorem transform (P Q : SPred [Nat]) : (Q → P) ⊢ₛ Q → P ∧ Q := by
+  mintro f q
+  mhave p : P := by mspecialize f q; mexact f
+  mreplace f : Q := by mexact q
+  mrefine ⟨p, f⟩
+
+theorem useRule (P Q : SPred [Nat]) (f : ⊢ₛ Q → P) : Q ⊢ₛ P ∨ Q := by
+  mintro q
+  mspecialize_pure f q => p
+  mleft
+  mexact p
+
+theorem witness (ψ : Nat → SPred [Nat]) (n : Nat) : ψ (n + n) ⊢ₛ ∃ x, ψ (x + x) := by
+  mintro h
+  mexists n
+
+theorem absurdPred (P : SPred [Nat]) : ⌜False⌝ ⊢ₛ P ∧ P := by
+  mintro h
+  mexfalso
+  mexact h
+
+theorem purePred (n k : Nat) : (⌜n = k⌝ : SPred [Nat]) ⊢ₛ ⌜k = n⌝ := by
+  mintro h
+  mpure h
+  mpure_intro
+  exact h.symm
+
+theorem stopPred (n : Nat) : (⌜n = 0⌝ : SPred []) ⊢ₛ ⌜0 = n⌝ := by
+  mstart
+  mstop
+  mleave
+  intro h
+  exact h.symm
+
+theorem stepSpec (x : Nat) :
+    ⦃⌜True⌝⦄ (pure (x + 2) : Id Nat) ⦃⇓ r => ⌜r = x + 2⌝⦄ := by
+  mintro _
+  mspec
+  all_goals grind
+
+set_option mvcgen.warning false in
+theorem stepVC (n : Nat) :
+    ⦃fun k => ⌜k = n⌝⦄ (get : StateM Nat Nat) ⦃⇓ r k => ⌜r = n ∧ k = r⌝⦄ := by
+  mvcgen
+  all_goals grind
+
+end
+
+open Std.Internal.Do
+set_option mvcgen.warning false in
+theorem stepVC2 (n : Nat) :
+    ⦃fun k => k = n⦄ (set (n + 2) : StateM Nat Unit) ⦃fun _ k => k = n + 2⦄ := by
+  vcgen with finish
+
 end Surface
