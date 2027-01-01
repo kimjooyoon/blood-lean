@@ -13,9 +13,13 @@ if test -z "${BLOOD_LEAN_NIX:-}" && command -v nix >/dev/null; then
     BLOOD_LEAN_NIX=1 exec nix --extra-experimental-features 'nix-command flakes' shell \
         "$packages#clang" "$packages#lld" -c sh bench/arena/build.sh
 fi
-test "$(clang -dumpversion | cut -d. -f1)" -ge 16
-command -v ld.lld >/dev/null
-export BLOOD_CC="$(command -v clang)"
+cc=$(command -v clang)
+ld=$(command -v ld.lld)
+major=$("$cc" -dumpversion | cut -d. -f1)
+test "$major" -ge 16
+"$cc" --version
+"$ld" --version
+"$ld" --version | grep -Eq "^LLD $major\\."
 version=0.0.29
 digest=9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083
 mkdir -p .build
@@ -29,5 +33,11 @@ mkdir "$stage/kit"
 tar -xzf "$stage/blood.tar.gz" -C "$stage/kit"
 "$stage/kit/blood" --version
 sh scripts/kernel.sh
+cat > "$stage/clang" <<EOF
+#!/bin/sh
+exec "$cc" --ld-path="$ld" -Wno-unused-command-line-argument "\$@"
+EOF
+chmod +x "$stage/clang"
+export BLOOD_CC="$PWD/$stage/clang"
 "$stage/kit/blood" build blood_lean.arena.main --release --opt 3 --lto full --offline -o "$stage/blood-lean-arena"
 mv "$stage/blood-lean-arena" .build/blood-lean-arena
