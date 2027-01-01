@@ -1,0 +1,86 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct ArenaReplay {
+    official: bool = false,
+    pr: u64 = 691,
+    entry_head: str,
+    entry_sha256: str,
+    submitted_rev: str,
+    submitted_binary_sha256: str,
+    local_source_sha256: str,
+    local_binary_sha256: str,
+    platform: str = "macOS arm64",
+    compiler: str,
+    results_sha256: str,
+    snapshot: str,
+    scope: str,
+    archive_inputs_sha256: str = "",
+    archive_decisions_sha256: str = "",
+    extras: Vec<ArenaTask> = [],
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    excluded_either: u64,
+    processes: u64 = 0,
+}
+
+priv fn replay_input(paths: Vec<str>, file: str, expected: u8, mut result: ArenaReplay)
+    needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    for exe in paths {
+        let _ = invoke(exe, [file.clone()], expected)?
+        result.processes += 1
+    }
+    if expected == 0 { result.accepted += 1 } else { result.rejected += 1 }
+}
+
+pub fn arena_replay(stage: str, scope: str, head: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(scope == "replay" || scope == "replay-archive", "replay_scope")?
+    let base = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
+    let entry = "$stage/entry.yaml"
+    let rev = entry_rev(std.sys.Fs.read_text(entry)?)?
+    let paths: Vec<str> = ["$stage/pr/.build/blood-lean-arena", arena_exe("blood-lean")?]
+    let r = ArenaReplay { entry_head:head.clone(), entry_sha256:file_key(entry)?, submitted_rev:move rev,
+        submitted_binary_sha256:file_key(paths[0])?, local_source_sha256:source_key()?,
+        local_binary_sha256:file_key(paths[1])?, compiler:invoke(".tools/blood/blood", ["--version"], 0)?.trim(),
+        results_sha256:base.results_sha256.clone(), snapshot:base.revision.clone(), scope:scope.clone(),
+        excluded_either:base.either }
+    let original = std.sys.Fs.read_text("bench/arena.json")?
+    let arch = std.json.Cursor.new(original)
+    ensure(arch.field("src_sha256")?.as_str()? == r.local_source_sha256 && base.changed == 0 &&
+           base.matched_bad == base.bad && base.matched_good + base.missing.len() == base.good, "replay_source")?
+    let inputs = std.crypto.Sha256.new()
+    let verdicts = std.crypto.Sha256.new()
+    let seen = Set.new<str>()
+    for key in std.sys.Fs.read_text("$ARENA_ARCHIVE/list")?.lines() {
+        ensure((key.starts_with("good/") || key.starts_with("bad/")) && !key.contains("..") &&
+               key.ends_with(".ndjson") && seen.insert(key.clone()), "replay_path")?
+        let expected = if key.starts_with("good/") { 0u8 } else { 1u8 }
+        let file = "$ARENA_ARCHIVE/$key"
+        inputs.update("${file_key(file)?}  $key\n")
+        replay_input(paths, file, expected, mut r)?
+        verdicts.update("$key $expected\n")
+    }
+    r.archive_inputs_sha256 = hex32(inputs.finish())
+    r.archive_decisions_sha256 = hex32(verdicts.finish())
+    ensure(r.accepted == base.matched_good && r.rejected == base.matched_bad &&
+           r.archive_inputs_sha256 == arch.field("input_sha256")?.as_str()? &&
+           r.archive_decisions_sha256 == arch.field("outcome_sha256")?.as_str()?, "replay_archive")?
+    if scope == "replay" {
+        for task in base.missing {
+            let key = "good/${task.name}.ndjson"
+            ensure(!task.name.contains("..") && seen.insert(key.clone()), "replay_duplicate")?
+            let dir = "$stage/input"
+            let _ = invoke("sh", ["bench/arena/replay-input.sh", task.name.clone(), dir.clone()], 0)?
+            let file = "$dir/$key"
+            ensure(file_key(file)? == task.sha256, "replay_input ${task.name}")?
+            replay_input(paths, file, 0, mut r)?
+            std.sys.Fs.remove(file)?
+            r.extras.push(ArenaTask { file:move key, sha256:task.sha256.clone() })
+        }
+        ensure(r.accepted == base.good && r.rejected == base.bad, "replay_incomplete")?
+    }
+    ensure(r.processes == 2 * (r.accepted + r.rejected) && file_key(paths[0])? == r.submitted_binary_sha256 &&
+           file_key(paths[1])? == r.local_binary_sha256 && r.local_source_sha256 == source_key()?, "replay_build")?
+    "${std.json.encode(r)}\n"
+}

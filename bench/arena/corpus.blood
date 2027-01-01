@@ -1,6 +1,6 @@
 namespace blood_lean
 
-priv fn extra_suites() -> Vec<str> { ["reachability","cedar","con-leche","cslib","mathlib"] }
+priv fn extra_suites() -> Vec<str> { ["reachability","cedar","con-leche","cslib","mathlib","navier-stokes-euler"] }
 
 pub fn arena_corpus(file: str, root: str, dest: str) -> str
     needs { std.sys.Fs, std.sys.Process }

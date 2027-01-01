@@ -101,8 +101,10 @@ entry:
 	@sh bench/arena/entry.sh
 
 export CORPUS_DIR LEAN_ARENA_BIN
-LIBRARIES := cedar con-leche cslib mathlib
-.PHONY: prepare-math
+LIBRARIES := cedar con-leche cslib mathlib navier-stokes-euler
+.PHONY: prepare-math prepare-navier
+prepare-navier:
+	@sh bench/arena/library.sh --prepare navier-stokes-euler
 prepare-math:
 	@sh bench/arena/library.sh --prepare cslib mathlib
 .PHONY: corpus coverage local-table bottleneck memory-table export-corpus reachability $(LIBRARIES)
@@ -187,3 +189,24 @@ layout-archive: $(PHASES) .build/arena-2027-01-01/sha256
 
 verify-layout: $(PHASES) .build/arena-2027-01-01/sha256
 	@$(PHASES) --layout-archive | cmp - bench/arena/layout.json
+
+.PHONY: replay replay-archive replay-inputs
+replay-inputs: $(EXPORT)
+	@set -eu; dir=$$(mktemp -d .build/replay-input.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
+	sh bench/arena/reachability.sh >&2; \
+	for module in cedar con-leche; do \
+	    if ! test -f .build/arena-library/good/$$module.ndjson.gz; then \
+	        sh bench/arena/library.sh "$$module" "$$dir" >&2; rm "$$dir/good/$$module.ndjson"; \
+	    fi; \
+	done; \
+	if ! test -f .build/arena-library/good/cslib.ndjson.zst || ! test -f .build/arena-library/good/mathlib.ndjson.zst; then \
+	    sh bench/arena/library.sh --prepare cslib mathlib >&2; \
+	fi; \
+	if ! test -f .build/arena-library/good/navier-stokes-euler.ndjson.zst; then \
+	    sh bench/arena/library.sh --prepare navier-stokes-euler >&2; \
+	fi
+
+replay: replay-inputs
+replay replay-archive: local-inputs $(STANDINGS)
+	@sh bench/arena/replay.sh "$(STANDINGS)" "$@"

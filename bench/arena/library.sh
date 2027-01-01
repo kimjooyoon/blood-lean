@@ -18,6 +18,32 @@ verify() {
         exit 1
     }
 }
+rc2_runtime() (
+    ref=$1
+    test "$(lean --githash)" = 5045d0056413266e57c625dcd7c365b10e377c52
+    stable=$(lean --print-prefix)
+    mkdir "$work/runtime"
+    cd "$work/runtime"
+    "$bin/llvm-ar" x "$stable/lib/lean/libleanrt.a" static.c.o
+    verify f75c255f051dd1bded57f4a9753b168618b3b7fee19542825e736cc3de9de29b static.c.o
+    curl -fsSL --retry 3 "https://codeload.github.com/leanprover/lean4/tar.gz/$ref" |
+        tar -xf - --strip-components 1 "lean4-$ref/src/*/*.h" "lean4-$ref/src/util/shell.cpp" "lean4-$ref/src/githash.h.in"
+    find src -type f | LC_ALL=C sort | xargs shasum -a 256 > sources
+    verify bc8b16ca2caccbc1fabf7922e1d199ce3ef37bb691a64a977277085d7be5bacc sources
+    sed "s/@GIT_SHA1@/$ref/" src/githash.h.in >src/githash.h
+    /usr/bin/clang++ -std=c++17 -arch arm64 -DLEAN_MULTI_THREAD -DLEAN_EXPORTING -DNDEBUG -O3 \
+        -I"$work/kit/include" -Isrc -c src/util/shell.cpp -o shell.o
+    lib=$work/kit/lib
+    cp "$lib/lean/libleanrt.a" .
+    "$bin/llvm-ar" rcs libleanrt.a static.c.o
+    test "$("$bin/llvm-ar" t libleanrt.a | grep -c '^static.c.o$')" = 1
+    /usr/bin/clang++ -arch arm64 -dynamiclib -Wl,-install_name,@rpath/libleanshared.dylib -o libleanshared.dylib shell.o \
+        -Wl,-force_load,"$lib/lean/libInit.a" -Wl,-force_load,"$lib/lean/libStd.a" -Wl,-force_load,"$lib/lean/libLean.a" \
+        -Wl,-force_load,"$lib/lean/libleancpp.a" -Wl,-force_load,"$work/runtime/libleanrt.a" \
+        "$lib/libuv.a" "$lib/libgmp.a" "$lib/libssl.a" "$lib/libcrypto.a" -framework CoreFoundation -framework CoreServices -framework Security
+    mv libleanrt.a libleanshared.dylib "$lib/lean/"
+    "$bin/lake" --version >&2
+)
 release() {
     file=lean-$1-darwin_aarch64.tar.zst
     if test ! -x "$work/kit/bin/lean";then
@@ -28,6 +54,9 @@ release() {
         rm "$work/kit.zst"
     fi
     bin=$work/kit/bin
+    if test "$1" = 4.34.0-rc2 && test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27; then
+        rc2_runtime "$4" >&2
+    fi
     export PATH="$bin:$PATH"
     unset LEAN_PATH LEAN_SYSROOT
     test "$("$bin/lean" --githash)" = "$4"
@@ -120,10 +149,7 @@ public import LeanExport.Parse
     "$bin/lean" -c Packed.c Packed.lean
     "$bin/leanc" -O3 Packed.c -lLeanExport -o "$bin/pkexport"
 )
-prepare_math() {
-    release 4.38.0-rc1 712685066 f16296629bec3c2e4d782f3b095fef57724ec5e4d8d78baef1bea84831b7cd15 4b0b4e960f459d46bcc702df65fcda065cba602f
-    fetch "$work/lib" https://github.com/leanprover-community/mathlib4 59eeb892afd065d2c2235b764388c2ea2f47e00b
-    fetch_packages "$work/lib" d3835660c8c4fc3b03a7f788ed1814a0b702185e113c4177c7e0b96e0c9b2476
+cached_math() {
     export LEAN_NUM_THREADS=4 MATHLIB_NO_CACHE_ON_UPDATE=1 MATHLIB_CACHE_DIR="$work/cache"
     (
         cd "$work/lib"
@@ -134,6 +160,12 @@ prepare_math() {
         rm -r "$work/cache"
         shrink_kit
     )
+}
+prepare_math() {
+    release 4.38.0-rc1 712685066 f16296629bec3c2e4d782f3b095fef57724ec5e4d8d78baef1bea84831b7cd15 4b0b4e960f459d46bcc702df65fcda065cba602f
+    fetch "$work/lib" https://github.com/leanprover-community/mathlib4 59eeb892afd065d2c2235b764388c2ea2f47e00b
+    fetch_packages "$work/lib" d3835660c8c4fc3b03a7f788ed1814a0b702185e113c4177c7e0b96e0c9b2476
+    cached_math
 }
 emit_math() (
     writer=$bin/leanexport
@@ -158,6 +190,59 @@ emit_math() (
     esac
     LEAN_ABORT_ON_PANIC=1 "$bin/lake" env "$writer" "$@"
 )
+pack_setup() (
+    cd "$work/repo/.lake/build/ir"
+    find . -type f ! -flags +compressed -name '*.setup.json' -size +256k -print >"$work/unpacked"
+    while IFS= read -r name; do
+        if test -f "${name%.setup.json}.c.hash"; then printf '%s\n' "$name"; fi
+    done <"$work/unpacked" >"$work/completed"
+    test -s "$work/completed" || exit 0
+    mkdir "$work/packing"
+    bsdtar --format cpio -cf - -T "$work/completed" | ditto -x --hfsCompression - "$work/packing"
+    while IFS= read -r name; do
+        cmp "$name" "$work/packing/$name"
+        mv "$work/packing/$name" "$name"
+    done <"$work/completed"
+    rm -r "$work/packing"
+)
+emit_navier() (
+    release 4.34.0-rc2 561804668 ca79a92a15c56d0270d9cdba936a07933efd14a7de635b55b09801979ce73909 6a10ac8c22beadecabdbb0919c2b50214762f91d
+    fetch "$work/repo" https://github.com/openai/NavierStokesAndEuler f9e8bc5b38b6e212696e8a30e3e91517af887bbd
+    verify 5ec1dc8e009008d0efb9601cd38f6ba54e753fd538b0e5f8c3e6c5ec72ee1e09 "$work/repo/lake-manifest.json"
+    fetch "$work/lib" https://github.com/leanprover-community/mathlib4 85e3a25e006c35636f0e53b0e9296caca2685bc0
+    fetch_packages "$work/lib" 01a0b70423ec138224f7cb8863204f176e718091cb58fb42fab21f1ec4d8cf75
+    (
+        cd "$work/repo"
+        mkdir -p .lake/packages
+        jq -r '.packages[]|[.name,.url,.rev]|@tsv' lake-manifest.json >"$work/links"
+        while read -r name url rev; do
+            case "$name" in
+                mathlib) ln -s "$work/lib" .lake/packages/mathlib ;;
+                Comparator|lean4export) fetch ".lake/packages/$name" "$url" "$rev" ;;
+                *) ln -s "$work/lib/.lake/packages/$name" ".lake/packages/$name" ;;
+            esac
+            test "$(git -C ".lake/packages/$name" rev-parse HEAD)" = "$rev"
+        done <"$work/links"
+    )
+    cached_math
+    export LEAN_NUM_THREADS=3
+    cd "$work/repo"
+    printf 'import NavierStokes.ComparatorSolution\nimport Euler.Solution\n' >NavierStokes/Arena.lean
+    "$bin/lake" build lean4export >&2
+    "$bin/lake" build NavierStokes.Arena | (
+        n=0
+        while IFS= read -r line; do
+            printf '%s\n' "$line" >&2
+            case "$line" in
+                *" Built "*) n=$((n + 1)); if test "$((n % 64))" = 0; then pack_setup; fi ;;
+            esac
+        done
+    )
+    writer=$work/repo/.lake/packages/lean4export/.lake/build/bin/lean4export
+    LEAN_ABORT_ON_PANIC=1 "$bin/lake" env "$writer" NavierStokes.Arena -- \
+        NavierStokes.Comparator.navier_stokes_breakdown_R3 NavierStokes.Comparator.navier_stokes_breakdown_periodic \
+        Euler.euler_breakdown_R3 Euler.exists_compact_smooth_euler_singularity
+)
 arena=af4cbec9706232708f9f113970d0c1cf4160cef3
 cache_dir=$root/.build/arena-library/good
 mkdir -p "$cache_dir"
@@ -165,16 +250,27 @@ lookup() {
     jq -er --arg rev "$arena" --arg n "$1" 'select(.revision==$rev)|.missing[]|select(.name==$n)|[.sha256,.size]|@tsv' "$root/bench/standings.json"
 }
 large_inputs() (
+    if test "$#" -gt 1; then
+        case " $* " in
+            *" navier-stokes-euler "*)
+                for n in "$@"; do large_inputs "$n"; done
+                exit 0 ;;
+        esac
+    fi
     command -v zstd >/dev/null
     work=$(mktemp -d "$root/.build/lean-library.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT
     for suite in "$@"; do
-        case "$suite" in cslib|mathlib) ;; *) exit 2 ;; esac
+        case "$suite" in cslib|mathlib|navier-stokes-euler) ;; *) exit 2 ;; esac
         cache=$cache_dir/$suite.ndjson.zst
         expected=$(lookup "$suite"|cut -f1)
         if ! test -f "$cache"; then
-            if ! test -x "$work/kit/bin/lean"; then prepare_math; fi
-            emit_math "$suite" | zstd -q -T1 -3 -c >"$work/$suite.zst"
+            if test "$suite" = navier-stokes-euler; then
+                emit_navier | zstd -q -T1 -3 -c >"$work/$suite.zst"
+            else
+                if ! test -x "$work/kit/bin/lean"; then prepare_math; fi
+                emit_math "$suite" | zstd -q -T1 -3 -c >"$work/$suite.zst"
+            fi
             got=$(zstd -qdc "$work/$suite.zst" | shasum -a 256 | cut -d' ' -f1)
             test "$got" = "$expected" || { printf '{"error":"export_hash","name":"%s","sha256":"%s"}\n' "$suite" "$got" >&2; exit 1; }
             mv "$work/$suite.zst" "$cache"
@@ -194,7 +290,7 @@ fi
 name=$1
 case "$name" in
     cedar|con-leche) ext=gz ;;
-    mathlib|cslib) ext=zst; large_inputs "$name" ;;
+    mathlib|cslib|navier-stokes-euler) ext=zst; large_inputs "$name" ;;
     *) exit 2 ;;
 esac
 entry=$(lookup "$name")
