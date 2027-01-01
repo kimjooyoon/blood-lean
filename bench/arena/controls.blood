@@ -14,7 +14,7 @@ priv fn board_controls() needs { std.sys.Fs }
         labels.push("{\"name\":\"$name\",\"outcome\":\"accept\",\"sha256\":\"a\",\"size\":42}")
         for j in 0..3 {
             if j > 0 { rows.push(",") }
-            let checker = if j == 0 { candidates.clone() } else if j == 1 { "\"blood-lean\"" } else { "\"dnf\"" }
+            let checker = if j == 0 { candidates } else if j == 1 { "\"blood-lean\"" } else { "\"dnf\"" }
             let status = if j == 2 && i == 0 { "error" } else { "accepted" }
             let ticks = if j == 0 { 6000000000u64 } else { 12000000000u64 }
             let rss = if j == 0 { 4096u64 } else { 2048u64 }
@@ -31,6 +31,11 @@ priv fn board_controls() needs { std.sys.Fs }
            (ours.wall_s ?? 0.0) == 9.5 && (ours.time_over_leader ?? 0.0) == 2.0 &&
            (ours.rss_over_leader ?? 0.0) == 0.5 && (board.leader.time_over_ours ?? 0.0) == 0.5 &&
            (board.leader.rss_over_ours ?? 0.0) == 2.0 && !ours.matched_perf_instructions.is_some(), "ratios")?
+    let pinned = data.replace("\"version\":null", "\"language\":\"blood\",\"rev\":\"$PR691_REV\",\"url\":\"$CHECKER_URL\"")
+    let present = score_matrix(pinned, "", files, mut playable)?
+    let other = score_matrix(pinned.replace(PR691_REV, "next"), "", files, mut playable)?
+    ensure((present.standings[1].blood ?? "") == PR691_BLOOD && !other.standings[1].blood.is_some() &&
+           !ours.blood.is_some(), "submitted_compiler")?
     let dnf = board.standings[2]
     ensure(dnf.rank == 3 && dnf.declines == 1 && dnf.mathlib == "error" &&
            !dnf.virtual_s.is_some() && !dnf.max_rss.is_some() && !dnf.time_over_ours.is_some(), "no_finish")?

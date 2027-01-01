@@ -1,10 +1,10 @@
 suite	checker	trials	status	max_rss_bytes	peak_footprint_bytes
-cslib	blood-lean	3	correct	3020898304	3063287528
+cslib	blood-lean	3	correct	3071737856	3072397032
 cslib	leaner	3	error	NA	NA
-cslib	blean	3	correct	1838530560	1838746456
-mathlib	blood-lean	3	correct	3933683712	6729227440
+cslib	blean	3	correct	1830928384	1831144280
+mathlib	blood-lean	3	correct	5229330432	6798270240
 mathlib	leaner	3	error	NA	NA
-mathlib	blean	3	correct	3828269056	4139357368
-navier-stokes-euler	blood-lean	3	correct	2171305984	2175290008
+mathlib	blean	3	correct	3997827072	4140766392
+navier-stokes-euler	blood-lean	3	correct	2170912768	2170800768
 navier-stokes-euler	leaner	3	error	NA	NA
-navier-stokes-euler	blean	3	correct	1819607040	1819790120
+navier-stokes-euler	blean	3	correct	1840480256	1840696152

@@ -1,4 +1,4 @@
 checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	slower_cases_than_blood_lean	higher_rss_cases_than_blood_lean	compiler	false_accept	false_reject	declined	error	mixed
-blood-lean	1/1	1493.176	23458104075	1254.891	1.000	1.000	1.000			blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)	0	0	0	0	0
+blood-lean	1/1	1402.854	23281778223	1256.219	1.000	1.000	1.000			blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)	0	0	0	0	0
 leaner	0/1									blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)	0	0	0	1	0
-blean	1/1	1292.864	62707112444	1037.000	0.866	2.673	0.826	0	0	blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)	0	0	0	0	0
+blean	1/1	1109.652	62533220458	1034.641	0.791	2.686	0.824	0	0	blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)	0	0	0	0	0

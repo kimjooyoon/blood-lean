@@ -1,6 +1,8 @@
 namespace blood_lean
 
 const ARENA_ARCHIVE: str = ".build/arena-2027-01-01"
+const PR691_REV: str = "7dcca38378cc3c7acce8625c9ece306f94be1681"
+const PR691_BLOOD: str = "0.0.29"
 const ARENA_RATE: u64 = 6_000_000_000
 
 @derive(std.Json)
@@ -183,6 +185,7 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>, mut playable: Ve
     let meta = doc.field("meta")?
     let people = doc.field("checkers")?
     let pins = arena_peers()?
+    pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:PR691_REV, blood:PR691_BLOOD })
     let ids = Map.new<str,u64>()
     let scores = Vec.new<ArenaStanding>()
     loop {

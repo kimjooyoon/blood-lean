@@ -1,4 +1,4 @@
 file	expected_exit	checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	sha256	status	exit_codes
-good/mathlib.ndjson	0	blood-lean	true	14468.704	169469236221	3774.719	1.000	1.000	1.000	69b9d2463f562f5aef126a74b64629fe55922370edccbbf00540c9c25a46c290	correct	[0,0,0]
+good/mathlib.ndjson	0	blood-lean	true	12172.812	163883442271	4605.750	1.000	1.000	1.000	69b9d2463f562f5aef126a74b64629fe55922370edccbbf00540c9c25a46c290	correct	[0,0,0]
 good/mathlib.ndjson	0	leaner	false							69b9d2463f562f5aef126a74b64629fe55922370edccbbf00540c9c25a46c290	error	[101,101,101]
-good/mathlib.ndjson	0	blean	true	9218.167	232639862537	3320.047	0.637	1.373	0.880	69b9d2463f562f5aef126a74b64629fe55922370edccbbf00540c9c25a46c290	correct	[0,0,0]
+good/mathlib.ndjson	0	blean	true	9255.475	233100051608	3784.656	0.760	1.422	0.822	69b9d2463f562f5aef126a74b64629fe55922370edccbbf00540c9c25a46c290	correct	[0,0,0]

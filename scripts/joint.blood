@@ -151,6 +151,8 @@ fn Joint.encode(mut p: Joint, env: Env) -> bool {
     p.buf.len() <= PIN_SIZE
 }
 
+const LEAN_439_20261220: str = "4.39.0-nightly-2026-12-20"
+const JOINT_39: str = "8d7b65721d7800aa575b2a0bd85aa6d9085e8089551260c6ff17c5d735384e00"
 const JOINT_31: str = "143351207d5cdbc62f688a30e742e2d7f959b14142c6baaec37e041eb89c7645"
 const JOINT_32: str = "b25b83ee1b98343303354d2af89d77ee8280b0e90c1c958ec44c36a2a5004384"
 
@@ -158,7 +160,8 @@ fn joint_pin(env: Env) -> bool {
     let k = env.known
     let v31 = env.format_version == "3.1.0" && env.lean_version == "4.34.1"
     let v32 = env.format_version == "3.2.0" && env.lean_version == "4.38.0-rc1"
-    if (!v31 && !v32) || !env.regions.list.is_empty() || env.bare_apps ||
+    let v39 = env.format_version == "3.2.0" && env.lean_version == LEAN_439_20261220
+    if (!v31 && !v32 && !v39) || !env.regions.list.is_empty() || env.bare_apps ||
         env.find_decl_id(k.string_ty) == NONE_U32 || env.find_decl_id(k.string_of_list) == NONE_U32 ||
         env.find_decl_id(k.char_of_nat) == NONE_U32 { return false }
     let p = Joint.new()
@@ -166,6 +169,24 @@ fn joint_pin(env: Env) -> bool {
     if v31 {
         p.names.len() == 233 && p.buf.len() == 27531 && std.enc.hex_32(std.crypto.sha256(p.buf.view_of())) == JOINT_31
     } else {
-        p.names.len() == 207 && p.buf.len() == 23463 && std.enc.hex_32(std.crypto.sha256(p.buf.view_of())) == JOINT_32
+        p.names.len() == 207 && p.buf.len() == 23463 && std.enc.hex_32(std.crypto.sha256(p.buf.view_of())) == (if v39 { JOINT_39 } else { JOINT_32 })
     }
+}
+
+pub fn audit_manifest(env: Env) -> u64 needs { Pages } fails { KernelError } {
+    let w = Window.new(env)
+    let count = 0u64
+    for decl in env.decls {
+        let name = decl.name
+        let label = env.name_to_str(name)
+        if primitive_digest(label, env.format_version, env.lean_version).is_empty() { continue }
+        let ref = PrimitiveClosure { bytes:std.bytes.Bytes.new(), queue:[], seen:Set.new<u32>() }
+        let pass = PreludePass {}
+        if !primitive_reference(mut w, env, name, false, mut ref) || !pass.accept(env, name, false) ||
+           !same_encoding(ref.bytes.view_of(), pass.output.view_of()) || ref.queue != pass.queue {
+            fail KernelError.make("ManifestMismatch", label)
+        }
+        count += 1
+    }
+    count
 }

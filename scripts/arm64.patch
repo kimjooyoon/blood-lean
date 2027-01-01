@@ -927,3 +927,31 @@
 @@ -1304 +1310 @@
 -            d = find_proj(mut copies, mut linked, last, expr_id(id).to_u64(), copy_id(e.c, xs[expr_index(e.c.to_u64())]), e.a, e.b)
 +            d = find_proj(xs, mut copies, mut linked, last, expr_id(id).to_u64(), copy_id(e.c, xs[expr_index(e.c.to_u64())]), e.a, e.b)
+@@ -1828,2 +1834,2 @@
+-                    if minor < 29 || minor > 38 {
+-                        fail KernelError.make("UnsupportedVersion", "supported Lean releases are 4.29 through 4.38")
++                    if minor < 29 || (minor > 38 && env.lean_version != LEAN_439_20261220) {
++                        fail KernelError.make("UnsupportedVersion", "expected Lean 4.29 through 4.38 or $LEAN_439_20261220")
+@@ -1883,0 +1890,3 @@
++    if env.lean_minor == 39 && env.format_version != "3.2.0" {
++        fail KernelError.make("UnsupportedVersion", "Lean 4.39 requires export format 3.2.0")
++    }
+--- a/src/primitive_manifest.blood
++++ b/src/primitive_manifest.blood
+@@ -43,0 +44,16 @@
++    if format == "3.2.0" && version == LEAN_439_20261220 {
++        if name == "ByteArray" { return "689ca08d44f3a90849dfe04ff27e4bec95d0c2e69707008fd32319399faf79bd" }
++        if name == "Nat.mod" { return "f02ff6d18818bbf8ba4132e412c3654fbb74f4bde9340eb67f26fa0e4585a5d7" }
++        if name == "UInt8.ofNat" { return "31b4442c54353ae2e45f8195d1372a6f1d34ff89524ec715edbd9caacb6913de" }
++        if name == "Nat.div" { return "89b13e693147deafad98d363947c5603d0ff773d1f974cc2223d46f1ab6334ef" }
++        if name == "String" { return "0d36c00f7531a1b7df1183d365908eaba9712be37f66defdd0d675dc2ce6f92b" }
++        if name == "Char.ofNat" { return "446bcef8e9255b0ea5f8465bde2832fe31ccd49cf7cf8f3f1afd4acb95298b55" }
++        if name == "String.ofList" { return "f4e6c3e752d5918e2667ba5d7729d8a3dce23505d960db392fadaffef3c3976b" }
++        if name == "Nat.shiftRight" { return "7f673de0d9072536ab4d05cc1e11bbc4909f955cad89ddf70c8ac15931f5b728" }
++        if name == "Nat.lor" { return "4b994b9a0ee784d3acf0b817b4abb43e83794c6bce084458b03d8881376367eb" }
++        if name == "Nat.land" { return "d0f3e618e5adcae192d75c6ed78ab42bcf5c4c52ebc0217c5964ad6d7a8f0f9f" }
++        if name == "ByteArray.size" { return "eb3d5ab99fff2d0991c9c09f6691f2744f5e4e79ef917de4e0d459468f331776" }
++        if name == "Nat.gcd" { return "01df317dc870af057ab3c8d7479d089d854dd705bfe894db4696d56028e5ac16" }
++        if name == "Nat.xor" { return "409fd631cd619a9209137b61f4ad60ef5cc57c44d6a1e8770a97b8c23d6eb1cc" }
++        if name == "ByteArray.getAsNat!" { return "c876a222ed2b95b72959e1fef2eccc24878d36967b88917dbeb70103e6cef4c5" }
++    }

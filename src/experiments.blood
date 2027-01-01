@@ -231,6 +231,13 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
         let env = if args.len() == 3 { leaner.parse_ndjson(std.sys.Fs.read(args[1])?)? } else { read_env(args[1])? }
         return std.json.encode(leaner.audit_branches(env, policy(1))?)
     }
+    if args.len() == 2 && args[0] == "pins" { return audit_pin(args[1])? }
+    if args.len() == 2 && args[0] == "manifest" {
+        let env = read_env(args[1])?
+        let count = leaner.audit_manifest(env)?
+        ensure(count > 0, "empty_manifest")?
+        return "{\"roots\":$count,\"format\":${std.json.encode(env.format_version)},\"lean\":${std.json.encode(env.lean_version)}}"
+    }
     if args.len() == 2 && args[0] == "preludes" {
         let env = read_env(args[1])?
         return std.json.encode(leaner.audit_preludes(env)?)

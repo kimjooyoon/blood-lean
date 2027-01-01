@@ -1,4 +1,4 @@
 file	expected_exit	checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	sha256	status	exit_codes
-good/navier-stokes-euler.ndjson	0	blood-lean	true	2356.085	33819209701	2083.922	1.000	1.000	1.000	632943fca6795d48bc13e703aabfaef39931f9445f1275d2150a44f4de7b55e6	correct	[0,0,0]
+good/navier-stokes-euler.ndjson	0	blood-lean	true	2180.535	33394245355	2072.406	1.000	1.000	1.000	632943fca6795d48bc13e703aabfaef39931f9445f1275d2150a44f4de7b55e6	correct	[0,0,0]
 good/navier-stokes-euler.ndjson	0	leaner	false							632943fca6795d48bc13e703aabfaef39931f9445f1275d2150a44f4de7b55e6	error	[101,101,101]
-good/navier-stokes-euler.ndjson	0	blean	true	12729.860	524228262718	1734.188	5.403	15.501	0.832	632943fca6795d48bc13e703aabfaef39931f9445f1275d2150a44f4de7b55e6	correct	[0,0,0]
+good/navier-stokes-euler.ndjson	0	blean	true	12446.318	521781673812	1749.625	5.708	15.625	0.844	632943fca6795d48bc13e703aabfaef39931f9445f1275d2150a44f4de7b55e6	correct	[0,0,0]

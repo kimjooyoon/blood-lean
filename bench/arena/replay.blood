@@ -35,15 +35,16 @@ priv fn replay_input(paths: Vec<str>, file: str, expected: u8, mut result: Arena
 
 pub fn arena_replay(stage: str, scope: str, head: str) -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
-    ensure(scope == "replay" || scope == "replay-archive", "replay_scope")?
+    ensure(scope == "replay" || scope == "replay-merged" || scope == "replay-archive", "replay_scope")?
     let base = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
     let entry = "$stage/entry.yaml"
     let rev = entry_rev(std.sys.Fs.read_text(entry)?)?
+    ensure(rev == PR691_REV && std.sys.Fs.read_text("$stage/pr/bench/arena/build.sh")?.contains("\nversion=$PR691_BLOOD\n"), "submitted_build")?
     let paths: Vec<str> = ["$stage/pr/.build/blood-lean-arena", arena_exe("blood-lean")?]
     let r = ArenaReplay { entry_head:head.clone(), entry_sha256:file_key(entry)?, submitted_rev:move rev,
         submitted_binary_sha256:file_key(paths[0])?, local_source_sha256:source_key()?,
         local_binary_sha256:file_key(paths[1])?, compiler:invoke(".tools/blood/blood", ["--version"], 0)?.trim(),
-        results_sha256:base.results_sha256.clone(), snapshot:base.revision.clone(), scope:scope.clone(),
+        results_sha256:base.results_sha256.clone(), snapshot:base.revision.clone(), scope:if scope == "replay-merged" { "replay" } else { scope.clone() },
         excluded_either:base.either }
     let original = std.sys.Fs.read_text("bench/arena.json")?
     let arch = std.json.Cursor.new(original)
@@ -66,7 +67,7 @@ pub fn arena_replay(stage: str, scope: str, head: str) -> str
     ensure(r.accepted == base.matched_good && r.rejected == base.matched_bad &&
            r.archive_inputs_sha256 == arch.field("input_sha256")?.as_str()? &&
            r.archive_decisions_sha256 == arch.field("outcome_sha256")?.as_str()?, "replay_archive")?
-    if scope == "replay" {
+    if scope != "replay-archive" {
         for task in base.missing {
             let key = "good/${task.name}.ndjson"
             ensure(!task.name.contains("..") && seen.insert(key.clone()), "replay_duplicate")?
@@ -82,5 +83,76 @@ pub fn arena_replay(stage: str, scope: str, head: str) -> str
     }
     ensure(r.processes == 2 * (r.accepted + r.rejected) && file_key(paths[0])? == r.submitted_binary_sha256 &&
            file_key(paths[1])? == r.local_binary_sha256 && r.local_source_sha256 == source_key()?, "replay_build")?
+    if scope == "replay-merged" { return replay_merged(stage, paths, r)? }
     "${std.json.encode(r)}\n"
+}
+
+@derive(std.Json)
+struct ReplayChange {
+    file: str,
+    sha256: str,
+    label_sha256: str,
+    submitted: str = "",
+    local: str = "",
+    expected: str = "reject",
+}
+
+@derive(std.Json)
+struct MergedReplay {
+    official: bool = false,
+    revision: str = "c6685e8bb0e1c6d368d36708b14fcda440ec6b01",
+    changes_sha256: str,
+    labeled: u64,
+    submitted_correct: u64,
+    submitted_declined: u64 = 0,
+    local_correct: u64,
+    processes: u64,
+    added: Vec<ReplayChange>,
+    base: ArenaReplay,
+}
+
+priv fn replay_merged(stage: str, paths: Vec<str>, replay: ArenaReplay) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
+    let digest = file_key("$stage/diff")?
+    ensure(replay.snapshot == "af4cbec9706232708f9f113970d0c1cf4160cef3" &&
+           digest == "614fb317c0fc30c98807ba32ff30e0de3e76ce6c4f27c9886735f01cac957964", "replay_diff")?
+    let count = replay.accepted + replay.rejected
+    let changes: Vec<ReplayChange> = [
+        ReplayChange { file:"bad-prelude/forged-list-utf8encode-false",
+            sha256:"9b01f931ead7eb7a3a7db6442c1960cb0f0f0b07cffc20cf2b91e74ad221e982",
+            label_sha256:"95b36148519ceb246f420b163b3c63cb49140e5b3d08ea92942d3408e6516cb4" },
+        ReplayChange { file:"bugs/let-slot-retry",
+            sha256:"04541933b054a695876291e812e30e75f63d9e4e0efd8a43da2d123ec21d2b9d",
+            label_sha256:"f033c06a200a96d448cbf7bbbc1465c12b82373664147907a1a06033a065b93d" },
+    ]
+    let report = MergedReplay { changes_sha256:move digest, labeled:count + changes.len(),
+        submitted_correct:count, local_correct:count, processes:replay.processes, added:[], base:replay.clone() }
+    for change in changes {
+        let name = change.file
+        let file = "$stage/$name.ndjson"
+        ensure(file_key(file)? == change.sha256 && file_key("$stage/$name.yaml")? == change.label_sha256, "replay_added")?
+        let cmd = std.sys.command(paths[0])
+        cmd.args = [file.clone()]
+        std.sys.timeout(mut cmd, 260_000_000_000)
+        let out = std.sys.Process.run_status(cmd)?
+        let row = change.clone()
+        if out.status == (.Code { code:1 }) {
+            row.submitted = "reject"
+            report.submitted_correct += 1
+        } else {
+            ensure(out.status == (.Code { code:2 }), "replay_submitted")?
+            row.submitted = "decline"
+            report.submitted_declined += 1
+        }
+        let _ = invoke(paths[1], [file.clone()], 1)?
+        ensure(file_key(file)? == change.sha256, "replay_added_changed")?
+        row.local = "reject"
+        report.local_correct += 1
+        report.processes += 2
+        report.added.push(move row)
+    }
+    ensure(report.processes == 2 * report.labeled && report.local_correct == report.labeled &&
+           file_key(paths[0])? == replay.submitted_binary_sha256 && file_key(paths[1])? == replay.local_binary_sha256 &&
+           source_key()? == replay.local_source_sha256, "replay_complete")?
+    "${std.json.encode(report)}\n"
 }

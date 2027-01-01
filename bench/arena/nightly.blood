@@ -1,0 +1,67 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct ReleaseCase {
+    task: str,
+    sha256: str,
+    decision: str,
+    code: str,
+    declarations: u64,
+    theorems: u64,
+    manifest: u64 = 0,
+}
+
+priv fn release_case(dir: str, spec: ReleaseCase) -> ReleaseCase
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let task = spec.task
+    let file = "$dir/$task.ndjson"
+    ensure(file_key(file)? == spec.sha256, "nightly_hash $task")?
+    let lab = ".build/blood-lean-lab"
+    let env = std.json.decode<EnvResult>(invoke(lab, ["arena-env",file.clone()], 0)?)?
+    ensure(env.decision == spec.decision && env.code == spec.code &&
+           env.checked == spec.declarations && env.theorems == spec.theorems, "nightly_check $task")?
+    let _ = invoke(arena_exe("blood-lean")?, [file.clone()], if spec.decision == "reject" { 1u8 } else { 0u8 })?
+    if spec.manifest != 0 {
+        let data = invoke(lab, ["manifest",file.clone()], 0)?
+        let manifest = std.json.Cursor.new(data)
+        ensure(manifest.field("roots")?.as_u64()? == spec.manifest && manifest.field("format")?.as_str()? == "3.2.0" &&
+               manifest.field("lean")?.as_str()? == "4.39.0-nightly-2026-12-20", "release_manifest")?
+    }
+    ensure(file_key(file)? == spec.sha256, "nightly_changed")?
+    spec.clone()
+}
+
+pub fn arena_nightly(dir: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let cases: Vec<ReleaseCase> = [
+        release_case(dir, ReleaseCase { task:"Probe", decision:"accept", code:"",
+            sha256:"c026082c968a11a6d770249e068b1c4aa4797e5ea197d4ad15db38b1a29a6b16",
+            declarations:7, theorems:2, manifest:0 })?,
+        release_case(dir, ReleaseCase { task:"Init.Prelude", decision:"accept", code:"",
+            sha256:"7b9305d6d8928acee7b316448909fcd50329b73a5f78d75ccab905b3df64a65d",
+            declarations:2296, theorems:164, manifest:24 })?,
+        release_case(dir, ReleaseCase { task:"Init", decision:"accept", code:"",
+            sha256:"5310644c570b740855a9c360718442a6607ff552ec41f89c52fb4e4d14cc252c",
+            declarations:68613, theorems:48266, manifest:31 })?,
+        release_case(dir, ReleaseCase { task:"let-slot-retry", decision:"reject", code:"TypeMismatch",
+            sha256:"04541933b054a695876291e812e30e75f63d9e4e0efd8a43da2d123ec21d2b9d",
+            declarations:0, theorems:0, manifest:0 })?,
+        release_case(dir, ReleaseCase { task:"forged-list-utf8encode-false", decision:"reject", code:"InvalidPrimitive",
+            sha256:"9b01f931ead7eb7a3a7db6442c1960cb0f0f0b07cffc20cf2b91e74ad221e982",
+            declarations:0, theorems:0, manifest:0 })?,
+    ]
+    let probe = std.sys.Fs.read_text("$dir/Probe.ndjson")?
+    let invalid = "$dir/control.ndjson"
+    for sample in [probe.replace("4.39.0-nightly-2026-12-20", "4.40.0"),
+                   probe.replace("4.39.0-nightly-2026-12-20", "4.39.0-nightly-2026-12-21"),
+                   probe.replace("3.2.0", "3.1.0")] {
+        ensure(sample != probe, "nightly_mutation")?
+        std.sys.write_text(invalid, sample)?
+        let _ = invoke(arena_exe("blood-lean")?, [invalid.clone()], 2)?
+    }
+    let controls = invoke(".build/blood-lean-lab", ["pins","$dir/Init.Prelude.ndjson"], 0)?
+    let pins = std.json.Cursor.new(controls)
+    ensure(pins.field("controls")?.field("rejected")?.as_u64()? == 356, "nightly_pins")?
+    let src = source_key()?
+    "{\"official\":false,\"source_sha256\":\"$src\",\"unsupported\":3,\"cases\":${std.json.encode(cases)},\"prelude\":${controls.trim()}}\n"
+}

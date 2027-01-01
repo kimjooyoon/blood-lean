@@ -28,7 +28,7 @@ fingerprint_leaner() (
 upgrade=0
 if test -d vendor/leaner; then
     current=$(fingerprint_leaner vendor/leaner)
-    prior=2388728a99eacab29d36e1568d320601654112a27a470c18c2207a73a95bcc3b
+    prior=9a29032d097c89425cda16576c9e7e85fc1e080cdb5967459f4a9d18ef004d3d
     if test "$current" = "$prior" || test "$current" = "$(fingerprint_leaner "$stage/lib")" ||
         { test -f vendor/.leaner-sha && test "$current" = "$(cat vendor/.leaner-sha)"; }; then
         upgrade=1
@@ -43,13 +43,13 @@ cp scripts/lanes.blood scripts/joint.blood scripts/restore.blood scripts/prelude
         mv "$f.tmp" "$f"
     done
 )
-expected=9a29032d097c89425cda16576c9e7e85fc1e080cdb5967459f4a9d18ef004d3d
+expected=f4d10f71f0441ca3192214f21002cb6e74f7e4881d03d43235094d815423e1e3
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1
 fi
 if test "$upgrade" = 1; then
-    for name in check parser hc expr big_nats regions primitives lanes joint restore preludes branches depth byte_array tc recursor inductive retained storage; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
+    for name in check parser hc expr big_nats regions primitives primitive_manifest lanes joint restore preludes branches depth byte_array tc recursor inductive retained storage; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
 fi
 if test -e vendor/leaner; then
     diff -r vendor/leaner "$stage/lib"

@@ -66,11 +66,11 @@ controls: $(STANDINGS)
 	@$(STANDINGS) --controls
 
 .PHONY: delta corpus-delta
-ARENA_BASE := 1888ebff59c4aa26c1c4b6a04c7f094cd4dadb7d
-ARENA_HASH := d7a46a3dc74c242aa36ba0872d068ff7a06027b7eaf5a9710777f80a71b723c5
+ARENA_BASE := ed8ac5cb1758f28db5a23ea22fdc65e2e4c8bffc
+ARENA_HASH := f85ebdea6912a980f815c62a24023eabf36fab566ae6e0e8670fcf1cd33250c8
 delta paired-archive verify-archive: ARENA_REPORT = mac.json
 corpus-delta paired verify-paired: ARENA_REPORT = corpus.json
-corpus-delta paired verify-paired: ARENA_HASH = 4a186cf06fb47a36a202dd5896c15828dc04842d07052cae155bc6cf41bc2be6
+corpus-delta paired verify-paired: ARENA_HASH = 0ccedbbe5183370a45ab05a2f76524f84cbe2c3af9a472cda7fbc8c22608ad18
 paired paired-archive: $(ARENA_BIN)
 paired-archive: .build/arena-2027-01-01/sha256
 .PHONY: paired paired-archive verify-paired verify-archive
@@ -190,7 +190,7 @@ layout-archive: $(PHASES) .build/arena-2027-01-01/sha256
 verify-layout: $(PHASES) .build/arena-2027-01-01/sha256
 	@$(PHASES) --layout-archive | cmp - bench/arena/layout.json
 
-.PHONY: replay replay-archive replay-inputs
+.PHONY: replay replay-merged replay-archive replay-inputs
 replay-inputs: $(EXPORT)
 	@set -eu; dir=$$(mktemp -d .build/replay-input.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
 	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
@@ -207,8 +207,8 @@ replay-inputs: $(EXPORT)
 	    sh bench/arena/library.sh --prepare navier-stokes-euler >&2; \
 	fi
 
-replay: replay-inputs
-replay replay-archive: local-inputs $(STANDINGS)
+replay replay-merged: replay-inputs
+replay replay-merged replay-archive: local-inputs $(STANDINGS)
 	@sh bench/arena/replay.sh "$(STANDINGS)" "$@"
 
 .PHONY: index verify-index index-time
@@ -224,3 +224,24 @@ index verify-index index-time: .build/arena-index/sha256 $(STANDINGS)
 	if test "$@" = verify-index; then $(STANDINGS) --index "$$dir" "" | cmp - bench/arena/index.json; \
 	elif test "$@" = index-time; then $(STANDINGS) --index-time "$$dir" "$${FILE:-.build/golden/kernel.ndjson}"; \
 	else $(STANDINGS) --index "$$dir" "$${FILE:-}"; fi
+
+.PHONY: nightly verify-nightly
+export LEAN_439_BIN
+nightly verify-nightly: $(LAB) $(ARENA_BIN) $(STANDINGS)
+	@set -eu; if test "$@" = nightly; then sh bench/arena/nightly.sh "$(STANDINGS)"; \
+	else sh bench/arena/nightly.sh "$(STANDINGS)" | cmp - bench/arena/nightly.json; fi
+
+.PHONY: published verify-published
+published verify-published: $(STANDINGS) .build/arena-2027-01-01/sha256
+	@set -eu; dir=$$(mktemp -d .build/published.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+	input=$${FILE:-}; cache=.build/arena-published; \
+	if test "$@" = verify-published && test -z "$$input" && test -s "$$cache/results.json"; then input=$$cache/results.json; fi; \
+	if test -z "$$input"; then \
+		curl -qfsSL --retry 2 --max-time 90 --max-filesize 67108864 https://arena.lean-lang.org/results.json -o "$$dir/results.json"; \
+	else cp "$$input" "$$dir/results.json"; fi; \
+	$(STANDINGS) --published "$$dir/results.json" "$$dir/published.tsv" > "$$dir/published.json"; \
+	if test "$@" = verify-published; then \
+		cmp "$$dir/published.json" bench/arena/published.json; cmp "$$dir/published.tsv" bench/arena/published.tsv; \
+	else \
+		mkdir -p "$$cache"; mv "$$dir/results.json" "$$cache/"; mv "$$dir"/published.* bench/arena/; cat bench/arena/published.json; \
+	fi

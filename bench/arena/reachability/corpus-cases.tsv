@@ -1,4 +1,4 @@
 file	expected_exit	checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	sha256	status	exit_codes
-good/reachability.ndjson	0	blood-lean	true	274.819	5631975138	626.391	1.000	1.000	1.000	31d06d90f2cd6037bb03f98c771304b0530132be514ea1c63b31f3c975fda065	correct	[0,0,0]
+good/reachability.ndjson	0	blood-lean	true	245.132	5607291303	662.250	1.000	1.000	1.000	31d06d90f2cd6037bb03f98c771304b0530132be514ea1c63b31f3c975fda065	correct	[0,0,0]
 good/reachability.ndjson	0	leaner	false							31d06d90f2cd6037bb03f98c771304b0530132be514ea1c63b31f3c975fda065	error	[101,101,101]
-good/reachability.ndjson	0	blean	true	872.929	11232728083	677.063	3.176	1.994	1.081	31d06d90f2cd6037bb03f98c771304b0530132be514ea1c63b31f3c975fda065	correct	[0,0,0]
+good/reachability.ndjson	0	blean	true	673.264	11007006457	680.469	2.747	1.963	1.028	31d06d90f2cd6037bb03f98c771304b0530132be514ea1c63b31f3c975fda065	correct	[0,0,0]

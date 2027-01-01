@@ -6,12 +6,16 @@ pub fn main() -> u8 {
         try {
             let data = if args.len() == 3 && args[0] == "--compare" {
                 blood_lean.arena_compare(args[1], args[2])?
+            } else if args.len() == 2 && args[0] == "--nightly" {
+                blood_lean.arena_nightly(args[1])?
             } else if args.len() == 3 && args[0] == "--index-time" {
                 blood_lean.arena_index_time(args[1], args[2])?
             } else if args.len() == 3 && args[0] == "--index" {
                 blood_lean.arena_index_audit(args[1], args[2])?
             } else if args.len() == 4 && args[0] == "--replay" {
                 blood_lean.arena_replay(args[1], args[2], args[3])?
+            } else if args.len() == 3 && args[0] == "--published" {
+                blood_lean.arena_published(args[1], args[2])?
             } else if args.len() == 3 && args[0] == "--submission" {
                 blood_lean.arena_submission(args[1], args[2])?
             } else if args.len() == 4 && args[0] == "--corpus" {
