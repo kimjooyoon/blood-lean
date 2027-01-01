@@ -1,0 +1,161 @@
+namespace blood_lean
+
+priv fn trial_priority(mask: u64) -> str {
+    if (mask & 8) != 0 { return "InvalidPrimitive" }
+    if (mask & 4) != 0 { return "InvalidRecursor" }
+    if (mask & 3) != 0 { return "TypeMismatch" }
+    "accept"
+}
+
+priv fn inject_schedule_faults(mut env: leaner.Env, mask: u64) -> str fails { Failure } {
+    let first = env.decls.len()
+    let last = 0u64
+    let rule = env.rec_rules.len()
+    for i in 0..env.decls.len() {
+        let d = env.decls[i]
+        if d.kind == leaner.DECL_THM {
+            if i < first { first = i }
+            last = i
+        }
+        if d.kind == leaner.DECL_REC && rule == env.rec_rules.len() {
+            let r = env.rec_infos[d.aux_idx.to_u64()]
+            if r.rules_len >= 2 { rule = r.rules_off.to_u64() }
+        }
+    }
+    let nat = env.find_decl_id(env.known.nat).to_u64()
+    ensure(first < last && rule + 1 < env.rec_rules.len() && nat < env.decls.len() &&
+        env.decls[nat].kind == leaner.DECL_IND && mask < 16, "schedule_inventory")?
+    if (mask & 1) != 0 { env.decls[first].value_expr = env.decls[first].type_expr }
+    if (mask & 2) != 0 { env.decls[last].value_expr = env.decls[last].type_expr }
+    if (mask & 4) != 0 {
+        let x = env.rec_rules[rule]
+        env.rec_rules[rule] = env.rec_rules[rule+1]
+        env.rec_rules[rule+1] = x
+    }
+    if (mask & 8) != 0 {
+        let i = env.decls[nat].aux_idx.to_u64()
+        env.ind_infos[i].num_indices += 1
+    }
+    env.name_to_str(env.decls[if (mask & 1) != 0 { first } else { last }].name)
+}
+
+priv fn schedule_outcome(file: str, workers: u64, mask: u64) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, Failure, leaner.KernelError } {
+    let env = read_env(file)?
+    let count = env.decls.len()
+    let name = inject_schedule_faults(mut env, mask)?
+    if mask == 0 && workers > 1 {
+        let trace = leaner.time_workers(env, policy(workers))?
+        let verified = 0u64
+        for lane in trace.lanes { verified += lane.decls }
+        ensure(verified == count, "schedule_coverage")?
+        return "accept $count"
+    }
+    try {
+        let checked = leaner.validate_all(move env, policy(workers))?
+        ensure(mask == 0 && checked.stats.total_decls == count, "schedule_accept $mask $workers")?
+        "accept $count"
+    } catch {
+        leaner.KernelError { kind, msg } => {
+            ensure(kind == trial_priority(mask) && mask != 0, "schedule_priority $mask $workers $kind $msg")?
+            if kind == "TypeMismatch" { ensure(msg.starts_with("in $name (thm): "), "schedule_order $mask $workers $name $msg")? }
+            "$kind $msg"
+        },
+        e => { fail e },
+    }
+}
+
+priv fn schedule_sample(file: str, pin: BlockPin) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, Failure, leaner.KernelError } {
+    ensure(file_key(file)? == pin.export_sha256, "schedule_input")?
+    let env = read_env(file)?
+    let n = worker_count(env)
+    let plan = leaner.division(env, n)?
+    let oracle = Vec.new<str>()
+    let digest = std.crypto.Sha256.new()
+    let matrix = std.crypto.Sha256.new()
+    let matches = 0u64
+    let weighted = 0u64
+    for workers in 1u64..17 {
+        if workers > 1 {
+            let shape = leaner.division(env, workers)?
+            if shape.weighted { weighted += 1 }
+            matrix.update("${std.json.encode(shape)}\n")
+        }
+        for mask in 0u64..16 {
+            let out = schedule_outcome(file, workers, mask)?
+            if workers == 1 {
+                digest.update("$mask $out\n")
+                oracle.push(out.clone())
+            }
+            ensure(out == oracle[mask], "schedule_disagreement ${pin.module} $workers $mask")?
+            matches += 1
+        }
+    }
+    ensure(matches == 256 && file_key(file)? == pin.export_sha256, "schedule_count")?
+    "{\"module\":${std.json.encode(pin.module)},\"export_sha256\":\"${pin.export_sha256}\",\"plan\":${std.json.encode(plan)},\"weighted_plans\":$weighted,\"trials\":$matches,\"matched\":$matches,\"plans_sha256\":\"${hex32(matrix.finish())}\",\"decisions_sha256\":\"${hex32(digest.finish())}\"}"
+}
+
+const SCHEDULE_PINS: str = "tests/fixtures/scheduling.ndjson"
+
+priv fn schedule_record(hash: str, total: u64, samples: str) -> str {
+    let head = r#"{"v":1,"worker_range_inclusive":[1,16],"mask_range_inclusive":[0,15],"bits":["first theorem type as proof","last theorem type as proof","swap first two equations of the first eligible recursor","increment Nat index count"],"reference":"serial Blood verdict and full diagnostic, checked against expected error kind and first faulty theorem","scope":"scheduler invariance, fresh whole input per trial, faults injected after parsing, one valid environment per worker count","parallel_coverage":"every declaration exactly once in successful traces","universal_equivalence":"unproved""#
+    "$head,\"src_sha256\":\"${hash}\",\"trials\":$total,\"matched\":$total,\"samples\":[$samples]}"
+}
+
+priv fn expected_schedule(hash: str, mode: str) -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let rows = ""
+    let count = 0u64
+    let pins = block_pins()?
+    let index = 1u64
+    for line in std.sys.Fs.read_text(SCHEDULE_PINS)?.lines() {
+        let ref = std.json.Cursor.new(line)
+        let name = ref.field("module")?.as_str()?
+        ensure(index < pins.len() && pins[index].module == name &&
+            pins[index].export_sha256 == ref.field("export_sha256")?.as_str()? &&
+            ref.field("matched")?.as_u64()? == 256 && ref.field("trials")?.as_u64()? == 256,
+            "schedule_pin $name")?
+        index += 1
+        if mode != "all" && mode != name { continue }
+        if !rows.is_empty() { rows.push(",") }
+        rows.push(line)
+        count += 256
+    }
+    ensure(index == pins.len() && count > 0, "schedule_inventory")?
+    schedule_record(hash, count, rows)
+}
+
+priv fn schedule_suite(tmp: str, mode: str, workers: u64 = 0, mask: u64 = 0) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let samples = ""
+    let total = 0u64
+    for pin in block_pins()? {
+        let name = pin.module
+        if name == "blocks" || (mode != "all" && mode != name) { continue }
+        let file = ".build/$name/kernel.ndjson"
+        if name == "Chain" || name == "Budget" {
+            let _ = scoped_export(tmp, name)?
+            file = "$STORE/$name.ndjson"
+        }
+        if workers > 0 {
+            ensure(mode == name && workers <= 16 && mask < 16 && file_key(file)? == pin.export_sha256, "schedule_query")?
+            let ref = schedule_outcome(file, 1, mask)?
+            let outcome = schedule_outcome(file, workers, mask)?
+            ensure(outcome == ref, "schedule_disagreement $mode $workers $mask")?
+            return "{\"module\":${std.json.encode(name)},\"workers\":$workers,\"mask\":$mask,\"same_as_serial\":true,\"code\":${std.json.encode(trial_priority(mask))}}"
+        }
+        let row = schedule_sample(file, pin)?
+        if !samples.is_empty() { samples.push(",") }
+        samples.push(row)
+        total += 256
+    }
+    ensure(total == (if mode == "all" { 1280 } else { 256 }), "schedule_mode")?
+    let hash = source_key()?
+    let report = schedule_record(hash, total, samples)
+    ensure(report == expected_schedule(hash, mode)?, "schedule_drift $mode")?
+    report
+}

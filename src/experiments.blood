@@ -164,6 +164,13 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args.len() == 3 && args[0] == "library" { return std.json.encode(judge_env(args[1], false, false, args[2])?) }
     if args.len() == 1 && args[0] == "witnesses" { return check_sources(tmp, 89809)? }
     if args.len() == 1 && args[0] == "discover" { return std.json.encode(discover(tmp)?) }
+    if args.len() == 4 && args[0] == "schedule-case" {
+        let workers = std.num.parse_u64(args[2]) ?? 0
+        let mask = std.num.parse_u64(args[3]) ?? 16
+        ensure(workers >= 1 && workers <= 16 && mask < 16 && args[1] != "all", "schedule_query")?
+        return schedule_suite(tmp, args[1], workers, mask)?
+    }
+    if args.len() == 2 && args[0] == "schedule" { return schedule_suite(tmp, args[1])? }
     if args.len() == 2 && args[0] == "blocks" { return block_suite(tmp, BlockQuery { mode: args[1].clone() })? }
     if args.len() == 4 && (args[0] == "block" || args[0] == "block-list") {
         let list = args[0] == "block-list"

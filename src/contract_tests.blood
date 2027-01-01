@@ -31,7 +31,7 @@ test "agent graph" {
             }
         }
     }
-    assert seen.contains("blocks")
+    assert seen.contains("blocks") && seen.contains("scheduling")
     assert seen.contains("semantics") && seen.contains("contexts") && seen.contains("steps") && seen.contains("implementations")
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
@@ -261,4 +261,16 @@ test "declaration group decisions are typed" {
     assert !block_agrees("ctors/0/universe","universe","ResourceLimit")
     assert !block_agrees("ctors/0/result","result","InternalError")
     assert !block_agrees("recs/0/type","unknown","InvalidRecursor")
+}
+
+test "primitive then recursor then earliest declaration" {
+    for mask in 0u64..16 {
+        let expected = if mask == 0 { "accept" } else if mask < 4 { "TypeMismatch" }
+            else if mask < 8 { "InvalidRecursor" } else { "InvalidPrimitive" }
+        assert trial_priority(mask) == expected
+    }
+}
+
+test "contiguous ranges with skew and truncated partitions" {
+    assert leaner.audit_divisions() == 2400
 }

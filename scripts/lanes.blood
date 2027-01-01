@@ -225,30 +225,67 @@ struct WorkRange {
     end: u64,
 }
 
+@inline(always)
+fn added_terms(env: Env, start: u64, i: u64, mut peak: u64) -> u64 {
+    let d = env.decls[i]
+    let root = if has_body(d) { std.num.max(d.type_expr, d.value_expr) } else { d.type_expr }
+    let high = expr_index(root.to_u64())
+    if high <= peak { return 0 }
+    let span = high - peak
+    peak = high
+    if i == start && start != 0 { 0 } else { span }
+}
+
+@derive(Copy)
+struct WorkEstimate {
+    linear: u64 = 0,
+    extra: u64 = 0,
+    squares: u64 = 0,
+}
+
+@inline(always)
+fn WorkEstimate.add(mut x: WorkEstimate, span: u64) {
+    let cost = span + 12
+    x.linear += cost
+    x.squares += cost * cost
+    x.extra += span * span / 1024
+}
+
+fn WorkEstimate.concentrated(x: WorkEstimate, workers: u64) -> bool {
+    let half = x.linear / (workers * 2)
+    half <= 0xffff_ffff && x.squares > half * half
+}
+
+fn estimate_work(env: Env, start: u64, end: u64) -> WorkEstimate {
+    let x = WorkEstimate {}
+    let peak = 0u64
+    for i in start..end { x.add(added_terms(env, start, i, mut peak)) }
+    x
+}
+
 fn work_ranges(env: Env, start: u64, end: u64, workers: u64) -> Vec<WorkRange> {
     let ranges = Vec.with_capacity<WorkRange>(workers)
-    let load = Vec.with_capacity<u64>(end - start)
-    let cost = 0u64
+    let x = estimate_work(env, start, end)
+    let skew = x.concentrated(workers)
+    let total = if skew { x.linear + x.extra } else { x.linear }
+    let at = start
     let peak = 0u64
-    for i in start..end {
-        let d = env.decls[i]
-        let last = if has_body(d) { std.num.max(d.type_expr, d.value_expr) } else { d.type_expr }
-        let high = expr_index(last.to_u64())
-        if high > peak {
-            if i != start || start == 0 { cost += high - peak }
-            peak = high
-        }
-        cost += 12
-        load.push(cost)
-    }
-    let pos = start
+    let cost = 0u64
+    let from = start
     for w in 1..workers {
-        let from = pos
-        let limit = (cost * w) / workers
-        while pos < end && load[pos - start] < limit { pos += 1 }
+        let target = total / workers * w + (total % workers) * w / workers
+        while at < end && cost < target {
+            let span = added_terms(env, start, at, mut peak)
+            cost += span + 12
+            if skew { cost += span * span / 1024 }
+            at += 1
+        }
+        let pos = if at == start { start } else { at - 1 }
+        if end - start >= workers { pos = std.num.clamp(pos, from + 1, end - (workers - w)) }
         ranges.push(WorkRange { next: std.sync.Atomic.new(from), end: pos })
+        from = pos
     }
-    ranges.push(WorkRange { next: std.sync.Atomic.new(pos), end })
+    ranges.push(WorkRange { next: std.sync.Atomic.new(from), end })
     ranges
 }
 
@@ -294,16 +331,19 @@ pub fn time_workers(env: Env, move cfg: CheckConfig) -> Schedule
     if stats.total_decls != env.decls.len() { fail KernelError.make("Count", "") }
     let validated = load_at(cfg.trace, 4)
     if validated < start || validated > start + elapsed { fail KernelError.make("ProfileValidation", "") }
+    let block_time = 0u64
     let lanes = Vec.with_capacity<Lane>(n)
     for w in 0..n {
         let k = 8 + w * 8
         let t = load_at(cfg.trace, k)
+        let checked = load_at(cfg.trace, k + 7)
         let init = load_at(cfg.trace, k + 1)
         let ready = load_at(cfg.trace, k + 6)
         let done = load_at(cfg.trace, k + 2)
         let exit = load_at(cfg.trace, k + 5)
-        if t < start || init < t || ready < init || ready < validated || done < ready || exit < done || exit > start + elapsed { fail KernelError.make("ProfileWorker", "") }
-        lanes.push(Lane { entered_ns: t - start, init_ns: init - t, work_start_ns: ready - start,
+        if t < start || checked < t || init < checked || init > validated || ready < validated || done < ready || exit < done || exit > start + elapsed { fail KernelError.make("ProfileWorker", "") }
+        if w < block_batches(env) { block_time = std.num.max(block_time, checked - t) }
+        lanes.push(Lane { entered_ns: t - start, init_ns: init - checked, work_start_ns: ready - start,
                           work_ns: done - ready, exit_ns: exit - done,
                           nodes: load_at(cfg.trace, k + 3), fallback: load_at(cfg.trace, k + 4) })
     }
@@ -320,7 +360,7 @@ pub fn time_workers(env: Env, move cfg: CheckConfig) -> Schedule
         }
     }
     Schedule { primitives_ns: load_at(cfg.trace, 2) - load_at(cfg.trace, 1),
-               blocks_ns: load_at(cfg.trace, 3) - load_at(cfg.trace, 2),
+               blocks_ns: block_time,
                validated_ns: validated - start, kernel_ns: elapsed, lanes: move lanes }
 }
 
@@ -328,6 +368,8 @@ struct Ready {
     tc: TypeChecker,
     hc: Vec<Hc>,
 }
+
+fn block_batches(env: Env) -> u64 { (env.ind_block_starts.len() + BLOCK_RUN - 1) / BLOCK_RUN }
 
 fn can_prepare(env: Env, n: u64) -> bool {
     n > 1 && n <= 16 && env.decls.len() >= FEW_DECLS && env.open_order == NONE_U32
@@ -347,21 +389,28 @@ pub fn run_env(env: Env, cfg: CheckConfig) -> CheckStats
     let ranges = work_ranges(env, 0, total, n)
     let chunk = chunk_size_for(total, n)
     let first_failed = std.sync.Atomic.new(NO_FAILURE)
+    let batches = block_batches(env)
+    let block_jobs = std.num.min(n, batches)
+    let blocks_valid = std.sync.Atomic.new(blocks_in_place(env))
+    let next_block = std.sync.Atomic.new(0)
     std.tasks.parallel_for(n + 1, { i =>
         if i == 0 {
             let outcome: Option<CheckStats> = try {
-                .Some(validate_env(env, cfg, false)?)
+                .Some(validate_env(env, cfg, true)?)
             } catch {
                 e => {
                     failure.with { mut slot => slot = .Some(KernelError.make(e.kind, e.msg)) }
                     .None
                 }
             }
-            stamp(cfg, 4)
             verified.with { mut slot => slot = std.mem.replace(mut outcome, .None) }
         } else {
             let pos = 8 + (i - 1) * 8
             stamp(cfg, pos)
+            if i <= block_jobs && blocks_valid.load(.Relaxed) {
+                validate_blocks(env, next_block, blocks_valid)
+            }
+            stamp(cfg, pos + 7)
             buffers[i - 1].with { mut state =>
                 state = .Some(Ready { tc: TypeChecker.new(env), hc: fast_engine(env, cfg, Hc2.off()) })
             }
@@ -372,6 +421,18 @@ pub fn run_env(env: Env, cfg: CheckConfig) -> CheckStats
         let .Some(e) = std.sync.Mutex.into_inner(move failure) else { fail KernelError.make("InternalError", "validation") }
         fail e
     }
+    if !blocks_valid.load(.Relaxed) || next_block.load(.Relaxed) != (block_jobs + batches) * BLOCK_RUN {
+        try {
+            validate_inductives(env)?
+            validate_recursors(env)?
+        } catch {
+            e => {
+                let _ = std.sync.Mutex.into_inner(move failure)
+                fail KernelError.make(e.kind, e.msg)
+            },
+        }
+    }
+    stamp(cfg, 4)
     std.tasks.parallel_for(n, { i =>
         let wid = n - 1 - i
         let pos = 8 + wid * 8
@@ -429,4 +490,76 @@ pub fn probe_bad_body(mut env: Env, i: u64, cfg: CheckConfig) -> bool
     } catch { e => e.kind == "TypeMismatch" }
     env.decls[i].value_expr = d.value_expr
     rejected
+}
+
+@derive(std.Json)
+pub struct Division {
+    declarations: u64,
+    blocks: u64,
+    block_jobs: u64,
+    workers: u64,
+    chunk: u64,
+    linear: u64,
+    squares: u64,
+    weighted: bool,
+    boundaries: Vec<u64>,
+}
+
+fn range_start(r: WorkRange) -> u64 { r.next.load(.Relaxed) }
+
+pub fn division(env: Env, workers: u64) -> Division fails { KernelError } {
+    if !can_prepare(env, workers) { fail KernelError.make("ProfileMode", "") }
+    let n = env.decls.len()
+    let x = estimate_work(env, 0, n)
+    let ranges = work_ranges(env, 0, n, workers)
+    let cuts = Vec.with_capacity<u64>(workers + 1)
+    let pos = 0u64
+    cuts.push(0)
+    for i in 0..ranges.len() {
+        let boundary = ranges[i].end
+        if range_start(ranges[i]) != pos || boundary <= pos || boundary > n {
+            fail KernelError.make("ProfileBoundary", "")
+        }
+        cuts.push(boundary)
+        pos = boundary
+    }
+    if pos != n || ranges.len() != workers { fail KernelError.make("ProfileCoverage", "") }
+    Division { declarations: n, blocks: env.ind_block_starts.len(), block_jobs: std.num.min(workers, block_batches(env)),
+               workers, chunk: chunk_size_for(n, workers), linear: x.linear, squares: x.squares,
+               weighted: x.concentrated(workers), boundaries: move cuts }
+}
+
+pub fn audit_divisions() -> u64 {
+    let tests = 0u64
+    for shape in 0u64..5 {
+        let env = Env.new()
+        for i in 0u64..257 {
+            let e = if shape == 0 { 0u32 } else if shape == 1 { i.to_u32() * 4 }
+                else if shape == 2 && i == 0 || shape == 3 && i == 128 || shape == 4 && i == 256 { 0xfffffffc }
+                else { 4u32 }
+            env.decls.push(DeclEntry { name: 0, lparams_off: 0, lparams_len: 0, type_expr: 0,
+                value_expr: e, hint_height: 0, aux_idx: 0, block_order: 0, kind: DECL_THM,
+                hint_kind: 0, safety: SAFETY_SAFE, quot_kind: 0 })
+        }
+        for start in [0u64,1u64,123u64] {
+            for width in [0u64,1u64,2u64,3u64,7u64,8u64,16u64,32u64,128u64,257-start] {
+                let end = start + width
+                for n in 1u64..17 {
+                    let ranges = work_ranges(env, start, end, n)
+                    if ranges.len() != n { return 0 }
+                    let at = start
+                    for k in 0..n {
+                        let next = ranges[k].end
+                        if range_start(ranges[k]) != at || next < at || next > end || (at == next && width >= n) {
+                            return 0
+                        }
+                        at = next
+                    }
+                    if at != end { return 0 }
+                    tests += 1
+                }
+            }
+        }
+    }
+    tests
 }

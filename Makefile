@@ -12,7 +12,9 @@ CATEGORY ?= term
 ROUTE ?= all
 VIEW ?= remaining
 OFFSET ?= 0
-export CATEGORY ROUTE OFFSET VIEW QUERY CORPUS TARGET DONOR
+WORKERS ?= 8
+MASK ?= 0
+export CATEGORY ROUTE OFFSET VIEW QUERY CORPUS TARGET DONOR WORKERS MASK
 BLOOD := .tools/blood/blood
 KERNEL := vendor/leaner/package.blood
 EXPORT := .lake/build/bin/blood-lean-export
@@ -22,7 +24,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: schedule schedule-all schedule-case arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -54,6 +56,25 @@ arena-local: $(ARENA_BIN) $(LAB) .build/arena-2027-01-01/sha256
 
 $(BLOCKS): tests/Blocks.lean $(EXPORT)
 	@set -eu; mkdir -p .build; tmp=$$(mktemp .build/blocks.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; env -u LEAN_PATH $(EXPORT) --blocks > "$$tmp"; mv "$$tmp" $@
+
+schedule-all: $(FAST) $(BIN) corpus-checks
+	$(FAST) schedule all
+
+ifneq ($(filter Chain Budget,$(CORPUS)),)
+schedule schedule-case: $(BIN) $(EXPORT)
+else ifeq ($(CORPUS),surface)
+schedule schedule-case: $(SURFACE)
+else ifeq ($(CORPUS),step-tests)
+schedule schedule-case: $(STEPS)
+else
+schedule schedule-case: $(GOLD)
+endif
+
+schedule: $(FAST)
+	$(FAST) schedule "$${CORPUS:-golden}"
+
+schedule-case: $(FAST)
+	$(FAST) schedule-case "$${CORPUS:-golden}" "$${WORKERS}" "$${MASK}"
 
 blocks: $(FAST) $(BLOCKS) $(REF)
 	$(FAST) blocks blocks
@@ -189,6 +210,7 @@ smoke: $(LAB)
 test: smoke $(CATEGORIES) corpus-checks $(TUTORIAL) export $(REF)
 	$(BLOOD) test --release --offline
 	$(LAB) blocks blocks
+	$(LAB) schedule golden
 	$(BIN) replay $(BLOCKS) Blocks.keep Blocks.reduce
 	$(LAB) categories
 	$(LAB) golden
@@ -208,7 +230,7 @@ bench: $(LAB)
 kernel-bench: $(LAB) $(EXPORT) $(REF) corpus-checks $(TUTORIAL)
 	$(LAB) golden > .build/golden-result.json
 	$(LAB) kernel > .build/kernel.json
-	cp .build/blocks.json .build/contexts.json .build/semantics.json .build/kernel.json bench/
+	cp .build/scheduling.json .build/blocks.json .build/contexts.json .build/semantics.json .build/kernel.json bench/
 
 report: $(LAB)
 	$(LAB) report bench/kernel.json
