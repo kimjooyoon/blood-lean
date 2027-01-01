@@ -161,6 +161,18 @@ priv fn cover(rows: Vec<Witness>, mut chosen: Vec<u64>) -> Selection {
     Selection { linked: seen.len(), forced, lower_bound: bound, selected: chosen.len() }
 }
 
+@derive(std.Json)
+struct CommandAnchor {
+    command: str,
+    line: u64,
+    kinds: Vec<str>,
+}
+
+priv fn command_anchors() -> Vec<CommandAnchor>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode<Vec<CommandAnchor>>(std.sys.Fs.read_text("$GOLD/commands.json")?)?
+}
+
 priv fn golden_unit(tmp: str, query: str) -> str
     needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError, std.json.Bad } {
@@ -172,6 +184,12 @@ priv fn golden_unit(tmp: str, query: str) -> str
         ensure(negative_cases(mut snap.env, [i])? == 1, "unit_mutant")?
         return "{\"root\":${std.json.encode(row.root)},\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}"
     }
+    for row in command_anchors()? {
+        if row.kinds.contains(query) {
+            return "{\"mode\":\"cached_elaboration\",\"file\":\"tests/Golden.lean\",\"line\":${row.line},\"command\":${std.json.encode(row.command)}}"
+        }
+    }
+    if surface_unit(tmp, query)? is .Some(result) { return result.clone() }
     witness_unit(tmp, query)?
 }
 
@@ -298,6 +316,11 @@ priv fn golden(full: bool) -> str
         ids.push(j)
     }
     ensure(rows.len() == index.roots.len() && selection.linked == all.len() && selection.linked >= 184 && !ids.is_empty(), "cover")?
+    for row in command_anchors()? {
+        ensure(row.line > 0 && !row.command.is_empty(), "command_anchor")?
+        for k in row.kinds { let _ = all.insert(k.clone()) }
+    }
+    ensure(index.grammar.seen == all.len(), "missing_anchor")?
     ensure(selection.lower_bound <= selection.selected && ids.len() == selection.selected, "selection")?
     let rejected = if full { negative_cases(mut snapshot.env, [])? } else { negative_cases(mut snapshot.env, ids)? }
     ensure(theorems == oracle.mutants && rejected == (if full { theorems } else { chosen.len() }), "mutants")?
@@ -322,34 +345,65 @@ priv fn golden(full: bool) -> str
     "$head,\"pairs\":${std.json.encode(pairs)},\"selection\":${std.json.encode(selection)},\"full\":$full,\"rejected_mutants\":$rejected,\"lean\":${std.json.encode(index.lean)},\"source_sha256\":\"$source\",\"export_sha256\":\"$key\",\"bytes\":$bytes,\"roots\":${index.roots.len()},\"oracle\":${std.json.encode(oracle)},\"covered\":${seen.len()},\"inventory\":${index.forms.len()},\"grammar\":${std.json.encode(index.grammar)},\"tutorial\":${std.json.encode(tutorial)}}"
 }
 
-priv fn syntax_page(category: str, offset: u64, route: str) -> str
+priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     ensure(category == "command" || category == "term" || category == "tactic", "category")?
     ensure(route == "all" || route == "elab" || route == "macro" || route == "both" || route == "other", "route")?
+    let spec = std.json.decode<SurfaceSpec>(std.sys.Fs.read_text(SURFACE_SPEC)?)?
     let plan = std.json.decode<SourcePlan>(std.sys.Fs.read_text(WITNESSES)?)?
     let linked = Set.new<str>()
     for row in plan.selected {
         for k in row.kinds { let _ = linked.insert(k.clone()) }
     }
+    let phases: Vec<str> = ["remaining","proof","commands","linked","direct","unobserved"]
+    let tests = controls()?
+    for c in tests { if !phases.contains(c.phase) { phases.push(c.phase.clone()) } }
+    ensure(phases.contains(view), "view")?
     let input = std.sys.Fs.read_text("$GOLD/$category.ndjson")?
     let handlers = Vec.new<str>()
     let direct = 0u64
     let imported = 0u64
+    let proof = 0u64
+    let commands = 0u64
     let missing = 0u64
+    let open = 0u64
+    let total = 0u64
     let rows = Vec.new<str>()
+    let modes = Vec.new<str>()
+    let room = 420u64
     for line in input.lines() {
         let item = std.json.Cursor.new(line)
         if route != "all" && item.field("route")?.as_str()? != route { continue }
-        if item.field("seen")?.as_bool()? { direct += 1; continue }
-        if linked.contains(item.field("kind")?.as_str()?) { imported += 1; continue }
-        missing += 1
-        if missing <= offset || rows.len() >= (if route == "all" { 6 } else { 4 }) { continue }
+        let kind = item.field("kind")?.as_str()?
+        let phase = if item.field("seen")?.as_bool()? { direct += 1; "direct" }
+            else if linked.contains(kind) { imported += 1; "linked" }
+            else if spec.proof.contains(kind) { proof += 1; "proof" }
+            else if spec.commands.contains(kind) { commands += 1; "commands" }
+            else {
+                missing += 1
+                for c in tests {
+                    if c.kind == kind { break c.phase.clone() }
+                } else { open += 1; "unobserved" }
+            }
+        if view == "remaining" {
+            if phase == "direct" || phase == "linked" || phase == "proof" || phase == "commands" { continue }
+        } else if view != phase { continue }
+        total += 1
+        if total <= offset || rows.len() >= (if route == "all" { 6 } else { 4 }) || room == 0 { continue }
+        let handler = ""
         if route != "all" {
             let entries = item.field("handlers")?
-            if entries.next_elem()? is .Some(first) { handlers.push(first.as_str()?) }
-            else { handlers.push("") }
+            if entries.next_elem()? is .Some(first) { handler = first.as_str()? }
         }
-        rows.push(item.field("kind")?.as_str()?)
+        let size = std.json.encode(kind).len() + phase.len() + std.json.encode(handler).len() + 6
+        if size > room && !rows.is_empty() { room = 0; continue }
+        room -= std.num.min(size, room)
+        if route != "all" { handlers.push(move handler) }
+        modes.push(move phase)
+        rows.push(move kind)
     }
-    "{\"category\":\"$category\",\"offset\":$offset,\"route\":\"$route\",\"direct\":$direct,\"linked\":$imported,\"remaining\":$missing,\"missing\":${std.json.encode(rows)},\"first_handler\":${std.json.encode(handlers)}}"
+    let key = if view == "remaining" { "missing" } else { "kinds" }
+    let next = if offset < total && rows.len() < total - offset { "${offset + rows.len()}" } else { "null" }
+    let head = "{\"category\":\"$category\",\"route\":\"$route\",\"view\":\"$view\",\"offset\":$offset,\"next\":$next,\"total\":$total"
+    "$head,\"direct\":$direct,\"linked\":$imported,\"proof\":$proof,\"commands\":$commands,\"remaining\":$missing,\"unobserved\":$open,\"$key\":${std.json.encode(rows)},\"phase\":${std.json.encode(modes)},\"first_handler\":${std.json.encode(handlers)}}"
 }

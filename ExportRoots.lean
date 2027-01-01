@@ -41,8 +41,14 @@ private def library (owner : Name) (report : String) : IO Unit := do
       ("theorems", toJson thms), ("axioms", toJson (axioms.qsort (· < ·)))]
     IO.FS.writeFile report (json.compress ++ "\n")
 
+private def quotation (k : Name) : Bool :=
+  match k with
+  | .str _ "quot" => true
+  | _ => k == `Lean.Parser.Term.dynamicQuot || k == `Lean.Parser.Tactic.quotSeq
+
 private partial def visitSyntax (s : Syntax) (kinds : NameSet) : NameSet :=
-  s.getArgs.foldl (fun ks arg => visitSyntax arg ks) (kinds.insert s.getKind)
+  let kinds := kinds.insert s.getKind
+  if quotation s.getKind then kinds else s.getArgs.foldl (fun ks arg => visitSyntax arg ks) kinds
 
 private structure WitnessMap where
   root : String
@@ -186,10 +192,11 @@ private def exportCases (file : String) : IO Unit := do
       dumpConstant n
       unless (← get).visitedConstants.contains n do throw <| IO.userError s!"omitted {n}"
 
-private partial def theoremNames (s : Syntax) (ns : Array Name) : Array Name :=
-  if s.isOfKind ``Lean.Parser.Command.«theorem» then
-    ns.push (`Golden ++ s[1][0].getId)
-  else s.getArgs.foldl (fun a arg => theoremNames arg a) ns
+private partial def theoremNames (s : Syntax) (ns : Array Name) (mod : Name := `Golden) : Array Name :=
+  if quotation s.getKind then ns
+  else if s.isOfKind ``Lean.Parser.Command.«theorem» then
+    ns.push (mod ++ s[1][0].getId)
+  else s.getArgs.foldl (fun a arg => theoremNames arg a mod) ns
 
 private def dispatch (env : Environment) (cat k : Name) : String × List Name := Id.run do
   let macros := (Elab.macroAttribute.getEntries env k).map (·.declName)
@@ -205,7 +212,7 @@ private def dispatch (env : Environment) (cat k : Name) : String × List Name :=
   return (group, macros ++ elaborators)
 
 private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePath)
-    (cmds : Array Syntax) (roots : Array Name) : IO Json := do
+    (cmds : Array Syntax) (roots : Array Name) (ctx : Parser.InputContext) : IO Json := do
   let mut cats := #[]
   let mut visited : NameSet := {}
   let mut registered : NameSet := {}
@@ -233,10 +240,17 @@ private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePat
   for k in required do
     unless actual.contains k do throw <| IO.userError s!"lost syntax {k}"
   let mut witnesses := #[]
+  let mut anchors := #[]
   let mut linked : NameSet := {}
   for cmd in cmds do
     let ns := theoremNames cmd #[]
-    if ns.isEmpty then continue
+    if ns.isEmpty then
+      let some pos := cmd.getPos? | continue
+      let keys := (visitSyntax cmd {}).toList.filter (registered.contains ·)
+      if !keys.isEmpty then
+        anchors := anchors.push <| Json.mkObj [("command", toJson cmd.getKind.toString),
+          ("line", toJson (ctx.fileMap.toPosition pos).line), ("kinds", toJson (keys.map Name.toString))]
+      continue
     let some n := ns[0]? | throw <| IO.userError "empty"
     unless ns.size == 1 && roots.contains n && !linked.contains n do
       throw <| IO.userError s!"unmatched theorem {n}"
@@ -245,6 +259,7 @@ private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePat
     let ks := (ks.toArray.qsort Name.quickLt).map Name.toString
     witnesses := witnesses.push <| Json.mkObj [("root", toJson n.toString), ("kinds", toJson ks)]
   unless linked.toList.length == roots.size do throw <| IO.userError "missing link"
+  IO.FS.writeFile (dir / "commands.json") ((Json.arr anchors).compress ++ "\n")
   IO.FS.writeFile (dir / "witnesses.json") ((Json.arr witnesses).compress ++ "\n")
   let groups := #["macro", "elab", "both", "other"].map fun route =>
     let rs := routes.filter (·.1 == route)
@@ -261,6 +276,114 @@ private def kernelKinds : IO (Array String) := do
     for n in d.ctors do kinds := kinds.push n.toString
   return kinds
 
+private structure Control where
+  kind : String
+  phase : String
+  source : String
+  expect : String
+  deriving FromJson, ToJson
+
+private def controls (dir : System.FilePath) (only : String) : IO Unit := do
+  unsafe enableInitializersExecution
+  let init := Parser.mkInputContext "" "Control.lean"
+  let (head, _, msgs) ← Parser.parseHeader init
+  let (base, msgs) ← Elab.processHeader head {} msgs init (mainModule := `Control)
+  if msgs.hasErrors then throw <| IO.userError "control imports"
+  let mut registered : Std.HashMap String Name := {}
+  for cat in [`command, `term, `tactic] do
+    let some spec := Parser.getParserCategory? base cat | throw <| IO.userError "category"
+    registered := spec.kinds.foldl (fun acc k _ => acc.insert k.toString cat) registered
+  let mut seen : Std.HashSet String := {}
+  let mut checked := #[]
+  let cases ← IO.FS.lines "tests/fixtures/diagnostics.ndjson"
+  for line in cases ++ (← IO.FS.lines "tests/fixtures/parser.ndjson") do
+    let c : Control ← IO.ofExcept <| (Json.parse line).bind fromJson?
+    if !only.isEmpty && only != c.kind then continue
+    let some cat := registered[c.kind]? | throw <| IO.userError s!"not registered {c.kind}"
+    unless !seen.contains c.kind && !c.expect.isEmpty do
+      throw <| IO.userError s!"control inventory {c.kind}"
+    seen := seen.insert c.kind
+    checked := checked.push c
+    if c.phase == "parse_error" then
+      let .error reason := Parser.runParserCategory base cat c.source | throw <| IO.userError s!"accepted {c.kind}"
+      unless reason.endsWith c.expect do throw <| IO.userError s!"mismatch {c.kind} {reason}"
+      continue
+    if ["lexical", "grammar", "quotation", "normalized"].contains c.phase then
+      let token ← IO.ofExcept <| Parser.runParserCategory base cat c.source
+      unless token.getPos? == some 0 && token.getTailPos? == some c.source.rawEndPos do
+        throw <| IO.userError s!"incomplete parse {c.kind}"
+      if c.phase == "quotation" then
+        let child := token[0].getKind
+        let decl := c.kind.toName
+        let some ci := base.find? decl | throw <| IO.userError s!"parser {decl}"
+        unless ci.type.isConstOf `Lean.ParserDescr do throw <| IO.userError s!"descriptor {decl}"
+        let desc ← IO.ofExcept <| unsafe base.evalConst ParserDescr {} decl
+        let .node outer _ (.node inner _ _) := desc | throw <| IO.userError s!"quotation shape {decl}"
+        unless token.isOfKind outer && child == inner && child.toString == c.expect do
+          throw <| IO.userError s!"quotation {decl} {inner} {child}"
+      else
+        unless token.getKind.toString == c.expect && (c.phase == "grammar") == (c.kind == c.expect) do
+          throw <| IO.userError s!"token {c.kind} {token.getKind}"
+      if let .ok _ := Parser.runParserCategory base cat (c.source ++ "\n)") then
+        throw <| IO.userError s!"trailing input {c.kind}"
+      continue
+    let ctx := Parser.mkInputContext c.source "Control.lean"
+    let (_, start, header) ← Parser.parseHeader ctx
+    let (cmd, state, parserLog) := Parser.parseCommand ctx { env := base, options := {} } start header
+    unless !state.recovering && !parserLog.hasErrors && cmd.getPos? == some 0 &&
+        cmd.getTailPos? == some c.source.rawEndPos && (visitSyntax cmd {}).toList.any (·.toString == c.kind) do
+      throw <| IO.userError s!"control syntax {c.kind}"
+    let opts := ({} : Options).setBool `warningAsError (c.phase != "axiom")
+    let st ← Elab.IO.processCommands ctx start (Elab.Command.mkState base msgs opts)
+    let errors := st.commandState.messages.toList.filter (·.severity == .error)
+    if c.phase == "axiom" then
+      let env := st.commandState.env
+      unless errors.isEmpty && (env.find? `Probe).any (·.isTheorem) do throw <| IO.userError s!"control theorem {c.kind}"
+      IO.FS.withFile (dir / (c.kind ++ ".ndjson")) .write fun h =>
+        IO.withStdout (.ofHandle h) <| smallExport env do
+          initState env
+          dumpMetadata
+          dumpConstant `Probe
+    else
+      let [err] := errors | throw <| IO.userError s!"control error count {c.kind} {errors.length}"
+      let message ← err.data.toString
+      unless message.startsWith c.expect do throw <| IO.userError s!"control {c.kind} {message}"
+  if checked.isEmpty then throw <| IO.userError "no control"
+  IO.println (toJson checked).compress
+
+private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Syntax)
+    (ctx : Parser.InputContext) (msgs : MessageLog) : IO Unit := do
+  let mut roots := #[]
+  let mut rows := #[]
+  for cmd in cmds do
+    let some pos := cmd.getPos? | continue
+    let line := (ctx.fileMap.toPosition pos).line
+    let names := theoremNames cmd #[] `Surface
+    if names.size > 1 then throw <| IO.userError s!"compound proof {line}"
+    let root ← if let some n := names[0]? then do
+        unless (env.find? n).any (·.isTheorem) do throw <| IO.userError s!"missing {n}"
+        pure n.toString
+      else pure ""
+    roots := roots ++ names
+    let kinds := (visitSyntax cmd {}).toList.toArray.qsort Name.quickLt
+    let keys := kinds.map Name.toString
+    let mut outputs := #[]
+    if root.isEmpty then
+      for m in msgs.toList do
+        if m.pos.line == line && m.severity == .information then
+          let txt := (← m.data.toString).trimAscii.toString
+          outputs := outputs.push ((txt.splitOn "\n").headD "")
+    rows := rows.push <| Json.mkObj [("root", toJson root), ("line", toJson line),
+      ("command", toJson cmd.getKind.toString), ("kinds", toJson keys), ("outputs", toJson outputs)]
+  unless !roots.isEmpty && roots.toList.eraseDups.length == roots.size do throw <| IO.userError "surface roots"
+  let index := Json.mkObj [("lean", toJson versionString), ("roots", toJson (roots.map Name.toString)),
+    ("rows", Json.arr rows)]
+  IO.FS.writeFile (dir / "index.json") (index.compress ++ "\n")
+  smallExport env do
+    initState env
+    dumpMetadata
+    for n in roots do dumpConstant n
+
 private def exampleSource (path : String) (mod : Name) (target : Option System.FilePath) : IO Unit := do
   let ctx := Parser.mkInputContext (← IO.FS.readFile path) path
   let opts := ({} : Options).setBool `warningAsError target.isSome
@@ -272,6 +395,8 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
     for m in st.commandState.messages.toList do IO.eprintln (← m.toString)
     throw <| IO.userError "source elaboration"
   let env := st.commandState.env
+  if mod == `Surface then
+    if let some dir := target then return ← surface dir env st.commands ctx st.commandState.messages
   let syntaxKinds := st.commands.foldl (fun ks s => visitSyntax s ks) ({} : NameSet)
   let explicitRoots := if target.isSome then st.commands.foldl (fun ns s => theoremNames s ns) #[] else #[]
   let mut roots := #[]
@@ -290,7 +415,7 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
       ("roots", toJson (names.map Name.toString))]).compress
     return
   let forms ← kernelKinds
-  let grammar ← inventory base syntaxKinds dir st.commands names
+  let grammar ← inventory base syntaxKinds dir st.commands names ctx
   let report := Json.mkObj [("lean", toJson versionString), ("forms", toJson forms),
     ("grammar", grammar), ("roots", toJson (names.map Name.toString))]
   IO.FS.writeFile (dir / "index.json") (report.compress ++ "\n")
@@ -304,6 +429,8 @@ def main (args : List String) : IO Unit := do
   if let ["--ranges", file] := args then return ← dumpRanges file
   if let ["--scan", file] := args then return ← scanSources file
   if let ["--witnesses", file] := args then return ← exportCases file
+  if let ["--controls", dir, query] := args then return ← controls dir query
+  if let ["--surface", dir] := args then return ← exampleSource "tests/Surface.lean" `Surface (some dir)
   if let ["--golden", dir] := args then return ← exampleSource "tests/Golden.lean" `Golden (some dir)
   if let ["--usage", mod, path] := args then return ← exampleSource path mod.toName none
   if let ["--library", owner, report] := args then return ← library owner.toName report

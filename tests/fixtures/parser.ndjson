@@ -1,0 +1,77 @@
+{"kind":"Lean.Parser.Command.exit","phase":"grammar","source":"#exit","expect":"Lean.Parser.Command.exit"}
+{"kind":"Lean.Grind.grindLintMute","phase":"grammar","source":"#grind_lint mute foo","expect":"Lean.Grind.grindLintMute"}
+{"kind":"Lean.Grind.grindLintInspect","phase":"grammar","source":"#grind_lint inspect foo","expect":"Lean.Grind.grindLintInspect"}
+{"kind":"Lean.Grind.grindLintSkip","phase":"grammar","source":"#grind_lint skip foo","expect":"Lean.Grind.grindLintSkip"}
+{"kind":"Lean.Grind.grindLintCheck","phase":"grammar","source":"#grind_lint check in foo","expect":"Lean.Grind.grindLintCheck"}
+{"kind":"commandDeclare_bitwise_uint_theorems__","phase":"grammar","source":"declare_bitwise_uint_theorems U 8","expect":"commandDeclare_bitwise_uint_theorems__"}
+{"kind":"commandDeclare_bitwise_int_theorems__","phase":"grammar","source":"declare_bitwise_int_theorems I 8","expect":"commandDeclare_bitwise_int_theorems__"}
+{"kind":"commandDeclare_uint_theorems__","phase":"grammar","source":"declare_uint_theorems U 8","expect":"commandDeclare_uint_theorems__"}
+{"kind":"commandDeclare_int_theorems__","phase":"grammar","source":"declare_int_theorems I 8","expect":"commandDeclare_int_theorems__"}
+{"kind":"Lean.Parser.Command.deprecatedSyntax","phase":"grammar","source":"deprecated_syntax foo","expect":"Lean.Parser.Command.deprecatedSyntax"}
+{"kind":"Lean.Parser.Command.grindPattern","phase":"grammar","source":"grind_pattern foo => f x","expect":"Lean.Parser.Command.grindPattern"}
+{"kind":"Lean.Parser.timeCmd","phase":"grammar","source":"#time #check Nat.succ","expect":"Lean.Parser.timeCmd"}
+{"kind":"Lean.Parser.Command.initGrindNorm","phase":"grammar","source":"init_grind_norm | Nat.add_zero","expect":"Lean.Parser.Command.initGrindNorm"}
+{"kind":"Lean.setLibrarySuggestionsCmd","phase":"grammar","source":"set_library_suggestions s","expect":"Lean.setLibrarySuggestionsCmd"}
+{"kind":"Lean.guardPanicCmd","phase":"grammar","source":"#guard_panic in #check True","expect":"Lean.guardPanicCmd"}
+{"kind":"Lean.Parser.Command.tactic_extension","phase":"grammar","source":"tactic_extension foo","expect":"Lean.Parser.Command.tactic_extension"}
+{"kind":"Lean.Parser.Command.recommended_spelling","phase":"grammar","source":"recommended_spelling \"x\" for \"y\" in [x]","expect":"Lean.Parser.Command.recommended_spelling"}
+{"kind":"Lean.Parser.Command.docs_to_verso","phase":"grammar","source":"docs_to_verso x","expect":"Lean.Parser.Command.docs_to_verso"}
+{"kind":"Lean.Parser.Command.init_quot","phase":"grammar","source":"init_quot","expect":"Lean.Parser.Command.init_quot"}
+{"kind":"Lean.infoTreesCmd","phase":"grammar","source":"#info_trees in #check Nat","expect":"Lean.infoTreesCmd"}
+{"kind":"Lean.Parser.«command_Grind_propagator___(_):=_»","phase":"grammar","source":"grind_propagator ↓ f (g) := p","expect":"Lean.Parser.«command_Grind_propagator___(_):=_»"}
+{"kind":"Lean.Parser.«command_Builtin_grind_propagator____:=_»","phase":"grammar","source":"builtin_grind_propagator g ↓ f := p","expect":"Lean.Parser.«command_Builtin_grind_propagator____:=_»"}
+{"kind":"Lean.Parser.Command.addDocString","phase":"grammar","source":"/-- -/ add_decl_doc foo","expect":"Lean.Parser.Command.addDocString"}
+{"kind":"Lean.Parser.Command.unlock_limits","phase":"grammar","source":"unlock_limits","expect":"Lean.Parser.Command.unlock_limits"}
+{"kind":"Lean.Parser.resetGrindAttrs","phase":"grammar","source":"reset_grind_attrs%","expect":"Lean.Parser.resetGrindAttrs"}
+{"kind":"Lean.Parser.Command.grindAnnotated","phase":"grammar","source":"grind_annotated \"x\"","expect":"Lean.Parser.Command.grindAnnotated"}
+{"kind":"Lean.Parser.Command.import","phase":"grammar","source":"import","expect":"Lean.Parser.Command.import"}
+{"kind":"Lean.Parser.Command.genInjectiveTheorems","phase":"grammar","source":"gen_injective_theorems% Pair","expect":"Lean.Parser.Command.genInjectiveTheorems"}
+{"kind":"Lean.Parser.Command.printTacTags","phase":"grammar","source":"#print tactic tags","expect":"Lean.Parser.Command.printTacTags"}
+{"kind":"Lean.Parser.Tactic.normCastAddElim","phase":"grammar","source":"norm_cast_add_elim foo","expect":"Lean.Parser.Tactic.normCastAddElim"}
+{"kind":"Lean.Parser.Command.dumpAsyncEnvState","phase":"grammar","source":"#dump_async_env_state","expect":"Lean.Parser.Command.dumpAsyncEnvState"}
+{"kind":"Lean.Parser.Command.registerErrorExplanationStx","phase":"grammar","source":"register_error_explanation foo data","expect":"Lean.Parser.Command.registerErrorExplanationStx"}
+{"kind":"Lean.Parser.Command.deprecated_module","phase":"grammar","source":"deprecated_module","expect":"Lean.Parser.Command.deprecated_module"}
+{"kind":"Lean.«command__Unif_hint____Where_|_-⊢__»","phase":"grammar","source":"unif_hint where ⊢ x ≟ y","expect":"Lean.«command__Unif_hint____Where_|_-⊢__»"}
+{"kind":"Lean.Parser.«command__Simproc__[_]_(_):=_»","phase":"grammar","source":"simproc f (Nat.succ x) := g","expect":"Lean.Parser.«command__Simproc__[_]_(_):=_»"}
+{"kind":"Lean.Parser.«command_Simproc_decl_(_):=_»","phase":"grammar","source":"simproc_decl f (Nat.succ x) := g","expect":"Lean.Parser.«command_Simproc_decl_(_):=_»"}
+{"kind":"Lean.Parser.simprocPattern","phase":"grammar","source":"simproc_pattern% Nat.succ x => f","expect":"Lean.Parser.simprocPattern"}
+{"kind":"Lean.Parser.«command__Dsimproc__[_]_(_):=_»","phase":"grammar","source":"dsimproc f (Nat.succ x) := g","expect":"Lean.Parser.«command__Dsimproc__[_]_(_):=_»"}
+{"kind":"Lean.Parser.«command_Dsimproc_decl_(_):=_»","phase":"grammar","source":"dsimproc_decl f (Nat.succ x) := g","expect":"Lean.Parser.«command_Dsimproc_decl_(_):=_»"}
+{"kind":"Lean.Parser.«command__Cbv_simproc____(_):=_»","phase":"grammar","source":"cbv_simproc f (Nat.succ x) := g","expect":"Lean.Parser.«command__Cbv_simproc____(_):=_»"}
+{"kind":"Lean.Parser.«command_Cbv_simproc_decl_(_):=_»","phase":"grammar","source":"cbv_simproc_decl f (Nat.succ x) := g","expect":"Lean.Parser.«command_Cbv_simproc_decl_(_):=_»"}
+{"kind":"Lean.Parser.cbvSimprocPattern","phase":"grammar","source":"cbv_simproc_pattern% Nat.succ x => f","expect":"Lean.Parser.cbvSimprocPattern"}
+{"kind":"Lean.Parser.«command__Builtin_simproc__[_]_(_):=_»","phase":"grammar","source":"builtin_simproc f (Nat.succ x) := g","expect":"Lean.Parser.«command__Builtin_simproc__[_]_(_):=_»"}
+{"kind":"Lean.Parser.«command_Builtin_simproc_decl_(_):=_»","phase":"grammar","source":"builtin_simproc_decl f (Nat.succ x) := g","expect":"Lean.Parser.«command_Builtin_simproc_decl_(_):=_»"}
+{"kind":"Lean.Parser.simprocPatternBuiltin","phase":"grammar","source":"builtin_simproc_pattern% Nat.succ x => f","expect":"Lean.Parser.simprocPatternBuiltin"}
+{"kind":"Lean.Parser.«command__Builtin_dsimproc__[_]_(_):=_»","phase":"grammar","source":"builtin_dsimproc f (Nat.succ x) := g","expect":"Lean.Parser.«command__Builtin_dsimproc__[_]_(_):=_»"}
+{"kind":"Lean.Parser.«command_Builtin_dsimproc_decl_(_):=_»","phase":"grammar","source":"builtin_dsimproc_decl f (Nat.succ x) := g","expect":"Lean.Parser.«command_Builtin_dsimproc_decl_(_):=_»"}
+{"kind":"Lean.Parser.«command__Builtin_cbv_simproc____(_):=_»","phase":"grammar","source":"builtin_cbv_simproc f (Nat.succ x) := g","expect":"Lean.Parser.«command__Builtin_cbv_simproc____(_):=_»"}
+{"kind":"Lean.Parser.«command_Builtin_cbv_simproc_decl_(_):=_»","phase":"grammar","source":"builtin_cbv_simproc_decl f (Nat.succ x) := g","expect":"Lean.Parser.«command_Builtin_cbv_simproc_decl_(_):=_»"}
+{"kind":"Lean.Parser.cbvSimprocPatternBuiltin","phase":"grammar","source":"builtin_cbv_simproc_pattern% Nat.succ x => f","expect":"Lean.Parser.cbvSimprocPatternBuiltin"}
+{"kind":"Lean.Parser.Term.structInstDefault","phase":"grammar","source":"struct_inst_default%","expect":"Lean.Parser.Term.structInstDefault"}
+{"kind":"«term_<=_»","phase":"normalized","source":"x <= y","expect":"«term_≤_»"}
+{"kind":"«term_>=_»","phase":"normalized","source":"x >= y","expect":"«term_≥_»"}
+{"kind":"Lean.Parser.Term.leading_parser","phase":"grammar","source":"leading_parser \"x\"","expect":"Lean.Parser.Term.leading_parser"}
+{"kind":"Lean.Parser.Term.trailing_parser","phase":"grammar","source":"trailing_parser \"x\"","expect":"Lean.Parser.Term.trailing_parser"}
+{"kind":"Lean.«termSatisfies_binder_pred%__»","phase":"grammar","source":"satisfies_binder_pred% x > 0","expect":"Lean.«termSatisfies_binder_pred%__»"}
+{"kind":"Lean.Parser.Term.unsafe","phase":"grammar","source":"unsafe 3","expect":"Lean.Parser.Term.unsafe"}
+{"kind":"Lean.rawStx.quot","phase":"quotation","source":"`(rawStx| $x)","expect":"rawStx.quot"}
+{"kind":"Lean.Parser.Term.logNamedWarningMacro","phase":"grammar","source":"logNamedWarning foo \"x\"","expect":"Lean.Parser.Term.logNamedWarningMacro"}
+{"kind":"Lean.Parser.Term.logNamedWarningAtMacro","phase":"grammar","source":"logNamedWarningAt x foo \"x\"","expect":"Lean.Parser.Term.logNamedWarningAtMacro"}
+{"kind":"Lean.Parser.Term.logNamedErrorMacro","phase":"grammar","source":"logNamedError foo \"x\"","expect":"Lean.Parser.Term.logNamedErrorMacro"}
+{"kind":"Lean.Parser.Term.logNamedErrorAtMacro","phase":"grammar","source":"logNamedErrorAt x foo \"x\"","expect":"Lean.Parser.Term.logNamedErrorAtMacro"}
+{"kind":"Lean.Parser.Term.throwNamedErrorMacro","phase":"grammar","source":"throwNamedError foo \"x\"","expect":"Lean.Parser.Term.throwNamedErrorMacro"}
+{"kind":"Lean.Parser.Term.throwNamedErrorAtMacro","phase":"grammar","source":"throwNamedErrorAt x foo \"x\"","expect":"Lean.Parser.Term.throwNamedErrorAtMacro"}
+{"kind":"Lean.Parser.Tactic.rcasesPat.quot","phase":"quotation","source":"`(rcasesPat| _)","expect":"rcasesPat.quot"}
+{"kind":"Lean.Parser.Tactic.rintroPat.quot","phase":"quotation","source":"`(rintroPat| _)","expect":"rintroPat.quot"}
+{"kind":"Lean.binderPred.quot","phase":"quotation","source":"`(binderPred| > 0)","expect":"binderPred.quot"}
+{"kind":"Lean.Parser.Tactic.Conv.conv.quot","phase":"quotation","source":"`(conv| lhs)","expect":"conv.quot"}
+{"kind":"Lean.Parser.Tactic.Grind.grind.quot","phase":"quotation","source":"`(grind| skip)","expect":"grind.quot"}
+{"kind":"Lean.Parser.Tactic.Grind.grind_filter.quot","phase":"quotation","source":"`(grind_filter| h)","expect":"grind_filter.quot"}
+{"kind":"Lean.Parser.Tactic.Grind.grind_ref.quot","phase":"quotation","source":"`(grind_ref| h)","expect":"grind_ref.quot"}
+{"kind":"Lean.Parser.Sym.Simp.sym_simproc.quot","phase":"quotation","source":"`(sym_simproc| ground)","expect":"sym_simproc.quot"}
+{"kind":"Lean.Parser.Sym.DSimp.sym_dsimproc.quot","phase":"quotation","source":"`(sym_dsimproc| beta)","expect":"sym_dsimproc.quot"}
+{"kind":"Lean.Parser.Sym.Simp.sym_discharger.quot","phase":"quotation","source":"`(sym_discharger| grind)","expect":"sym_discharger.quot"}
+{"kind":"Lean.Parser.Command.sym_simp_field.quot","phase":"quotation","source":"`(sym_simp_field| maxSteps := 2)","expect":"sym_simp_field.quot"}
+{"kind":"Lean.Parser.Command.sym_dsimp_field.quot","phase":"quotation","source":"`(sym_dsimp_field| maxSteps := 2)","expect":"sym_dsimp_field.quot"}
+{"kind":"Lean.Parser.Tactic.nestedTactic","phase":"normalized","source":"{ rfl }","expect":"Lean.Parser.Tactic.tacticSeqBracketed"}

@@ -9,6 +9,6 @@ mkdir "$stage/out"
 .lake/build/bin/kernel-ref --golden "$stage/out/kernel.ndjson" > "$stage/out/oracle.json"
 .lake/build/bin/kernel-ref --pairs "$stage/out/kernel.ndjson" "$stage/out/index.json" > "$stage/out/pairs.json"
 shasum -a 256 tests/Golden.lean | cut -d ' ' -f 1 > "$stage/out/source"
-(cd "$stage/out" && shasum -a 256 kernel.ndjson index.json source oracle.json pairs.json witnesses.json command.ndjson term.ndjson tactic.ndjson > sha256)
+(cd "$stage/out" && shasum -a 256 kernel.ndjson index.json source oracle.json pairs.json commands.json witnesses.json command.ndjson term.ndjson tactic.ndjson > sha256)
 rm -rf .build/golden
 mv "$stage/out" .build/golden

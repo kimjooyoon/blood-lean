@@ -107,8 +107,14 @@ private def pairOracle (path manifest : String) : IO Unit := do
 def main (args : List String) : IO Unit := do
   if let ["--pairs", path, manifest] := args then return ← pairOracle path manifest
   if let mode :: path :: names := args then
-    if ["--environment", "--golden", "--witnesses", "--library"].contains mode then
+    if ["--environment", "--golden", "--witnesses", "--surface", "--library"].contains mode then
       let roots ← match mode, names with
+        | "--surface", [file] => do
+          let spec ← IO.ofExcept <| Json.parse (← IO.FS.readFile file)
+          let names : Array String ← IO.ofExcept <| spec.getObjValAs? _ "roots"
+          let ns := names.toList.map String.toName
+          unless !ns.isEmpty && ns.eraseDups == ns do throw <| IO.userError "surface roots"
+          pure ns
         | "--library", [file] => do
           let rows := (← IO.FS.readFile file).splitOn "\n" |>.dropLast
           if rows.isEmpty then throw <| IO.userError "library roots"
@@ -119,7 +125,7 @@ def main (args : List String) : IO Unit := do
           pure ns
         | "--environment", [] | "--golden", [] => pure []
         | _, _ => throw <| IO.userError "root list"
-      let mutate := mode == "--witnesses" || mode == "--golden"
+      let mutate := mode == "--witnesses" || mode == "--golden" || mode == "--surface"
       let data ← IO.FS.withFile path .read fun f => Export.parseStream (.ofHandle f)
       unless data.constMap.size == data.constOrder.size do throw <| IO.userError "duplicate"
       let _ ← check data roots true mutate

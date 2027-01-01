@@ -1,0 +1,59 @@
+{"kind":"Lean.Parser.Tactic.massumptionMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by massumption","expect":"to use `massumption`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mclearMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mclear","expect":"to use `mclear`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mconstructorMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mconstructor","expect":"to use `mconstructor`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mexactMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mexact","expect":"to use `mexact`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mexfalsoMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mexfalso","expect":"to use `mexfalso`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mexistsMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mexists","expect":"to use `mexists`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mframeMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mframe","expect":"to use `mframe`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mhaveMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mhave","expect":"to use `mhave`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mreplaceMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mreplace","expect":"to use `mreplace`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mleftMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mleft","expect":"to use `mleft`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mrightMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mright","expect":"to use `mright`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mpureMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mpure","expect":"to use `mpure`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mpureIntroMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mpure_intro","expect":"to use `mpure_intro`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mrevertMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mrevert","expect":"to use `mrevert`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mrenameIMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mrename_i","expect":"to use `mrename_i`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mspecializeMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mspecialize","expect":"to use `mspecialize`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mspecializePureMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mspecialize_pure","expect":"to use `mspecialize_pure`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mstartMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mstart","expect":"to use `mstart`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mstopMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mstop","expect":"to use `mstop`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mleaveMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mleave","expect":"to use `mleave`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mcasesMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mcases","expect":"to use `mcases`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mrefineMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mrefine","expect":"to use `mrefine`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mintroMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mintro","expect":"to use `mintro`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mspecMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mspec","expect":"to use `mspec`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.mvcgenMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by mvcgen","expect":"to use `mvcgen`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.vcgenMacro","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by vcgen","expect":"to use `vcgen`, please include `import Std.Tactic.Do`"}
+{"kind":"Lean.Parser.Tactic.bvDecide","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_decide","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
+{"kind":"Lean.Parser.Tactic.bvNormalize","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_normalize","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
+{"kind":"Lean.Parser.Tactic.bvTrace","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_decide?","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
+{"kind":"Lean.Parser.Tactic.bvCheck","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by bv_check \"unused\"","expect":"to use `bv_decide`, please include `import Std.Tactic.BVDecide`"}
+{"kind":"Lean.Parser.Tactic.firstPar","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by first_par | rfl | eq_refl","expect":"Tactic `Lean.Parser.Tactic.firstPar` has not been implemented"}
+{"kind":"Lean.Parser.Tactic.attemptAll","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by attempt_all | rfl | eq_refl","expect":"Tactic `Lean.Parser.Tactic.attemptAll` has not been implemented"}
+{"kind":"Lean.Parser.Tactic.attemptAllPar","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by attempt_all_par | rfl | eq_refl","expect":"Tactic `Lean.Parser.Tactic.attemptAllPar` has not been implemented"}
+{"kind":"Lean.Parser.Tactic.tryResult","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by try_suggestions rfl","expect":"Tactic `Lean.Parser.Tactic.tryResult` has not been implemented"}
+{"kind":"tacticGet_elem_tactic_trivial","phase":"unimplemented","source":"theorem Probe : 1 + 1 = 2 := by get_elem_tactic_trivial","expect":"Tactic `tacticGet_elem_tactic_trivial` has not been implemented"}
+{"kind":"Lean.Parser.Tactic.cutsat","phase":"deprecated","source":"theorem Probe : 1 + 1 = 2 := by cutsat","expect":"`cutsat` has been deprecated"}
+{"kind":"Lean.Parser.Tactic.simpArith","phase":"deprecated","source":"theorem Probe : 1 + 1 = 2 := by simp_arith","expect":"`simp_arith` has been deprecated"}
+{"kind":"Lean.Parser.Tactic.simpArithBang","phase":"deprecated","source":"theorem Probe : 1 + 1 = 2 := by simp_arith!","expect":"`simp_arith!` has been deprecated"}
+{"kind":"Lean.Parser.Tactic.simpAllArith","phase":"deprecated","source":"theorem Probe : 1 + 1 = 2 := by simp_all_arith","expect":"`simp_all_arith` has been deprecated"}
+{"kind":"Lean.Parser.Tactic.simpAllArithBang","phase":"deprecated","source":"theorem Probe : 1 + 1 = 2 := by simp_all_arith!","expect":"`simp_all_arith!` has been deprecated"}
+{"kind":"Lean.Parser.Term.let_fun","phase":"deprecated","source":"theorem Probe : True := let_fun a := True.intro; a","expect":"`let_fun` has been deprecated"}
+{"kind":"Lean.Parser.Tactic.suggestions","phase":"import","source":"theorem Probe : 1 + 1 = 2 := by suggestions","expect":"No library suggestions engine registered"}
+{"kind":"Lean.Parser.Tactic.tacticSorry","phase":"axiom","source":"theorem Probe : 1 + 1 = 2 := by sorry","expect":"sorryAx"}
+{"kind":"Lean.Parser.Tactic.tacticAdmit","phase":"axiom","source":"theorem Probe : 1 + 1 = 2 := by admit","expect":"sorryAx"}
+{"kind":"Lean.Parser.Tactic.tacticStop_","phase":"axiom","source":"theorem Probe : 1 + 1 = 2 := by stop rfl","expect":"sorryAx"}
+{"kind":"Lean.Parser.Tactic.nativeDecide","phase":"axiom","source":"theorem Probe : 1 + 1 = 2 := by native_decide","expect":"Probe._native.native_decide.ax_1"}
+{"kind":"Lean.Parser.Term.sorry","phase":"axiom","source":"theorem Probe : False := sorry","expect":"sorryAx"}
+{"kind":"Lean.Parser.Term.num","phase":"lexical","source":"42","expect":"num"}
+{"kind":"Lean.Parser.Term.scientific","phase":"lexical","source":"1.0","expect":"scientific"}
+{"kind":"Lean.Parser.Term.ident","phase":"lexical","source":"x","expect":"ident"}
+{"kind":"Lean.Parser.Term.str","phase":"lexical","source":"\"abc\"","expect":"str"}
+{"kind":"Lean.Parser.Term.char","phase":"lexical","source":"'A'","expect":"char"}
+{"kind":"Lean.Parser.Tactic.impossible","phase":"axiom","source":"theorem Probe : False := by impossible by simp","expect":"sorryAx"}
+{"kind":"Lean.Parser.Term.omission","phase":"elaboration","source":"theorem Probe : @Eq ⋯ (0 : Nat) 0 := rfl","expect":"The '⋯' token is used by the pretty printer"}
+{"kind":"Lean.Parser.Term.elabToSyntax","phase":"elaboration","source":"theorem Probe : True := elabToSyntax% 0","expect":"Fixed term elaborator 0 not found"}
+{"kind":"Lean.Parser.Term.completion","phase":"elaboration","source":"#check (1 : Nat).","expect":"Invalid field notation: Identifier or numeral expected"}
+{"kind":"Lean.Parser.Term.pipeCompletion","phase":"elaboration","source":"#check (1 : Nat) |>.","expect":"Invalid field notation: Identifier or numeral expected"}
+{"kind":"Lean.Parser.Command.registerTryTactic","phase":"import","source":"register_try?_tactic rfl","expect":"Add `import Lean.Elab.Tactic.Try`"}
+{"kind":"Lean.Parser.Tactic.unknown","phase":"parse_error","source":"unknown_new_tactic","expect":"unknown tactic"}

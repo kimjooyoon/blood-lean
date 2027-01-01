@@ -33,6 +33,7 @@ test "agent graph" {
     }
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
+    assert seen.contains("surface") && seen.contains("controls")
     assert seen.contains("minimum") && seen.contains("witnesses")
     assert seen.contains("defeq") && seen.contains("math")
     assert seen.contains("implementation") && seen.contains("preludes")

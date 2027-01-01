@@ -2,10 +2,13 @@ BIN := .build/blood-lean
 LAB := .build/blood-lean-lab
 FAST := .build/blood-lean-test
 GOLD := .build/golden/sha256
+SURFACE := .build/surface/sha256
 TUTORIAL := .build/arena-2026-12/sha256
 CATEGORY ?= term
 ROUTE ?= all
+VIEW ?= remaining
 OFFSET ?= 0
+export CATEGORY ROUTE OFFSET VIEW QUERY
 BLOOD := .tools/blood/blood
 KERNEL := vendor/leaner/package.blood
 EXPORT := .lake/build/bin/blood-lean-export
@@ -15,7 +18,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -41,6 +44,9 @@ $(FAST): $(SOURCES) $(BLOOD) $(KERNEL)
 $(GOLD): scripts/golden.sh tests/Golden.lean tests/fixtures/syntax.json $(EXPORT) $(REF)
 	sh scripts/golden.sh
 
+$(SURFACE): scripts/surface.sh tests/Surface.lean tests/fixtures/surface.json tests/fixtures/diagnostics.ndjson tests/fixtures/parser.ndjson $(EXPORT) $(REF)
+	sh scripts/surface.sh
+
 .build/arena-%/sha256: scripts/arena.sh
 	sh scripts/arena.sh "$*"
 
@@ -57,19 +63,28 @@ witnesses: $(FAST) $(GOLD)
 	$(FAST) witnesses
 
 witness: $(FAST) $(EXPORT) $(REF)
-	$(FAST) witness "${QUERY}"
+	$(FAST) witness "$${QUERY}"
 
-unit: $(FAST) $(GOLD)
+surface: $(FAST) $(GOLD) $(SURFACE)
+	shasum -a 256 -c -s .build/surface/inputs
+	cd .build/surface && shasum -a 256 -c -s sha256
+	$(FAST) surface
+
+unit: $(FAST) $(GOLD) $(SURFACE)
+	shasum -a 256 -c -s .build/surface/inputs
+	cd .build/surface && shasum -a 256 -c -s sha256
 	cd .build/golden && shasum -a 256 -c -s sha256
-	$(FAST) unit "${QUERY}"
+	$(FAST) unit "$${QUERY}"
 
 case: $(FAST) $(TUTORIAL)
 	$(FAST) case "$(ID)"
 
 syntax: $(FAST) $(GOLD)
-	$(FAST) syntax "$(CATEGORY)" "$(OFFSET)" "$(ROUTE)"
+	$(FAST) syntax "$${CATEGORY}" "$${OFFSET}" "$${ROUTE}" "$${VIEW}"
 
-conformance: $(LAB) $(GOLD) $(TUTORIAL) .build/arena-2026-09/sha256
+conformance: $(LAB) $(GOLD) $(SURFACE) $(TUTORIAL) .build/arena-2026-09/sha256
+	shasum -a 256 -c -s .build/surface/inputs
+	cd .build/surface && shasum -a 256 -c -s sha256
 	cd .build/golden && shasum -a 256 -c -s sha256
 	$(LAB) conformance > .build/conformance.json
 	cp .build/conformance.json bench/conformance.json
@@ -87,9 +102,12 @@ $(REF): $(LAKE) KernelRef.lean
 smoke: $(LAB)
 	$(LAB) smoke
 
-test: smoke $(GOLD) $(TUTORIAL) export $(REF)
+test: smoke $(GOLD) $(SURFACE) $(TUTORIAL) export $(REF)
+	shasum -a 256 -c -s .build/surface/inputs
+	cd .build/surface && shasum -a 256 -c -s sha256
 	$(BLOOD) test --release --offline
 	$(LAB) golden
+	$(LAB) surface
 	$(LAB) test
 	$(BIN) verify tests/Laws.lean BL.eliminate BL.round BL.negate
 	$(BIN) verify tests/Golden.lean Golden.branch.node 'Golden.«branch.node»' 'Golden.«증명 이름»' 'Golden.«123»'
