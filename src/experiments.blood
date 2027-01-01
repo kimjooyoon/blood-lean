@@ -147,6 +147,7 @@ priv fn smoke(tmp: str)
     ensure(bad.contains(r#""witness":[{"name":"n","value":3}]"#), "witness")?
     field_is(exchange(["check","-"], "$goal := by sorry", 2)?, "status", "unknown")?
     snapshot_test(tmp)?
+    set_check(tmp)?
     mcp_test()?
     ensure(leaner.audit_lanes(), "variable_lanes")?
     let case = invoke(".build/blood-lean-lab", ["branches","tests/fixtures/left.ndjson"], 0)?
@@ -255,6 +256,7 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args[0] == "wtn" || args[0] == "kernel" { return wtn(tmp, args[0] == "kernel")? }
     if args[0] == "bench" { return nat_bench(tmp)? }
     if args[0] == "elimination" { return elimination(tmp)? }
+    if args[0] == "pins" { return pin_controls()? }
     if args[0] == "frames" { return std.json.encode(leaner.audit_frames()?) }
     if args[0] == "memo" { return std.json.encode(leaner.audit_memo()?) }
     if args[0] == "test" { return differential(tmp)? }

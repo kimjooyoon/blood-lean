@@ -11,6 +11,7 @@ struct DeclSpan {
 }
 
 struct PreludePass {
+    joint: bool = false,
     output: std.bytes.Bytes = std.bytes.Bytes.new(),
     queue: Vec<u32> = [],
     marks: Vec<u8> = [],
@@ -201,14 +202,18 @@ fn PreludePass.accept(mut pass: PreludePass, env: Env, name: u32, capture: bool)
 }
 
 fn PreludePass.check(mut pass: PreludePass, mut w: Window, env: Env, name: u32) -> bool needs { Pages } {
-    if !share_preludes(env) { return matches_prelude(mut w, env, name) }
-    if !pass.accept(env, name, name == env.known.string_ty) { return false }
+    let k = env.known
+    if name == k.string_ty { pass.joint = joint_pin(env) }
+    let covered = pass.joint && (name == k.string_ty || name == k.string_of_list || name == k.char_of_nat)
+    if !covered && !share_preludes(env) { return matches_prelude(mut w, env, name) }
+    if !covered && !pass.accept(env, name, name == k.string_ty) { return false }
     store_at(env.preludes, name.to_u64() & (PRELUDES - 1), (name.to_u64() << 2) | 3)
     true
 }
 
 @derive(std.Json)
 pub struct PreludeAudit {
+    joint: JointAudit = JointAudit {},
     roots: u64 = 0,
     declarations: u64 = 0,
     reused: u64 = 0,
@@ -279,5 +284,6 @@ pub fn audit_preludes(env: Env) -> PreludeAudit needs { Pages } fails { KernelEr
         }
         sample.orders += 1
     }
+    if joint_pin(env) { sample.joint = audit_joint(env)? }
     sample
 }

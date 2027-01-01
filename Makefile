@@ -24,7 +24,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: elimination schedule schedule-all schedule-case arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category frames memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: pins elimination schedule schedule-all schedule-case arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category frames memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -32,7 +32,7 @@ bootstrap: $(BLOOD) $(KERNEL)
 $(BLOOD): scripts/blood.sh
 	@test -x $@ || sh scripts/blood.sh
 
-$(KERNEL): scripts/kernel.sh scripts/arm64.patch scripts/lanes.blood scripts/preludes.blood scripts/branches.blood scripts/depth.blood
+$(KERNEL): scripts/kernel.sh scripts/arm64.patch scripts/lanes.blood scripts/joint.blood scripts/restore.blood scripts/preludes.blood scripts/branches.blood scripts/depth.blood
 	sh scripts/kernel.sh
 	touch $@
 
@@ -116,6 +116,9 @@ categories: $(FAST) $(CATEGORIES)
 category: $(FAST) $(EXPORT)
 	$(FAST) category "$${QUERY}"
 
+pins: $(FAST) $(GOLD) .build/arena-2027-01-01/sha256
+	$(FAST) pins
+
 elimination: $(LAB) $(EXPORT) $(REF)
 	$(LAB) elimination
 
@@ -195,7 +198,7 @@ endif
 syntax: $(FAST) $(GOLD) $(CATEGORIES)
 	$(FAST) syntax "$${CATEGORY}" "$${OFFSET}" "$${ROUTE}" "$${VIEW}"
 
-conformance: $(LAB) $(EXPORT) $(REF) $(CATEGORIES) corpus-checks $(TUTORIAL) .build/arena-2026-09/sha256
+conformance: .build/arena-2027-01-01/sha256 $(LAB) $(EXPORT) $(REF) $(CATEGORIES) corpus-checks $(TUTORIAL) .build/arena-2026-09/sha256
 	$(LAB) semantics public > .build/semantics-public.json
 	$(LAB) conformance > .build/conformance.json
 	cp .build/conformance.json bench/conformance.json

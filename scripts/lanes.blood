@@ -743,3 +743,39 @@ pub fn audit_frames() -> FrameAudit fails { KernelError } {
     }
     out
 }
+
+fn run_scopes(mut h: Hc) -> u64 fails { HcStop } {
+    let one = h.mk_sort(0)
+    let two = h.mk_nat(1)
+    let changes = 0u64
+    for i in 0..HC_SCOPE {
+        let prev = h.scope.len()
+        let ty = if i % 2 == 0 { one } else { two }
+        let local = h.enter_local(ty)?
+        if h.scope.len() != prev {
+            if h.scope.len() != prev * 2 || h.scope_ids.len() != h.scope.len() || h.scope_tops.len() != h.scope.len() {
+                return 0
+            }
+            changes += 1
+        }
+        let entry = h.nodes[node_index(local.to_u64())]
+        if entry.tag != V_LOCAL || entry.b != ty || entry.a.to_u64() != i / 2 || h.scope_top().to_u64() != i / 2 + 1 { return 0 }
+    }
+    let stopped = try {
+        let _ = h.enter_local(two)?
+        false
+    } catch { e => e.code == 1 }
+    if !stopped || h.scope_len != HC_SCOPE { return 0 }
+    for j in 0..HC_SCOPE {
+        let i = HC_SCOPE - j - 1
+        if h.scope[i] != (if i % 2 == 0 { one } else { two }) || h.scope_ids[i].to_u64() != i/2 { return 0 }
+        h.leave_scope(i)
+        if h.scope_top().to_u64() != (i + 1) / 2 { return 0 }
+    }
+    changes
+}
+
+pub fn audit_scopes() -> u64 {
+    let h = Hc.for_region(Env.new(), .None, Window.none())
+    try { run_scopes(mut h)? } catch { HcStop { .. } => 0 }
+}

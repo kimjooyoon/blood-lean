@@ -65,3 +65,100 @@ priv fn agent_trial(a: Option<Snapshot>, b: Option<Snapshot>, roots: Vec<str>) -
     let compact = batch.request_bytes + batch.response_bytes
     AgentTrial { graph, batch, byte_ratio: original.to_f64() / compact.to_f64(), call_ratio: graph.calls / batch.calls }
 }
+
+const SET_CALL: str = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compare_set","arguments":{}}}"#
+
+@derive(std.Json)
+struct SetTrial {
+    pairs: u64,
+    roots: u64,
+    graph: Wire,
+    batch: Wire,
+    manifest_bytes: u64,
+    setup_bytes: u64,
+    warm_x: f64,
+    with_manifest_x: f64,
+    with_setup_x: f64,
+    call_ratio: u64,
+}
+
+priv fn wire_sum(a: Wire, b: Wire) -> Wire {
+    Wire { calls: a.calls + b.calls, request_bytes: a.request_bytes + b.request_bytes,
+           response_bytes: a.response_bytes + b.response_bytes }
+}
+
+priv fn set_trial(tmp: str, a: str, b: str) -> SetTrial
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, std.sys.Process, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, leaner.KernelError, std.json.Bad, Failure } {
+    let specs = Vec.new<PairSpec>()
+    let graph = Wire {}
+    let count = 0u64
+    for raw in [a.clone(),b.clone()] {
+        let trial = std.json.decode<KernelTrial>(raw)?
+        let module = trial.corpus.module
+        let roots = std.json.Cursor.new(std.sys.Fs.read_text("$tmp/$module.json")?).field("roots")?.decode<Vec<str>>()?
+        ensure(roots.len() == trial.corpus.roots && trial.corpus.export_sha256 == file_key("$STORE/$module.ndjson")?, "set_targets")?
+        specs.push(PairSpec { reference: "$tmp/$module-reversed.ndjson", candidate: "$STORE/$module.ndjson", roots: move roots })
+        count += trial.corpus.roots
+        graph = wire_sum(graph, trial.agent.graph)
+    }
+    let manifest = "$tmp/Pairs.json"
+    let config = std.json.encode(specs)
+    std.sys.write_text(manifest, config)?
+    let pairs = load_pairs(config)?
+    let phase = 2u8
+    let result = rpc(mut phase, SET_CALL, .None, .None, pairs)?
+    let answer = std.json.Cursor.new(result).field("result")?
+    ensure(!answer.field("isError")?.as_bool()?, "set_error")?
+    let body = "{\"status\":\"verified\",\"pairs\":2,\"roots\":$count}"
+    ensure(result == tool_result("1", body, false) && invoke(BIN, ["compare-set",manifest.clone()], 0)? == "$body\n", "set_cli")?
+    let exchange_text = exchange(["mcp-set",manifest], "$INIT\n$READY\n$SET_CALL\n", 0)?
+    ensure(exchange_text.ends_with("\n$result\n"), "set_stdio")?
+    let setup = INIT.len() + READY.len() + 2 + exchange_text.len() - result.len() - 1
+    let batch = Wire { calls: 1, request_bytes: SET_CALL.len()+1, response_bytes: result.len()+1 }
+    let before = (graph.request_bytes + graph.response_bytes).to_f64()
+    let after = batch.request_bytes + batch.response_bytes
+    let total = after + config.len()
+    SetTrial { pairs:pairs.len(), roots:count, graph, batch, manifest_bytes:config.len(), setup_bytes:setup,
+        warm_x:before/after.to_f64(), with_manifest_x:before/total.to_f64(), with_setup_x:before/(total+setup).to_f64(),
+        call_ratio:graph.calls }
+}
+
+priv fn set_check(tmp: str) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let file = "$tmp/Matrix.json"
+    let pair = PairSpec { reference: ID_FILE, candidate: ID_FILE, roots: ["bl_identity"] }
+    let spec = std.json.encode(pair)
+    let other = PairSpec { reference: ID_FILE, candidate: ID_FILE, roots: ["absent"] }
+    std.sys.write_text(file, "[$spec,${std.json.encode(other)}]")?
+    let miss = invoke(BIN, ["compare-set",file.clone()], 1)?
+    ensure(std.json.Cursor.new(miss).field("pair")?.as_u64()? == 1 && miss.contains("missing_theorem"), "set_miss")?
+    let req = "$INIT\n$READY\n$SET_CALL\n"
+    for args in [r#"{"pair":0}"#,r#"{"pair":1}"#,r#"{"pair":2}"#,r#"{"pair":0,"pair":1}"#,r#"{"path":"any"}"#] {
+        req.push(SET_CALL.replace(r#""arguments":{}"#, "\"arguments\":$args"))
+        req.push("\n")
+    }
+    let index = 0u64
+    let reply = exchange(["mcp-set",file.clone()], req, 0)?
+    for line in reply.lines() {
+        let doc = std.json.Cursor.new(line)
+        if index == 1 || index == 3 {
+            ensure(doc.field("result")?.field("isError")?.as_bool()? && line.contains("missing_theorem"), "set_pair_miss")?
+        } else if index == 2 {
+            ensure(!doc.field("result")?.field("isError")?.as_bool()? && line.contains("verified"), "set_pair")?
+        } else if index > 3 { ensure(line.contains("-32602"), "set_invalid")? }
+        index += 1
+    }
+    ensure(index == 7, "set_frames")?
+    other.candidate = "$tmp/Invalid.ndjson"
+    other.roots = ["bl_identity"]
+    std.sys.write_text(file, "[$spec,${std.json.encode(other)}]")?
+    field_is(invoke(BIN, ["compare-set",file.clone()], 1)?, "engine", "kernel")?
+    other.candidate = ID_FILE
+    other.roots = ["bl_identity","bl_identity"]
+    for bad in ["[]", "[$spec] []", "[${std.json.encode(other)}]", r#"[{"not_a_pair":1}]"#,
+                "[$spec,$spec,$spec,$spec,$spec,$spec,$spec,$spec,$spec]"] {
+        std.sys.write_text(file, bad)?
+        field_is(invoke(BIN, ["compare-set",file.clone()], 2)?, "status", "unknown")?
+    }
+}

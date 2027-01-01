@@ -31,6 +31,7 @@ test "agent graph" {
             }
         }
     }
+    assert seen.contains("compare-set") && seen.contains("pins") && seen.contains("arena-score")
     assert seen.contains("blocks") && seen.contains("scheduling") && seen.contains("tables")
     assert seen.contains("semantics") && seen.contains("contexts") && seen.contains("steps") && seen.contains("implementations")
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
@@ -81,6 +82,22 @@ test "typed root segments" {
 test "distinct pairs" {
     assert leaner.unpack_u64(1, 2) != leaner.unpack_u64(2, 1)
     assert leaner.unpack_u64(0, 1) != leaner.unpack_u64(1, 0)
+}
+
+test "goal thresholds" {
+    assert GOAL_X == 10000 && reaches_goal(10000, 1) && reaches_goal(30000, 3)
+    assert !reaches_goal(29999, 3) && !reaches_goal(1, 0) && !reaches_goal(1000, 1)
+    assert !reaches_goal(std.u64.MAX, std.u64.MAX)
+    for key in ["kernel-bench","agent-bench","target"] {
+        let field = if key == "target" { "x" } else { "goal" }
+        assert std.json.Cursor.new(node(key)).field(field)?.as_u64()? == GOAL_X
+    }
+    assert !list_tools(true, true).contains("compare_set")
+    assert list_tools(false, false, 2).contains("compare_set")
+}
+
+test "binder scope growth and limit" {
+    assert leaner.audit_scopes() == 7
 }
 
 test "ordered medians" {

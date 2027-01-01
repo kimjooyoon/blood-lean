@@ -1,0 +1,90 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct PairSpec {
+    reference: str,
+    candidate: str,
+    roots: Vec<str>,
+}
+
+struct BoundPair {
+    left: Snapshot,
+    right: Snapshot,
+    roots: Vec<str>,
+}
+
+priv fn pair_specs(data: [u8]) -> Vec<PairSpec> fails { std.json.Bad, Failure } {
+    let stream = std.json.Cursor.new(data)
+    let .Some(doc) = stream.next_doc()? else { fail Failure { label: "empty_manifest" } }
+    ensure(doc.kind()? == .Array && !stream.next_doc()?.is_some(), "manifest_array")?
+    let specs = Vec.new<PairSpec>()
+    loop {
+        let .Some(item) = doc.next_elem()? else { break }
+        ensure(specs.len() < 8 && item.kind()? == .Object && valid_keys(item, ["reference","candidate","roots"])?, "pair_fields")?
+        let entry = item.decode<PairSpec>()?
+        ensure(!entry.reference.is_empty() && !entry.candidate.is_empty() &&
+               !entry.reference.contains("\u{0}") && !entry.candidate.contains("\u{0}"), "pair_paths")?
+        ensure(!entry.roots.is_empty() && entry.roots.len() <= 256, "pair_roots")?
+        let names = Set.new<str>()
+        for name in entry.roots { ensure(is_name(name, true) && names.insert(name.clone()), "pair_theorem")? }
+        specs.push(move entry)
+    }
+    ensure(!specs.is_empty(), "empty_manifest")?
+    specs
+}
+
+priv fn load_pairs(data: [u8]) -> Vec<BoundPair>
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.json.Bad, Failure, leaner.KernelError } {
+    let specs = pair_specs(data)?
+    let pairs = Vec.new<BoundPair>()
+    for entry in move specs {
+        let left = open_snapshot(entry.reference)?
+        let right = open_snapshot(entry.candidate)?
+        pairs.push(BoundPair { left: move left, right: move right, roots: move entry.roots })
+    }
+    pairs
+}
+
+priv fn compare_set(pairs: Vec<BoundPair>, start: u64, stop: u64) -> (str, u8) {
+    if start >= stop || stop > pairs.len() { return (r#"{"status":"unknown","code":"pair_index"}"#, 2) }
+    let total = 0u64
+    for i in start..stop {
+        let p = pairs[i]
+        let verdict = compare_roots(p.left, p.right, p.roots)
+        let code = exit_code(verdict)
+        if code != 0 {
+            return ("{\"status\":${std.json.encode(verdict.status)},\"pair\":$i,\"error\":${std.json.encode(verdict)}}", code)
+        }
+        total += p.roots.len()
+    }
+    ("{\"status\":\"verified\",\"pairs\":${stop-start},\"roots\":$total}", 0)
+}
+
+priv fn set_cli(file: str, server: bool) -> u8
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError } {
+    let error = ""
+    let pairs = try {
+        let buf = std.sys.Fs.read_regular_bounded_nofollow(file, 1048576)?
+        load_pairs(buf.view_of())?
+    } catch {
+        leaner.KernelError { kind, msg } => {
+            let reply = kernel_problem(leaner.KernelError.make(kind, msg))
+            if server { std.sys.Stdio.eprintln(std.json.encode(reply)) } else { write_reply(reply)? }
+            return exit_code(reply)
+        },
+        Failure { label } => { error = label.clone(); Vec.new<BoundPair>() },
+        std.json.Bad { .. } => { error = "manifest_json"; Vec.new<BoundPair>() },
+        std.sys.IoError { .. } => { error = "manifest_file"; Vec.new<BoundPair>() },
+    }
+    if pairs.is_empty() {
+        let reply = problem("identity", error, "")
+        if server { std.sys.Stdio.eprintln(std.json.encode(reply)) } else { write_reply(reply)? }
+        return 2
+    }
+    if server { stdio(.None, .None, pairs)?; return 0 }
+    let (text, status) = compare_set(pairs, 0, pairs.len())
+    std.sys.Stdio.write_out("$text\n")?
+    status
+}

@@ -334,15 +334,15 @@
 +        shapetab: HcMap.new(8),
 @@ -877 +871 @@
 -        scope: [0; 16_384],
-+        scope: Vec.filled<u32>(16_384, 0),
++        scope: Vec.filled<u32>(128, 0),
 @@ -879,2 +873,2 @@
 -        scope_ids: [0; 16_384],
 -        binders: Vec.filled<BinderEnt>(32_768, no_binder()),
-+        scope_ids: Vec.filled<u32>(16_384, 0),
++        scope_ids: Vec.filled<u32>(128, 0),
 +        binders: Vec.filled<BinderEnt>(MEMO_SLOTS, no_binder()),
 @@ -884 +878 @@
 -        scope_tops: [0; 16_384],
-+        scope_tops: Vec.filled<u16>(16_384, 0),
++        scope_tops: Vec.filled<u16>(128, 0),
 @@ -919,0 +914 @@
 +    h.branches.dropped += h.nodes.len()
 @@ -950 +945 @@
@@ -395,24 +395,40 @@
 @@ -1708 +1695 @@
 -    h.locals[node_index(ty.to_u64()) & 4095] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
 +    h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
+@@ -1723 +1710 @@
+-        let same = (std.simd.u32x8.load_slice(h.scope[0..16384u64], i) == std.simd.u32x8.splat(ty)).bitmask().to_u64()
++        let same = (std.simd.u32x8.load_slice(h.scope.view_of(), i) == std.simd.u32x8.splat(ty)).bitmask().to_u64()
 @@ -1741,2 +1728,2 @@
 -    if h.locals[node_index(ty.to_u64()) & 4095].key != key { h.new_local(id.to_u16(), ty)? }
 -    let known = h.locals[node_index(ty.to_u64()) & 4095]
 +    if h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)].key != key { h.new_local(id.to_u16(), ty)? }
 +    let known = h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)]
-@@ -2090 +2077 @@
+@@ -1744,0 +1732 @@
++    if n + 1 >= h.scope.len() { h.grow_scope() }
+@@ -1752,0 +1741,10 @@
++@inline(never)
++fn Hc.grow_scope(mut h: Hc) {
++    let target = std.num.min(HC_SCOPE + 1, 2 * h.scope.len())
++    while h.scope.len() < target {
++        h.scope.push(0)
++        h.scope_ids.push(0)
++        h.scope_tops.push(0)
++    }
++}
++
+@@ -2090 +2088 @@
 -    let v = h.stk[fr_at(fr) + 1 + (i & 63).to_u64()]
 +    let v = h.stk[0][fr_at(fr) + 1 + (i & 63).to_u64()]
-@@ -2113 +2100 @@
+@@ -2113 +2111 @@
 -    h.stk[fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
 +    h.stk[0][fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
-@@ -2265 +2252 @@
+@@ -2265 +2263 @@
 -    h.stk[i & HC_STACK] = v
 +    h.stk[0][i & HC_STACK] = v
-@@ -2288 +2275 @@
+@@ -2288 +2286 @@
 -        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0..65800u64], (sp - 7 - i) & HC_STACK)
 +        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0][0..65800u64], (sp - 7 - i) & HC_STACK)
-@@ -2304 +2291,6 @@
+@@ -2304 +2302,6 @@
 -    if m < 65_536 {
 +    if m < 256 {
 +        n = 8
@@ -420,30 +436,30 @@
 +        let v = hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, 2), m)
 +        std.simd.u32x8.store_slice(v, mut h.stk[0][0..65800u64], sp + 1)
 +    } else if m < 65_536 {
-@@ -2307,3 +2299,3 @@
+@@ -2307,3 +2310,3 @@
 -        let w = spread_wide(h.packs, Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 -        std.simd.u32x8.store_slice(w.lo, mut h.stk[0..65800u64], sp + 1)
 -        std.simd.u32x8.store_slice(w.hi, mut h.stk[0..65800u64], sp + 9)
 +        let w = spread_wide(h.packs[0], Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 +        std.simd.u32x8.store_slice(w.lo, mut h.stk[0][0..65800u64], sp + 1)
 +        std.simd.u32x8.store_slice(w.hi, mut h.stk[0][0..65800u64], sp + 9)
-@@ -2317 +2309 @@
+@@ -2317 +2320 @@
 -            std.simd.u32x8.store_slice(hc_spread(h.packs, std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0..65800u64], to)
 +            std.simd.u32x8.store_slice(hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0][0..65800u64], to)
-@@ -2330,3 +2322,3 @@
+@@ -2330,3 +2333,3 @@
 -fn hc_spread(packs: [u32; 8192], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
 -    let at = (m & 255) * 32
 -    pick_words(v, std.simd.u32x8.load_slice(packs[0..8192u64], at + 16)) & std.simd.u32x8.load_slice(packs[0..8192u64], at + 24)
 +fn hc_spread(packs: [u32; 4096], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
 +    let at = (m & 255) * 16
 +    byte_pick(v, std.simd.u32x8.load_slice(packs[0..4096u64], at + 8))
-@@ -2355 +2347 @@
+@@ -2355 +2358 @@
 -        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + i), mut h.stk[0..65800u64], to + i)
 +        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + i), mut h.stk[0][0..65800u64], to + i)
-@@ -2568 +2560 @@
+@@ -2568 +2571 @@
 -            let arg = h.stk[fr_at(fr) + index.to_u64()]
 +            let arg = h.stk[0][fr_at(fr) + index.to_u64()]
-@@ -2583,10 +2575,3 @@
+@@ -2583,10 +2586,3 @@
 -                let k = fr_key(env.base_exprs[expr_index(b.to_u64())].d, params, fr)
 -                if fv < 4096 {
 -                    let at = h.found_many(k, h.wide_window(fr_at(fr) + 1, fv))
@@ -457,10 +473,10 @@
 +                let at = h.find_read(env.base_exprs[expr_index(b.to_u64())].d, fv, params, fr)
 +                let v = at.val
 +                if v == 0 {
-@@ -2594 +2579 @@
+@@ -2594 +2590 @@
 -                    let v = h.eval_app(env, b, fr)?
 +                    v = h.eval_app(env, b, fr)?
-@@ -2596,6 +2581 @@
+@@ -2596,6 +2592 @@
 -                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, k, v, at.ty)
 -                    buf[in_table(i - 1, 16)] = v
 -                    hash = hc_app_mix(hash, v)
@@ -468,9 +484,9 @@
 -                    if i == 0 { break }
 -                    continue
 +                    h.keep_read(at, v, at.ty)
-@@ -2603 +2582,0 @@
+@@ -2603 +2593,0 @@
 -                let v = h.eval_far(env, b, k, fv, fr)?
-@@ -2645,12 +2623,0 @@
+@@ -2645,12 +2634,0 @@
 -// What `eval` does for an application whose variables lie far apart in the frame.
 -@inline(never)
 -fn Hc.eval_far(mut h: Hc, env: Env, e: u32, k: u64, m: u64, fr: u64) -> u32 fails { HcStop } {
@@ -483,61 +499,61 @@
 -    v
 -}
 -
-@@ -2765 +2732 @@
+@@ -2765 +2743 @@
 -        let v = if index != 0 { h.stk[fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
 +        let v = if index != 0 { h.stk[0][fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
-@@ -2990 +2957 @@
+@@ -2990 +2968 @@
 -    let slot = hc_slot(key) & 8191
 +    let slot = hc_slot(key) & (MEMO_SLOTS - 1)
-@@ -3608,0 +3576,2 @@
+@@ -3608,0 +3587,2 @@
 +    let field = h.rec_field(env, n.c, n)?
 +    if field != HC_NO { return field }
-@@ -3618 +3587 @@
+@@ -3618 +3598 @@
 -        let u = h.unfold(env, s)?
 +        let u = h.unfold(env, s, true)?
-@@ -3619,0 +3589,2 @@
+@@ -3619,0 +3600,2 @@
 +        let direct = h.rec_field(env, u, n)?
 +        if direct != HC_NO { return direct }
-@@ -4144 +4115 @@
+@@ -4144 +4126 @@
 -fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn, force: bool) -> u32 needs { Pages } fails { HcStop } {
-@@ -4171 +4142,2 @@
+@@ -4171 +4153,2 @@
 -    let out = h.eval(env, body, fr_make(lv, h.sp, off - h.sp))?
 +    let frame = fr_make(lv, h.sp, off - h.sp)
 +    let out = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4194 +4166 @@
+@@ -4194 +4177 @@
 -fn Hc.unfold(mut h: Hc, env: Env, v: u32) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.unfold(mut h: Hc, env: Env, v: u32, force: bool = false) -> u32 needs { Pages } fails { HcStop } {
-@@ -4220 +4192 @@
+@@ -4220 +4203 @@
 -                r = h.cases_step(env, n, d, hd.b, f)?
 +                r = h.cases_step(env, n, d, hd.b, f, force)?
-@@ -4251 +4223,2 @@
+@@ -4251 +4234,2 @@
 -        r = h.eval(env, body, fr_make(lv, h.sp, sb - h.sp))?
 +        let frame = fr_make(lv, h.sp, sb - h.sp)
 +        r = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4279 +4252 @@
+@@ -4279 +4263 @@
 -        let r = h.unfold(env, v)?
 +        let r = h.unfold(env, v, true)?
-@@ -4614 +4587 @@
+@@ -4614 +4598 @@
 -        h.stk[fr_at(f)] = l
 +        h.stk[0][fr_at(f)] = l
-@@ -5668 +5641 @@
+@@ -5668 +5652 @@
 -        h.stk[fr_at(f)] = x
 +        h.stk[0][fr_at(f)] = x
-@@ -5782 +5755 @@
+@@ -5782 +5766 @@
 -        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + 55 - i), back)
 +        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + 55 - i), back)
-@@ -6335,0 +6309 @@
+@@ -6335,0 +6320 @@
 +    h.ensure_projections()
-@@ -6619,0 +6594 @@
+@@ -6619,0 +6605 @@
 +    h.ensure_projections()
-@@ -6827 +6802 @@
+@@ -6827 +6813 @@
 -fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 49 }
 +fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> (64 - MEMO_BITS) }
-@@ -6855 +6830 @@
+@@ -6855 +6841 @@
 -        h.stk[(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
 +        h.stk[0][(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
-@@ -7019 +6994 @@
+@@ -7019 +7005 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 +    h.projs = []
 --- a/src/regions.blood

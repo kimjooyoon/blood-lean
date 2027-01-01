@@ -1,0 +1,171 @@
+namespace leaner
+
+const PIN_SIZE: u64 = 65536
+
+struct Joint {
+    buf: std.bytes.Bytes,
+    ids: Vec<u8>,
+    names: Vec<u32>,
+    tasks: [u64; 516] = [0; 516],
+}
+
+fn Joint.new() -> Joint {
+    Joint { buf: std.bytes.Bytes.with_capacity(32768), ids: Vec.zeroed_u8(1024), names: Vec.with_capacity<u32>(256) }
+}
+
+@inline(always)
+fn Joint.ref_name(mut p: Joint, env: Env, name: u32) -> bool {
+    if name.to_u64() >= env.names.len() { return false }
+    let slot = name.to_u64() & 1023
+    loop {
+        let prev = p.ids[slot]
+        if prev == 0 { return p.fresh_name(env, name, slot) }
+        if p.names[prev.to_u64() - 1] == name {
+            p.buf.push_byte(prev)
+            return true
+        }
+        slot = (slot + 1) & 1023
+    }
+}
+
+@inline(never)
+fn Joint.fresh_name(mut p: Joint, env: Env, name: u32, slot: u64) -> bool {
+    if p.names.len() >= 255 { return false }
+    p.names.push(name)
+    p.ids[slot] = p.names.len().to_u8()
+    p.buf.push_byte(0)
+    let at = name.to_u64()
+    while at != 0 {
+        if at >= env.names.len() || p.buf.len() >= PIN_SIZE { return false }
+        let n = env.names[at]
+        if n.is_str() {
+            let word = env.name_strs[n.str_idx()]
+            if word.len() > 255 { return false }
+            p.buf.push_byte(NAME_STR)
+            p.buf.push_byte(word.len().to_u8())
+            p.buf.push_str(word)
+        } else if n.kind() == NAME_NUM {
+            p.buf.push_byte(NAME_NUM)
+            p.buf.push_u64_le(env.name_num(n))
+        } else { return false }
+        at = n.pre.to_u64()
+    }
+    p.buf.push_byte(NAME_ANON)
+    true
+}
+
+fn Joint.level(mut p: Joint, env: Env, d: DeclEntry, id: u32, depth: u32) -> bool {
+    if depth > 256 || id.to_u64() >= env.base_levels.len() || p.buf.len() >= PIN_SIZE { return false }
+    let l = env.base_levels[id.to_u64()]
+    p.buf.push_byte(l.tag)
+    if l.tag == LVL_ZERO { return true }
+    if l.tag == LVL_PARAM {
+        for i in 0..d.lparams_len {
+            if env.decl_lparams_pool[(d.lparams_off + i).to_u64()] == l.a {
+                p.buf.push_byte(i.to_u8())
+                return true
+            }
+        }
+        return false
+    }
+    if l.tag != LVL_SUCC && l.tag != LVL_MAX && l.tag != LVL_IMAX { return false }
+    p.level(env, d, l.a, depth + 1) && (l.tag == LVL_SUCC || p.level(env, d, l.b, depth + 1))
+}
+
+fn Joint.term(mut p: Joint, env: Env, d: DeclEntry, root: u32) -> bool {
+    let top = 1u64
+    p.tasks[0] = root.to_u64()
+    while top != 0 {
+        top -= 1
+        let task = p.tasks[top]
+        let depth = task >> 32
+        let index = expr_index(task & 0xffffffff)
+        if depth > 256 || index >= env.base_exprs.len() || p.buf.len() >= PIN_SIZE { return false }
+        let term = env.base_exprs[index]
+        let kind = term.tag
+        p.buf.push_byte(kind)
+        let next = (depth + 1) << 32
+        if kind == EXPR_APP {
+            p.tasks[top] = next | term.b.to_u64()
+            p.tasks[top + 1] = next | term.a.to_u64()
+            top += 2
+        } else if kind == EXPR_CONST {
+            if !p.ref_name(env, term.a) || term.c > 255 { return false }
+            p.buf.push_byte(term.c.to_u8())
+            for k in 0..term.c.to_u64() {
+                if !p.level(env, d, env.base_us_pool[term.b.to_u64() + k], 0) { return false }
+            }
+        } else if kind == EXPR_BVAR {
+            if term.a > 255 { return false }
+            p.buf.push_byte(term.a.to_u8())
+        } else if kind == EXPR_SORT {
+            if !p.level(env, d, term.a, 0) { return false }
+        } else if kind == EXPR_PROJ {
+            if !p.ref_name(env, term.a) || term.b > 255 { return false }
+            p.buf.push_byte(term.b.to_u8())
+            p.tasks[top] = next | term.c.to_u64()
+            top += 1
+        } else if kind == EXPR_LIT_NAT_SMALL {
+            p.buf.push_u64_le(unpack_u64(term.a, term.b))
+        } else {
+            if kind == EXPR_LET {
+                p.tasks[top] = next | term.d.to_u64()
+                top += 1
+            } else if kind != EXPR_FORALL && kind != EXPR_LAM { return false }
+            p.tasks[top] = next | term.c.to_u64()
+            p.tasks[top + 1] = next | term.b.to_u64()
+            top += 2
+        }
+    }
+    true
+}
+
+fn Joint.encode(mut p: Joint, env: Env) -> bool {
+    let k = env.known
+    for root in [k.string_ty,k.string_of_list,k.char_of_nat] {
+        if root == NONE_U32 || !p.ref_name(env, root) { return false }
+    }
+    let i = 0u64
+    while i < p.names.len() {
+        let id = env.find_decl_id(p.names[i]).to_u64()
+        if id >= env.decls.len() { return false }
+        let d = env.decls[id]
+        if d.lparams_len > 255 || p.buf.len() >= PIN_SIZE { return false }
+        p.buf.push_byte(d.kind)
+        p.buf.push_byte(d.lparams_len.to_u8())
+        if !p.term(env, d, d.type_expr) { return false }
+        if d.kind == DECL_DEF {
+            if !p.term(env, d, d.value_expr) { return false }
+        } else if d.kind == DECL_IND {
+            let block = env.ind_infos[d.aux_idx.to_u64()]
+            if block.num_params > 255 || block.num_indices > 255 || block.ctors_len > 255 { return false }
+            p.buf.push_byte(block.num_params.to_u8())
+            p.buf.push_byte(block.num_indices.to_u8())
+            p.buf.push_byte(block.ctors_len.to_u8())
+            for j in 0..block.ctors_len {
+                if !p.ref_name(env, env.decl_names_pool[(block.ctors_off + j).to_u64()]) { return false }
+            }
+        } else if d.kind == DECL_QUOT { p.buf.push_byte(d.quot_kind) }
+        i += 1
+    }
+    p.buf.len() <= PIN_SIZE
+}
+
+const JOINT_31: str = "143351207d5cdbc62f688a30e742e2d7f959b14142c6baaec37e041eb89c7645"
+const JOINT_32: str = "b25b83ee1b98343303354d2af89d77ee8280b0e90c1c958ec44c36a2a5004384"
+
+fn joint_pin(env: Env) -> bool {
+    let k = env.known
+    let v31 = env.format_version == "3.1.0" && env.lean_version == "4.34.1"
+    let v32 = env.format_version == "3.2.0" && env.lean_version == "4.38.0-rc1"
+    if (!v31 && !v32) || !env.regions.list.is_empty() || env.bare_apps ||
+        env.find_decl_id(k.string_ty) == NONE_U32 || env.find_decl_id(k.string_of_list) == NONE_U32 ||
+        env.find_decl_id(k.char_of_nat) == NONE_U32 { return false }
+    let p = Joint.new()
+    if !p.encode(env) { return false }
+    if v31 {
+        p.names.len() == 233 && p.buf.len() == 27531 && std.enc.hex_32(std.crypto.sha256(p.buf.view_of())) == JOINT_31
+    } else {
+        p.names.len() == 207 && p.buf.len() == 23463 && std.enc.hex_32(std.crypto.sha256(p.buf.view_of())) == JOINT_32
+    }
+}

@@ -1,0 +1,262 @@
+namespace leaner
+
+struct Rebuilt {
+    bytes: std.bytes.Bytes = std.bytes.Bytes.new(),
+    edges: Vec<u8> = [],
+}
+
+struct PinReader {
+    at: u64 = 0,
+    names: Vec<std.bytes.Bytes> = [],
+    rows: Vec<Rebuilt> = [],
+}
+
+fn PinReader.read(mut r: PinReader, input: [u8]) -> u8 fails { KernelError } {
+    if r.at >= input.len() { fail KernelError.make("PinEnd", "") }
+    let b = input[r.at]
+    r.at += 1
+    b
+}
+
+fn PinReader.take_bytes(mut r: PinReader, input: [u8], mut output: std.bytes.Bytes, n: u64) fails { KernelError } {
+    if r.at + n > input.len() { fail KernelError.make("PinEnd", "") }
+    output.push_bytes(input[r.at..r.at+n])
+    r.at += n
+}
+
+fn PinReader.nat(mut r: PinReader, input: [u8], mut row: Rebuilt) -> u64 fails { KernelError } {
+    let count = r.read(input)?.to_u64()
+    row.bytes.push_u64_le(count)
+    count
+}
+
+fn PinReader.ref_name(mut r: PinReader, input: [u8], mut row: Rebuilt) fails { KernelError } {
+    let index = r.read(input)?.to_u64()
+    if index == 0 {
+        let raw = std.bytes.Bytes.new()
+        loop {
+            let tag = r.read(input)?
+            if tag == NAME_ANON { break }
+            if tag == NAME_STR {
+                let n = r.read(input)?.to_u64()
+                raw.push_byte('s')
+                raw.push_u64_le(n)
+                r.take_bytes(input, mut raw, n)?
+            } else if tag == NAME_NUM {
+                raw.push_byte('n')
+                r.take_bytes(input, mut raw, 8)?
+            } else { fail KernelError.make("PinName", "") }
+        }
+        raw.push_byte(';')
+        r.names.push(move raw)
+        index = r.names.len()
+    }
+    if index > r.names.len() || index > 255 { fail KernelError.make("PinIndex", "") }
+    row.edges.push((index - 1).to_u8())
+    row.bytes.push_bytes(r.names[index - 1].view_of())
+}
+
+fn PinReader.level(mut r: PinReader, input: [u8], mut row: Rebuilt, depth: u64) fails { KernelError } {
+    if depth > 256 { fail KernelError.make("PinLevelDepth", "") }
+    let tag = r.read(input)?
+    row.bytes.push_byte(tag)
+    if tag == LVL_ZERO { return }
+    if tag == LVL_PARAM {
+        let _ = r.nat(input, mut row)?
+    } else if tag == LVL_SUCC {
+        r.level(input, mut row, depth+1)?
+    } else if tag == LVL_MAX || tag == LVL_IMAX {
+        r.level(input, mut row, depth+1)?
+        r.level(input, mut row, depth+1)?
+    } else { fail KernelError.make("PinLevel", "") }
+}
+
+fn PinReader.term(mut r: PinReader, input: [u8], mut row: Rebuilt, depth: u64) fails { KernelError } {
+    if depth > 256 { fail KernelError.make("PinTermDepth", "") }
+    let tag = r.read(input)?
+    row.bytes.push_byte(tag)
+    if tag == EXPR_BVAR {
+        let _ = r.nat(input, mut row)?
+    } else if tag == EXPR_LIT_NAT_SMALL {
+        r.take_bytes(input, mut row.bytes, 8)?
+    } else if tag == EXPR_SORT {
+        r.level(input, mut row, 0)?
+    } else if tag == EXPR_CONST {
+        r.ref_name(input, mut row)?
+        let count = r.nat(input, mut row)?
+        for i in 0..count { r.level(input, mut row, 0)? }
+    } else if tag == EXPR_PROJ {
+        r.ref_name(input, mut row)?
+        let _ = r.nat(input, mut row)?
+        r.term(input, mut row, depth+1)?
+    } else if tag == EXPR_APP || tag == EXPR_LAM || tag == EXPR_FORALL || tag == EXPR_LET {
+        r.term(input, mut row, depth+1)?
+        r.term(input, mut row, depth+1)?
+        if tag == EXPR_LET { r.term(input, mut row, depth+1)? }
+    } else { fail KernelError.make("PinTerm", "") }
+}
+
+fn PinReader.decode(mut r: PinReader, input: [u8]) fails { KernelError } {
+    let roots = Rebuilt {}
+    for i in 0u64..3 {
+        r.ref_name(input, mut roots)?
+        if roots.edges[i].to_u64() != i { fail KernelError.make("PinRoots", "") }
+    }
+    while r.rows.len() < r.names.len() {
+        let item = Rebuilt {}
+        let kind = r.read(input)?
+        if kind > DECL_REC { fail KernelError.make("PinKind", "") }
+        item.bytes.push_byte(kind)
+        let _ = r.nat(input, mut item)?
+        r.term(input, mut item, 0)?
+        if kind == DECL_DEF {
+            r.term(input, mut item, 0)?
+        } else if kind == DECL_IND {
+            let _ = r.nat(input, mut item)?
+            let _ = r.nat(input, mut item)?
+            let ctors = r.nat(input, mut item)?
+            for i in 0..ctors { r.ref_name(input, mut item)? }
+        } else if kind == DECL_QUOT { item.bytes.push_byte(r.read(input)?) }
+        r.rows.push(move item)
+    }
+    if r.at != input.len() { fail KernelError.make("PinTrailing", "") }
+}
+
+@derive(std.Json)
+pub struct JointAudit {
+    declarations: u64 = 0,
+    compressed: u64 = 0,
+    expanded: u64 = 0,
+    ordered: u64 = 0,
+    checked: u64 = 0,
+    edges: u64 = 0,
+    sha256: str = "",
+}
+
+fn PinReader.recover(r: PinReader, env: Env, p: Joint, mut result: JointAudit) fails { KernelError } {
+    if r.rows.len() != p.names.len() || r.rows.len() < 3 { fail KernelError.make("PinCount", "") }
+    let w = Window.new(env)
+    for item in r.rows { result.edges += item.edges.len() }
+    for start in 0u64..3 {
+        let origin = PrimitiveClosure { bytes: std.bytes.Bytes.new(), queue: [], seen: Set.new<u32>() }
+        if !primitive_reference(mut w, env, p.names[start], false, mut origin) { fail KernelError.make("PinDigest", "") }
+        let raw = std.bytes.Bytes.new()
+        raw.push_bytes(r.names[start].view_of())
+        let marked: [bool; 256] = [false; 256]
+        let queue: Vec<u8> = [start.to_u8()]
+        marked[start] = true
+        let i = 0u64
+        while i < queue.len() {
+            let index = queue[i].to_u64()
+            if i >= origin.queue.len() || p.names[index] != origin.queue[i] { fail KernelError.make("PinOrder", "") }
+            let item = r.rows[index]
+            raw.push_bytes(item.bytes.view_of())
+            for v in item.edges {
+                if !marked[v.to_u64()] {
+                    marked[v.to_u64()] = true
+                    queue.push(v)
+                }
+            }
+            i += 1
+        }
+        if i != origin.queue.len() || !same_encoding(raw.view_of(), origin.bytes.view_of()) {
+            fail KernelError.make("PinMismatch", "")
+        }
+        result.expanded += raw.len()
+        result.ordered += i
+        result.checked += 1
+    }
+}
+
+pub fn audit_joint(env: Env) -> JointAudit fails { KernelError } {
+    let p = Joint.new()
+    if !p.encode(env) { fail KernelError.make("PinEncoding", "") }
+    let r = PinReader {}
+    r.decode(p.buf.view_of())?
+    let result = JointAudit { declarations: p.names.len(), compressed: p.buf.len(),
+        sha256: std.enc.hex_32(std.crypto.sha256(p.buf.view_of())) }
+    r.recover(env, p, mut result)?
+    result
+}
+
+@derive(Copy, std.Json)
+pub struct JointControls {
+    types: u64 = 0,
+    bodies: u64 = 0,
+    indices: u64 = 0,
+    roots: u64 = 0,
+    matched: u64 = 0,
+    rejected: u64 = 0,
+    full: u64 = 0,
+}
+
+fn altered_term(env: Env, e: u32) -> u32 {
+    let k = env.known
+    let name = if env.base_exprs[expr_index(e.to_u64())].tag == EXPR_SORT { k.nat_zero } else { k.nat }
+    env.decls[env.find_decl_id(name).to_u64()].type_expr
+}
+
+fn expect_pin_failure(env: Env, mut tests: JointControls) fails { KernelError } {
+    if joint_pin(env) { fail KernelError.make("PinFalseAccept", "") }
+    let w = Window.new(env)
+    let k = env.known
+    for name in [k.nat,k.bool_ty,k.string_ty,k.string_of_list,k.char_of_nat,k.eq_ty] {
+        if env.find_decl_id(name) == NONE_U32 { continue }
+        let origin = PrimitiveClosure { bytes: std.bytes.Bytes.new(), queue: [], seen: Set.new<u32>() }
+        if primitive_reference(mut w, env, name, false, mut origin) { continue }
+        let found = try {
+            validate_primitives(env)?
+            false
+        } catch {
+            e => e.kind == "InvalidPrimitive" && e.msg == "incorrect Lean primitive: ${env.name_to_str(name)}",
+        }
+        if !found { fail KernelError.make("PinDiagnostic", env.name_to_str(name)) }
+        tests.matched += 1
+        tests.rejected += 1
+        return
+    }
+    fail KernelError.make("PinControl", "")
+}
+
+pub fn test_joint(mut env: Env) -> JointControls fails { KernelError } {
+    if !share_preludes(env) { fail KernelError.make("ProfileMode", "controls") }
+    let tests = JointControls {}
+    let p = Joint.new()
+    if !joint_pin(env) || !p.encode(env) { fail KernelError.make("PinUnavailable", "") }
+    validate_primitives(env)?
+    for name in p.names {
+        let id = env.find_decl_id(name).to_u64()
+        let entry = env.decls[id]
+        let ty = altered_term(env, entry.type_expr)
+        env.decls[id].type_expr = ty
+        expect_pin_failure(env, mut tests)?
+        env.decls[id] = entry
+        tests.types += 1
+        if entry.kind == DECL_DEF {
+            let body = altered_term(env, entry.value_expr)
+            env.decls[id].value_expr = body
+            expect_pin_failure(env, mut tests)?
+            env.decls[id] = entry
+            tests.bodies += 1
+        } else if entry.kind == DECL_IND {
+            let j = entry.aux_idx.to_u64()
+            let block = env.ind_infos[j]
+            env.ind_infos[j].num_indices += 256
+            expect_pin_failure(env, mut tests)?
+            env.ind_infos[j] = block
+            tests.indices += 1
+        }
+    }
+    for i in 0u64..3 {
+        let name = p.names[i]
+        let id = env.find_decl_id(name)
+        env.decl_by_name[name.to_u64()] = NONE_U32
+        if joint_pin(env) { fail KernelError.make("PinPresence", "") }
+        env.decl_by_name[name.to_u64()] = id
+        tests.roots += 1
+    }
+    if !joint_pin(env) { fail KernelError.make("PinRestore", "") }
+    validate_primitives(env)?
+    tests.full = tests.types + tests.bodies + tests.indices
+    tests
+}

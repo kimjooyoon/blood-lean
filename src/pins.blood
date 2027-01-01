@@ -1,0 +1,23 @@
+namespace blood_lean
+
+priv fn audit_pin(file: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, Failure, leaner.KernelError } {
+    let hash = file_key(file)?
+    let env = read_env(file)?
+    let a = leaner.audit_joint(env)?
+    let bad = leaner.test_joint(mut env)?
+    ensure(a.checked == 3 && a.compressed < a.expanded && a.declarations == bad.types &&
+           bad.indices > 0 && bad.bodies > 0 && bad.roots == 3 && bad.full == bad.matched &&
+           bad.full == bad.rejected && bad.full == bad.indices + bad.types + bad.bodies, "pin_oracle")?
+    ensure(hash == file_key(file)?, "pin_changed")?
+    "{\"input_sha256\":\"$hash\",\"format\":\"${env.format_version}\",\"lean\":${std.json.encode(env.lean_version)},\"audit\":${std.json.encode(a)},\"controls\":${std.json.encode(bad)}}"
+}
+
+priv fn pin_controls() -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, Failure, leaner.KernelError } {
+    let n = leaner.audit_scopes()
+    ensure(n == 7, "scope_growth")?
+    let older = audit_pin("$GOLD/kernel.ndjson")?
+    let current = audit_pin(".build/arena-2027-01-01/good/init-prelude.ndjson")?
+    "{\"scopes\":{\"initial\":128,\"growth\":$n,\"max\":16383,\"over_limit\":true},\"samples\":[$older,$current]}"
+}
