@@ -2,8 +2,13 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
+mode=${1:-native}
+case "$mode" in native|pgo) ;; *) exit 2 ;; esac
 case "$(uname -sm)" in
-    'Darwin arm64') exec make -s .build/blood-lean-arena ;;
+    'Darwin arm64')
+        if test "$mode" = native; then exec make -s .build/blood-lean-arena; fi
+        make -s bootstrap
+        exec sh bench/round/profile.sh "$PWD/.tools/blood/blood" "$(xcrun --find llvm-profdata)" ;;
     'Linux x86_64') ;;
     *) exit 2 ;;
 esac
@@ -11,7 +16,7 @@ esac
 if test -z "${BLOOD_LEAN_NIX:-}" && command -v nix >/dev/null; then
     packages=github:NixOS/nixpkgs/ff8c1669a92f2e940794464130164ea73ed8c9a6
     BLOOD_LEAN_NIX=1 exec nix --extra-experimental-features 'nix-command flakes' shell \
-        "$packages#clang" "$packages#lld" -c sh bench/arena/build.sh
+        "$packages#clang" "$packages#lld" "$packages#llvm" -c sh bench/arena/build.sh "$mode"
 fi
 cc=$(command -v clang)
 ld=$(command -v ld.lld)
@@ -39,5 +44,9 @@ exec "$cc" --ld-path="$ld" -Wno-unused-command-line-argument "\$@"
 EOF
 chmod +x "$stage/clang"
 export BLOOD_CC="$PWD/$stage/clang"
+if test "$mode" = pgo; then
+    sh bench/round/profile.sh "$PWD/$stage/kit/blood" "$(command -v llvm-profdata)"
+    exit 0
+fi
 "$stage/kit/blood" build blood_lean.arena.main --release --opt 3 --lto full --offline -o "$stage/blood-lean-arena"
 mv "$stage/blood-lean-arena" .build/blood-lean-arena

@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 git diff --quiet HEAD --
-test -z "$(git ls-files --others --exclude-standard -- src scripts bench/arena)"
+test -z "$(git ls-files --others --exclude-standard -- src scripts bench/arena bench/round)"
 rev=$(git rev-parse --verify HEAD)
 cat <<EOF
 description: |
@@ -11,12 +11,13 @@ description: |
   closures, bounded recomputation of large naturals and parallel scheduling
   based on expression counts. It checks every declaration, allows typed
   axioms for the Arena and rechecks inconclusive fast results by substitution.
+  The build profiles a fixed export from the project's Golden.lean tests.
 version: "$(printf '%.12s' "$rev")"
 language: blood
 url: https://github.com/kimjooyoon/blood-lean
 ref: main
 rev: $rev
-build: sh bench/arena/build.sh
-run: exec .build/blood-lean-arena "\$IN"
+build: sh bench/arena/build.sh pgo
+run: exec .build/round/arena "\$IN"
 threads: 8
 EOF
