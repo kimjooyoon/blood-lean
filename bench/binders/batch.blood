@@ -1,0 +1,259 @@
+namespace blood_lean
+
+priv fn slot_cases() -> Vec<SlotCase> {
+    let cases = Vec.new<SlotCase>()
+    for k in [0u64,1,2,3,4,5,7,8,9,14,15,16,29,30,31,32,56,57,58,59,60,61,62,63,64,65,126,127,128,255,256] {
+        for shape in 0..3 {
+            if k == 0 && shape != 0 { continue }
+            let n = if shape == 1 { 0u64 } else { k }
+            let m = if shape == 0 { 0u64 } else { k }
+            for form in 0..16 { cases.push(SlotCase { outer:n, inner:m, form }) }
+        }
+    }
+    cases
+}
+
+priv fn slot_code(data: str, slow: bool) -> str
+    needs { std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { Failure, leaner.KernelError } {
+    let env = leaner.parse_ndjson(std.bytes.of_str(data))?
+    ensure(env.decls.len() == 2, "slot_inventory")?
+    let cfg = policy(1)
+    if slow { cfg.max_depth = leaner.DEFAULT_TC_DEPTH - 1 }
+    let result = try {
+        let checked = leaner.validate_all(move env, move cfg)?
+        if checked.stats.total_decls == 2 { "1" } else { "?" }
+    } catch {
+        e => leaner.binder_error(e, "slot2")?,
+    }
+    result
+}
+
+const BINDER_REF: str = ".build/binders/oracle"
+const BINDER_ARENA: str = ".build/blood-lean-arena"
+
+priv fn slot_digest(s: str) -> str { hex32(std.crypto.sha256(s)) }
+
+priv fn slot_order(n: u64, order: u64, i: u64) -> u64 {
+    if order == 0 { i } else if order == 1 { n-i-1 } else { (i*17) % n }
+}
+
+priv fn slot_pack(suite: Vec<SlotCase>, order: u64, filter: bool, mutation: u64) -> SlotExport {
+    let g = SlotExport.begin()
+    for i in 0..suite.len() {
+        let c = suite[slot_order(suite.len(), order, i)]
+        if filter && slot_expect(c.form) != "1" { continue }
+        if filter && g.decls == mutation {
+            c.form = if mutation == 1 { 5 } else if mutation == 273 { 8 } else { 13 }
+        }
+        g.add_case(c)
+    }
+    g.exprs = Map.new<u64,u64>()
+    move g
+}
+
+priv fn slot_labels(suite: Vec<SlotCase>, order: u64) -> str fails { Failure } {
+    let seen = Set.new<u64>()
+    let out = ""
+    for i in 0..suite.len() {
+        let j = slot_order(suite.len(), order, i)
+        ensure(seen.insert(j), "slot_permutation")?
+        out.push(slot_expect(suite[j].form))
+    }
+    out
+}
+
+priv fn slot_shared(suite: Vec<SlotCase>, order: u64, data: str, slow: bool) -> leaner.BinderPass
+    needs { std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { Failure, leaner.KernelError } {
+    let env = leaner.parse_ndjson(std.bytes.of_str(data))?
+    let result = leaner.inspect_binders(env, slow)?
+    let want = slot_labels(suite, order)?
+    ensure(result.decisions.len() == suite.len() && (suite.len()!=1456 || result.exprs == 56098), "slot_size")?
+    for i in 0..suite.len() {
+        if result.decisions.byte(i) != want.byte(i) {
+            let j = slot_order(suite.len(), order, i)
+            fail Failure { label:"slot_pack $j $order $slow" }
+        }
+    }
+    ensure(result.fallback == (if slow { 0 } else { 10*(suite.len()/16) }), "slot_fallback")?
+    result
+}
+
+priv fn slot_chunks(suite: Vec<SlotCase>, mut labels: str) -> u64
+    needs { std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { Failure, leaner.KernelError } {
+    ensure(suite.len() == 1456, "slot_chunk_size")?
+    let total = 0u64
+    let start = 0u64
+    while start < suite.len() {
+        let g = SlotExport.begin()
+        let group = Vec.new<SlotCase>()
+        let end = start
+        loop {
+            for i in end..(end+16) {
+                g.add_case(suite[i])
+                group.push(suite[i].clone())
+            }
+            end += 16
+            if end == suite.len() || g.count >= 8192 { break }
+        }
+        ensure(g.count <= 16384, "slot_chunk_bound")?
+        g.exprs = Map.new<u64,u64>()
+        let a = slot_shared(group, 0, g.data, false)?
+        let b = slot_shared(group, 0, g.data, true)?
+        ensure(a.decisions == b.decisions, "slot_chunk")?
+        labels.push(a.decisions)
+        total += g.data.len()
+        start = end
+    }
+    total
+}
+
+priv fn slot_split(suite: Vec<SlotCase>, mut labels: str) -> u64
+    needs { std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { Failure, leaner.KernelError } {
+    let bytes = 0u64
+    for i in 0..suite.len() {
+        let c = suite[i]
+        let g = SlotExport.begin()
+        g.add_case(c)
+        let fast = slot_code(g.data, false)?
+        let tc = slot_code(g.data, true)?
+        let want = slot_expect(c.form)
+        ensure(want == fast && fast == tc, "slot_case $i $want $fast $tc")?
+        labels.push(fast)
+        bytes += g.data.len()
+    }
+    bytes
+}
+
+priv fn slot_parallel(suite: Vec<SlotCase>, dir: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError } {
+    let path = "$dir/whole.ndjson"
+    let digests = Vec.new<str>()
+    for mutation in [0u64,1,273,546] {
+        let g = slot_pack(suite, 0, true, mutation)
+        ensure(g.decls == 547, "slot_whole_count")?
+        std.sys.write_text(path, g.data)?
+        let env = read_env(path)?
+        ensure(worker_count(env) == 4, "slot_workers")?
+        let cfg = policy(4)
+        cfg.permit_all_axioms = true
+        let verdict = try {
+            let checked = leaner.validate_all(move env, move cfg)?
+            if checked.stats.total_decls == 547 && checked.stats.thms_checked == 365 && !checked.deep { "accepted 547" }
+            else { "count" }
+        } catch {
+            e => {
+                let key = "slot${mutation+1}"
+                let tag = leaner.binder_error(e, key)?
+                "$key $tag"
+            },
+        }
+        let ref = invoke(BINDER_REF, ["ordered",path.clone()], 0)?
+        let expected = match mutation {
+            0 => "accepted 547",
+            1 => "slot2 A",
+            273 => "slot274 L",
+            _ => "slot547 0",
+        }
+        ensure(ref.trim() == expected && verdict == expected, "slot_ordered $mutation")?
+        let _ = invoke(BINDER_ARENA, [path.clone()], if mutation == 0 { 0u8 } else { 1u8 })?
+        ensure(file_key(path)? == slot_digest(g.data), "slot_changed")?
+        digests.push(slot_digest(g.data))
+    }
+    slot_digest(std.json.encode(digests))
+}
+
+@derive(std.Json)
+struct SlotSummary {
+    version: u64 = 1,
+    source_sha256: str,
+    harness_sha256: str,
+    input_sha256: str,
+    manifest_sha256: str,
+    oracle_sha256: str,
+    whole_sha256: str,
+    toolchain: str,
+    slots: u64,
+    depth_pairs: u64,
+    forms: u64,
+    expressions: u64,
+    pack_bytes: u64,
+    split_bytes: u64,
+    bounded_bytes: u64,
+    accepted: u64,
+    app_type_mismatch: u64,
+    let_type_mismatch: u64,
+    decl_type_mismatch: u64,
+    orders: u64,
+    fallback_per_order: u64,
+    isolated_passes: u64,
+    shared_passes: u64,
+    whole_declarations: u64,
+    whole_mutations: Vec<u64>,
+    whole_workers: u64,
+    universal: bool = false,
+}
+
+priv fn slot_hash() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = std.crypto.Sha256.new()
+    for f in ["Makefile","Oracle.lean","entry.blood","terms.blood","batch.blood","inspect.blood","query.blood","versions.blood"] {
+        s.update("$f ${file_key("bench/binders/$f")?}\n")
+    }
+    hex32(s.finish())
+}
+
+priv fn slot_oracle(dir: str, suite: Vec<SlotCase>, data: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
+    let manifest = std.json.encode(suite)
+    std.sys.write_text("$dir/pack.ndjson", data)?
+    std.sys.write_text("$dir/cases.json", manifest)?
+    let answers = invoke(BINDER_REF, [dir.clone()], 0)?
+    let expected = slot_labels(suite, 0)?
+    ensure(file_key("$dir/pack.ndjson")? == slot_digest(data) &&
+           file_key("$dir/cases.json")? == slot_digest(manifest) &&
+           answers.len() == expected.len()+1 && answers.ends_with("\n"), "slot_oracle_input")?
+    for i in 0..suite.len() {
+        ensure(answers.byte(i) == expected.byte(i), "slot_reference $i")?
+    }
+    expected
+}
+
+priv fn slot_audit(dir: str, suite: Vec<SlotCase>) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError } {
+    let full = slot_pack(suite, 0, false, 0)
+    ensure(suite.len() == 1456 && full.decls == 1457 && full.count == 56098, "slot_count")?
+    let oracle = slot_oracle(dir, suite, full.data)?
+    let stats = [0u64,0,0,0]
+    for i in 0..suite.len() {
+        let k = if oracle.byte(i) == '1' { 0u64 } else if oracle.byte(i) == 'A' { 1u64 }
+                else if oracle.byte(i) == 'L' { 2u64 } else { 3u64 }
+        stats[k] += 1
+    }
+    ensure(stats[0]==546 && stats[1]==364 && stats[2]==273 && stats[3]==273, "slot_counts")?
+    let tags = ""
+    let split = slot_split(suite, mut tags)?
+    ensure(tags == oracle, "slot_isolated")?
+    let sliced = ""
+    let bounded = slot_chunks(suite, mut sliced)?
+    ensure(sliced == oracle, "slot_bounded")?
+    for order in 0..3 {
+        let rows = slot_pack(suite, order, false, 0)
+        if order == 0 { ensure(rows.data == full.data, "slot_pack_changed")? }
+        let a = slot_shared(suite, order, rows.data, false)?
+        let b = slot_shared(suite, order, rows.data, true)?
+        ensure(a.decisions == b.decisions, "slot_dual")?
+    }
+    let whole = slot_parallel(suite, dir)?
+    let record = SlotSummary {
+        source_sha256:source_key()?, harness_sha256:slot_hash()?, input_sha256:slot_digest(full.data),
+        manifest_sha256:slot_digest(std.json.encode(suite)), oracle_sha256:slot_digest(oracle),
+        whole_sha256:move whole, toolchain:std.sys.Fs.read_text("lean-toolchain")?.trim(),
+        slots:suite.len(), depth_pairs:suite.len()/16, forms:16, expressions:full.count,
+        pack_bytes:full.data.len(), split_bytes:split, bounded_bytes:bounded, accepted:stats[0], app_type_mismatch:stats[1],
+        let_type_mismatch:stats[2], decl_type_mismatch:stats[3], orders:3, fallback_per_order:910,
+        isolated_passes:2, shared_passes:6, whole_declarations:547, whole_mutations:[1,273,546], whole_workers:4,
+    }
+    std.json.encode(record)
+}

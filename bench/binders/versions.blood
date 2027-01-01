@@ -1,0 +1,66 @@
+namespace blood_lean
+
+const SLOT_SEED: str = "04541933b054a695876291e812e30e75f63d9e4e0efd8a43da2d123ec21d2b9d"
+const SLOT_REV: str = "7dcca38378cc3c7acce8625c9ece306f94be1681"
+const SLOT_PRIOR: str = ".build/binders/submitted"
+
+@derive(std.Json)
+struct SlotVersion {
+    header: str,
+    submitted: Vec<u8> = [],
+    local: Vec<u8> = [],
+}
+
+priv fn slot_versions(dir: str) -> str
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Failure } {
+    let input = std.sys.Fs.read_text(".build/binders/seed.ndjson")?
+    ensure(slot_digest(input) == SLOT_SEED && input.starts_with("$BINDER_META\n"), "slot_seed")?
+    let prior = file_key(SLOT_PRIOR)?
+    let local = file_key(BINDER_ARENA)?
+    let path = "$dir/version.ndjson"
+    let raw = input[BINDER_META.len()+1..]
+    let first = ""
+    for line in raw.lines() {
+        first.push("$line\n")
+        if line.starts_with("{\"def\":") { break }
+    }
+    let valid = first.replace("{\"bvar\": 0, \"ie\": 15}", "{\"bvar\": 1, \"ie\": 15}")
+    ensure(raw.starts_with(first) && first != valid && first.len() < raw.len(), "slot_minimize")?
+    let headers = [
+        r#"{"meta":{"exporter":{"name":"lean4export","version":"3.1.0"},"format":{"version":"3.1.0"},"lean":{"githash":"5045d0056413266e57c625dcd7c365b10e377c52","version":"4.34.1"}}}"#,
+        r#"{"meta":{"exporter":{"name":"lean4export","version":"3.2.0"},"format":{"version":"3.2.0"},"lean":{"githash":"4b0b4e960f459d46bcc702df65fcda065cba602f","version":"4.38.0-rc1"}}}"#,
+        BINDER_META,
+        BINDER_META.replace("2026-12-20", "2026-12-21"),
+    ]
+    let versions = ["4.34.1","4.38.0-rc1","4.39.0-nightly-2026-12-20","unsupported-control"]
+    let rows = Vec.new<SlotVersion>()
+    let hashes = std.crypto.Sha256.new()
+    for k in 0..headers.len() {
+        let row = SlotVersion { header:versions[k].clone() }
+        for form in 0..3 {
+            let body = if form == 0 { raw.clone() } else if form == 1 { first.clone() } else { valid.clone() }
+            let text = "${headers[k]}\n$body"
+            if k == 2 && form == 0 { ensure(input == text, "slot_original")? }
+            std.sys.write_text(path, text)?
+            let result = invoke(BINDER_REF, ["ordered",path.clone()], 0)?
+            ensure(result.trim() == (if form == 2 { "accepted 1" } else { "G A" }), "slot_seed_oracle")?
+            let tag = if form == 2 { 0u8 } else { 1u8 }
+            let old = if k >= 2 { 2u8 } else { tag }
+            let now = if k >= 3 { 2u8 } else { tag }
+            let _ = invoke(SLOT_PRIOR, [path.clone()], old)?
+            let _ = invoke(BINDER_ARENA, [path.clone()], now)?
+            ensure(file_key(path)? == slot_digest(text), "slot_version_mutation")?
+            hashes.update("${slot_digest(text)}\n")
+            row.submitted.push(old)
+            row.local.push(now)
+        }
+        rows.push(move row)
+    }
+    ensure(prior == file_key(SLOT_PRIOR)? && local == file_key(BINDER_ARENA)?, "slot_version_changed")?
+    let src = source_key()?
+    let id = slot_hash()?
+    let tag = hex32(hashes.finish())
+    let cols = r#""columns":["original","first","corrected"],"codes":["accept","reject","decline"],"body_oracle":"Lean 4.34.1","body_results":["G A","G A","accepted 1"]"#
+    "{\"official\":false,\"submitted_rev\":\"$SLOT_REV\",\"source_sha256\":\"$src\",\"harness_sha256\":\"$id\",\"seed_sha256\":\"$SLOT_SEED\",\"inputs_sha256\":\"$tag\",$cols,\"rows\":${std.json.encode(rows)}}"
+}

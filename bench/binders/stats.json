@@ -1,0 +1,1 @@
+{"tests":1456,"trials":12,"modes":[{"mode":"split","bytes":15174188,"median_ns":671485333,"max_rss":28737536},{"mode":"shared","bytes":4445425,"median_ns":24380708,"max_rss":39157760,"wins":12,"ppm":36477},{"mode":"bounded","bytes":4803274,"median_ns":27427333,"max_rss":32129024,"wins":12,"ppm":41676}],"kernel_benchmark":false}

@@ -1,0 +1,147 @@
+namespace blood_lean
+
+const BINDER_META: str = r#"{"meta":{"exporter":{"name":"lean4export","version":"3.2.0"},"format":{"version":"3.2.0"},"lean":{"githash":"56a9f0ceb003b4113ddaa48287f3ca005f1da0c2","version":"4.39.0-nightly-2026-12-20"}}}"#
+
+struct SlotExport {
+    data: str,
+    exprs: Map<u64,u64>,
+    count: u64 = 0,
+    decls: u64 = 0,
+}
+
+const SLOT_SORT: u64 = 0
+const SLOT_VAR: u64 = 1
+const SLOT_LAM: u64 = 2
+const SLOT_ALL: u64 = 3
+const SLOT_LET: u64 = 4
+const SLOT_HAVE: u64 = 5
+const SLOT_APP: u64 = 6
+const SLOT_RADIX: u64 = 1_048_576
+
+fn SlotExport.node(mut g: SlotExport, tag: u64, a: u64, b: u64 = 0, c: u64 = 0) -> u64 {
+    assert(tag < 16 && a < SLOT_RADIX && b < SLOT_RADIX && c < SLOT_RADIX)
+    let key = a + SLOT_RADIX * (b + SLOT_RADIX * (c + SLOT_RADIX * tag))
+    if g.exprs.lookup(key) is .Some(i) { return i }
+    let i = g.count
+    g.count += 1
+    g.exprs.insert(key, i)
+    let row = if tag == SLOT_VAR { "\"bvar\":$a" }
+        else if tag == SLOT_SORT { "\"sort\":$a" }
+        else if tag == SLOT_APP { "\"app\":{\"arg\":$b,\"fn\":$a}" }
+        else if tag == SLOT_LAM || tag == SLOT_ALL {
+            let name = if tag == SLOT_LAM { "lam" } else { "forallE" }
+            "\"$name\":{\"binderInfo\":\"default\",\"body\":$b,\"name\":0,\"type\":$a}"
+        } else {
+            let flag = tag == SLOT_HAVE
+            "\"letE\":{\"body\":$c,\"name\":0,\"nondep\":$flag,\"type\":$a,\"value\":$b}"
+        }
+    g.data.push("{\"ie\":$i,$row}\n")
+    i
+}
+
+fn SlotExport.idx(mut g: SlotExport, n: u64) -> u64 { g.node(SLOT_VAR, n) }
+
+fn SlotExport.assign(mut g: SlotExport, ty: u64, value: u64, body: u64, flag: bool) -> u64 {
+    g.node(if flag { SLOT_HAVE } else { SLOT_LET }, ty, value, body)
+}
+
+fn SlotExport.finish_row(mut g: SlotExport, theorem: bool, ty: u64, body: u64) {
+    g.decls += 1
+    let d = g.decls
+    let key = if theorem { "thm" } else { "def" }
+    let extra = if theorem { "" } else { ",\"hints\":\"abbrev\",\"safety\":\"safe\"" }
+    g.data.push("{\"in\":$d,\"str\":{\"pre\":0,\"str\":\"slot$d\"}}\n")
+    g.data.push("{\"$key\":{\"all\":[$d],\"levelParams\":[],\"name\":$d,\"type\":$ty,\"value\":$body$extra}}\n")
+}
+
+fn SlotExport.begin() -> SlotExport {
+    let g = SlotExport { data:"$BINDER_META\n{\"il\":1,\"succ\":0}\n", exprs:Map.new<u64,u64>() }
+    let prop = g.node(SLOT_SORT, 0)
+    let _ = g.node(SLOT_SORT, 1)
+    let zero = g.idx(0)
+    let one = g.idx(1)
+    let ty = g.node(SLOT_ALL, zero, one)
+    let val = g.node(SLOT_LAM, zero, zero)
+    ty = g.node(SLOT_ALL, prop, ty)
+    val = g.node(SLOT_LAM, prop, val)
+    g.finish_row(true, ty, val)
+    move g
+}
+
+@derive(std.Json)
+struct SlotCase {
+    outer: u64,
+    inner: u64,
+    form: u64,
+}
+
+priv fn slot_expect(form: u64) -> str {
+    match form {
+        0 | 4 | 6 | 10 | 14 | 15 => "1",
+        1 | 5 | 7 | 11 => "A",
+        2 | 8 | 12 => "L",
+        _ => "0",
+    }
+}
+
+fn SlotExport.add_case(mut g: SlotExport, c: SlotCase) {
+    let n = c.outer
+    let m = c.inner
+    let form = c.form
+    let zero = g.idx(0)
+    let ty = 0u64
+    let body = 0u64
+    if form < 6 {
+        let id = g.node(SLOT_LAM, 0, zero)
+        let arg = g.idx(if form == 0 || form == 3 { m+1 } else { m })
+        body = g.node(SLOT_APP, id, arg)
+        for j in 0..m {
+            let x = g.idx(m-j)
+            body = g.assign(0, x, body, false)
+        }
+        if form < 4 {
+            body = g.assign(if form == 2 { 0 } else { 1 }, 0, body, false)
+        } else {
+            let left = g.assign(0, zero, body, false)
+            let right = if form == 4 { g.assign(0, zero, body, true) } else { g.assign(1, 0, body, false) }
+            let saved = g.idx(1)
+            let fst = g.node(SLOT_LAM, 0, saved)
+            fst = g.node(SLOT_LAM, 0, fst)
+            let prefix = g.node(SLOT_APP, fst, left)
+            body = g.node(SLOT_APP, prefix, right)
+        }
+        ty = if form == 3 { 1 } else { 0 }
+        for _ in 0..(n+1) {
+            ty = g.node(SLOT_ALL, 0, ty)
+            body = g.node(SLOT_LAM, 0, body)
+        }
+        g.finish_row(false, ty, body)
+    } else {
+        let swap = (form >= 10 && form < 14) || form == 15
+        let good = if swap { 0u64 } else { 2u64 }
+        let other = 2 - good
+        let t = g.idx(m+1)
+        let id = g.node(SLOT_LAM, t, zero)
+        let arg = if form == 7 || form == 11 { g.idx(n+m+2+other) }
+                  else if form >= 14 { g.idx(n+m+2+good) } else { g.idx(m) }
+        body = g.node(SLOT_APP, id, arg)
+        for j in 0..m {
+            let alias = g.idx(m-j)
+            body = g.assign(0, alias, body, false)
+        }
+        let proof = g.idx(n+1+(if form == 8 || form == 12 { other } else { good }))
+        body = g.assign(zero, proof, body, false)
+        let prop = g.idx(n+1+good)
+        body = g.assign(0, prop, body, false)
+        ty = g.idx(n+1+(if form == 9 || form == 13 { other } else { good }))
+        for _ in 0..n {
+            ty = g.node(SLOT_ALL, 0, ty)
+            body = g.node(SLOT_LAM, 0, body)
+        }
+        for dom in [zero,0u64,zero,0u64] {
+            ty = g.node(SLOT_ALL, dom, ty)
+            body = g.node(SLOT_LAM, dom, body)
+        }
+        g.finish_row(true, ty, body)
+    }
+}

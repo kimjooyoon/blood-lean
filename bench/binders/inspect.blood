@@ -1,0 +1,53 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct BinderPass {
+    pub decisions: str,
+    pub fallback: u64,
+    pub exprs: u64,
+}
+
+pub fn binder_error(e: KernelError, name: str) -> str fails { KernelError } {
+    if e.kind == "TypeMismatch" && e.msg.starts_with("in $name (") {
+        if e.msg.ends_with("application argument type mismatch") { return "A" }
+        if e.msg.ends_with("let-binding value type mismatch") { return "L" }
+        if e.msg.ends_with("value type is not definitionally equal to declared type") { return "0" }
+    }
+    fail KernelError.make(e.kind, e.msg)
+}
+
+pub fn inspect_binders(env: Env, slow: bool) -> BinderPass
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    if !env.indexed || env.bare_apps || !env.regions.list.is_empty() || env.decls.len() < 2 {
+        fail KernelError.make("SlotIndex", "")
+    }
+    for e in env.base_exprs {
+        if e.tag != EXPR_SORT && e.tag != EXPR_APP && e.tag != EXPR_LAM && e.tag != EXPR_FORALL &&
+           e.tag != EXPR_LET && e.tag != EXPR_BVAR {
+            fail KernelError.make("SlotDependency", "")
+        }
+    }
+    for d in env.decls {
+        if (d.kind != DECL_THM && d.kind != DECL_DEF) || d.lparams_len != 0 || d.safety != SAFETY_SAFE {
+            fail KernelError.make("SlotDeclaration", "")
+        }
+    }
+    let cfg = CheckConfig.default()
+    if slow { cfg.max_depth = DEFAULT_TC_DEPTH - 1 }
+    let _ = validate_env(env, cfg, false)?
+    let engines = fast_engine(env, cfg, Hc2.off())
+    let tc = TypeChecker.new(env)
+    check_single_decl(mut tc, mut engines[0], env, 0, cfg)?
+    let base = engines[0].gave_up
+    let decisions = ""
+    for i in 1..env.decls.len() {
+        let decision = try {
+            check_single_decl(mut tc, mut engines[0], env, i.to_u32(), cfg)?
+            "1"
+        } catch {
+            e => binder_error(e, "slot${i+1}")?,
+        }
+        decisions.push(decision)
+    }
+    BinderPass { decisions:move decisions, fallback:engines[0].gave_up-base, exprs:env.base_exprs.len() }
+}
