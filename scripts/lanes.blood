@@ -6,6 +6,7 @@ fn sparse_key(id: u64, bits: u64) -> u64 { id | 1 | (bits << 32) }
 @inline(always)
 fn sparse_words(packs: [u32; 8192], stk: [u32; 65800], from: u64, bits: u64) -> Words {
     let lo = std.simd.u32x8.load_slice(stk[0..65800u64], from) & std.simd.u32x8.load_slice(packs[0..8192u64], (bits & 255) * 32 + 24)
+    if bits < 256 { return Words { lo, hi: std.simd.u32x8.splat(0) } }
     let hi = std.simd.u32x8.load_slice(stk[0..65800u64], from + 8) & std.simd.u32x8.load_slice(packs[0..8192u64], (bits >> 8) * 32 + 24)
     Words { lo, hi }
 }
@@ -234,7 +235,8 @@ pub fn run_env(env: Env, cfg: CheckConfig) -> CheckStats
         let .Some(e) = std.sync.Mutex.into_inner(move failure) else { fail KernelError.make("InternalError", "validation") }
         fail e
     }
-    std.tasks.parallel_for(n, { wid =>
+    std.tasks.parallel_for(n, { i =>
+        let wid = n - 1 - i
         let pos = 8 + wid * 8
         stamp(cfg, pos + 6)
         let ready = buffers[wid].with { mut state => std.mem.replace(mut state, .None) }

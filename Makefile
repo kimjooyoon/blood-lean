@@ -41,7 +41,7 @@ $(REF): $(LAKE) KernelRef.lean
 smoke: $(LAB)
 	$(LAB) smoke
 
-test: smoke export
+test: smoke export $(REF)
 	$(BLOOD) test --release --offline
 	$(LAB) test
 	$(BIN) verify tests/Laws.lean BL.eliminate BL.round BL.negate

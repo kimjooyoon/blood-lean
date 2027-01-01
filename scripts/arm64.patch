@@ -43,100 +43,102 @@
 +        check_worker(env, cfg, tables, wid, regions, chunk, first_failed, first_err)
 --- a/src/hc.blood
 +++ b/src/hc.blood
-@@ -220,0 +221,6 @@
+@@ -220,0 +221,7 @@
++    if m == 0 { return h.found_many(a, no_words()) }
 +    if m < 4096 && !params && (id & 3) == 0 {
 +        let skip = std.u64.trailing_zeros(m) & 63
 +        let slotmask = m >> skip
 +        let from = fr_at(fr) + 1 + skip
 +        return h.found_many(sparse_key(a, slotmask), sparse_words(h.packs, h.stk, from, slotmask))
 +    }
-@@ -310 +316 @@
+@@ -310 +317 @@
 -@inline(never)
 +@inline(always)
-@@ -313,0 +320 @@
+@@ -313,0 +321 @@
 +    if m & (m + 1) == 0 { return v & std.simd.u32x8.load_slice(packs[0..8192u64], at + 8) }
-@@ -318 +325 @@
+@@ -318 +326 @@
 -@inline(never)
 +@inline(always)
-@@ -320,0 +328 @@
+@@ -320,0 +329 @@
 +    if m < 256 { return Words { lo: pack_words(packs, v.lo, m), hi: std.simd.u32x8.splat(0) } }
-@@ -339 +347 @@
+@@ -339 +348 @@
 -@inline(never)
 +@inline(always)
-@@ -346 +354 @@
+@@ -346 +355 @@
 -@inline(never)
 +@inline(always)
-@@ -352 +360 @@
+@@ -352 +361 @@
 -@inline(never)
 +@inline(always)
-@@ -465,2 +473,2 @@
+@@ -465,2 +474,2 @@
 -    projs: [ProjEnt; 8192],
 -    locals: [LocalEnt; 4096], // in front of `tab`, see enter_local
 +    projs: Vec<ProjEnt>,
 +    locals: Vec<LocalEnt>,
-@@ -499 +507 @@
+@@ -499 +508 @@
 -    submemo: [AtomEnt; 8192], // see subst_new. No key comes twice, so nothing in it gets old.
 +    submemo: Vec<AtomEnt>,
-@@ -514 +522 @@
+@@ -514 +523 @@
 -    scope: [u32; 16_384], // the types of the locals of the binders entered by inference
 +    scope: Vec<u32>,
-@@ -516 +524 @@
+@@ -516 +525 @@
 -    scope_ids: [u32; 16_384], // and their numbers
 +    scope_ids: Vec<u32>,
-@@ -521 +529 @@
+@@ -521 +530 @@
 -    scope_tops: [u16; 16_384], // for each length of scope, more than any number in it
 +    scope_tops: Vec<u16>,
-@@ -716,0 +725 @@
+@@ -716,0 +726 @@
 +@inline(always)
-@@ -730,0 +740 @@
+@@ -730,0 +741 @@
 +@inline(always)
-@@ -757,0 +768 @@
+@@ -757,0 +769 @@
 +    let cache = hc_table(env.decls.len() * 2, 65_536)
-@@ -759 +770 @@
+@@ -759 +771,2 @@
 -        reads, nodes: at_least(reads, least), slots, atoms, opened, uses: 65_536, fields: 65_536, tab, ltab,
-+        reads, nodes: at_least(reads, least), slots, atoms, opened, uses: cache, fields: cache, tab, ltab,
-@@ -811,0 +823 @@
++        reads: if share > 1 { std.num.min(slots * 4, reads) } else { reads },
++        nodes: at_least(reads, least), slots, atoms, opened, uses: cache, fields: cache, tab, ltab,
+@@ -811,0 +825 @@
 +@inline(always)
-@@ -830,2 +842,2 @@
+@@ -830,2 +844,2 @@
 -        projs: [ProjEnt { m: 0, id: 0, list: 0 }; 8192],
 -        locals: [LocalEnt { key: 0, x: 0, top: 0 }; 4096],
 +        projs: Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 }),
 +        locals: Vec.filled<LocalEnt>(4096, LocalEnt { key: 0, x: 0, top: 0 }),
-@@ -862 +874 @@
+@@ -862 +876 @@
 -        submemo: [AtomEnt { key: 0, val: 0, q: 0 }; 8192],
 +        submemo: Vec.filled<AtomEnt>(8192, AtomEnt { key: 0, val: 0, q: 0 }),
-@@ -877 +889 @@
+@@ -877 +891 @@
 -        scope: [0; 16_384],
 +        scope: Vec.filled<u32>(16_384, 0),
-@@ -879,2 +891,2 @@
+@@ -879,2 +893,2 @@
 -        scope_ids: [0; 16_384],
 -        binders: Vec.filled<BinderEnt>(32_768, no_binder()),
 +        scope_ids: Vec.filled<u32>(16_384, 0),
 +        binders: Vec.filled<BinderEnt>(4096, no_binder()),
-@@ -884 +896 @@
+@@ -884 +898 @@
 -        scope_tops: [0; 16_384],
 +        scope_tops: Vec.filled<u16>(16_384, 0),
-@@ -950 +962 @@
+@@ -950 +964 @@
 -    h.submemo = [AtomEnt { key: 0, val: 0, q: 0 }; 8192]
 +    h.submemo = Vec.filled<AtomEnt>(8192, AtomEnt { key: 0, val: 0, q: 0 })
-@@ -1020,2 +1032,2 @@
+@@ -1020,2 +1034,2 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 -    h.locals = [LocalEnt { key: 0, x: 0, top: 0 }; 4096]
 +    h.projs = Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 })
 +    h.locals = Vec.filled<LocalEnt>(4096, LocalEnt { key: 0, x: 0, top: 0 })
-@@ -1023 +1035 @@
+@@ -1023 +1037 @@
 -    h.binders = Vec.filled<BinderEnt>(32_768, no_binder())
 +    h.binders = Vec.filled<BinderEnt>(4096, no_binder())
-@@ -2585 +2597 @@
+@@ -2585 +2599 @@
 -                    let at = h.found_many(k, h.wide_window(fr_at(fr) + 1, fv))
 +                    let at = h.find_read(env.base_exprs[expr_index(b.to_u64())].d, fv, params, fr)
-@@ -2596 +2608 @@
+@@ -2596 +2610 @@
 -                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, k, v, at.ty)
 +                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key.a, v, at.ty)
-@@ -6827 +6839 @@
+@@ -6827 +6841 @@
 -fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 49 }
 +fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 52 }
-@@ -7019 +7031 @@
+@@ -7019 +7033 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 +    h.projs = Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 })
 --- a/src/regions.blood

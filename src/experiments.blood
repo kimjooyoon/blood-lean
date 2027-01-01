@@ -171,7 +171,7 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args[0] == "test" { return differential(tmp)? }
     if args[0] == "smoke" {
         smoke(tmp)?
-        return r#"{"smoke":"ok","masks":65536}"#
+        return r#"{"smoke":"ok","masks":65536,"sparse_masks":4096,"frames":2}"#
     }
     fail Failure { label: "command" }
 }
