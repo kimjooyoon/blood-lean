@@ -39,15 +39,30 @@ priv fn inventory(module: str, source: str, target: str) -> Vec<str> fails { Fai
     roots
 }
 
+@derive(std.Eq, std.Json)
+struct KindUse {
+    category: str,
+    kind: str,
+}
+
 @derive(std.Json)
 struct SourceUsage {
+    categories: u64,
+    registered: u64,
     roots: Vec<str>,
-    kinds: Vec<str>,
+    kinds: Vec<KindUse>,
+}
+
+priv fn golden_usage() -> SourceUsage
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode<SourceUsage>(std.sys.Fs.read_text("$GOLD/usage.json")?)?
 }
 
 @derive(std.Json)
 struct Corpus {
     pairs: PairStats,
+    syntax_categories: u64,
+    syntax_registered: u64,
     syntax_used: u64,
     syntax_covered: u64,
     module: str,
@@ -195,11 +210,14 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool, mut kinds: Set<
     ensure(usage.roots.len() == roots.len() && !usage.kinds.is_empty(), "source_shape")?
     for name in roots { ensure(usage.roots.contains(name), "source_inventory")? }
     let pinned = std.json.decode<Vec<str>>(std.sys.Fs.read_text("tests/fixtures/syntax.json")?)?
-    let matched = 0u64
-    for kind in usage.kinds {
-        ensure(pinned.contains(kind), "missing_golden $kind")?
-        let _ = kinds.insert(kind.clone())
-        matched += 1
+    let direct = golden_usage()?
+    let matched = Set.new<str>()
+    for item in usage.kinds {
+        ensure(direct.kinds.contains(item), "missing_golden ${item.category}/${item.kind}")?
+        if main_category(item.category) { ensure(pinned.contains(item.kind), "untracked ${item.kind}")? }
+        let pair = std.json.encode(item)
+        ensure(matched.insert(pair.clone()), "duplicate_syntax")?
+        let _ = kinds.insert(move pair)
     }
     let hash = hex32(std.crypto.sha256(source))
     let key = hex32(std.crypto.sha256("pack2 $hash $tools ${std.json.encode(roots)}"))
@@ -233,7 +251,8 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool, mut kinds: Set<
     }
     let data = Corpus { pairs, module: module.clone(), source_sha256: hash, export_sha256: hex32(std.crypto.sha256(bytes.view_of())),
                         bytes: bytes.len(), roots: roots.len(), checked, edges, cache_hit: hit,
-                        cli_ns: elapsed, rejected_mutants: 3, syntax_used: usage.kinds.len(), syntax_covered: matched }
+                        cli_ns: elapsed, rejected_mutants: 3, syntax_categories: usage.categories, syntax_registered: usage.registered,
+                        syntax_used: usage.kinds.len(), syntax_covered: matched.len() }
     if !bench { return std.json.encode(data) }
     let reps = 9u64
     control[0] = path.clone()
@@ -282,5 +301,5 @@ priv fn wtn(tmp: str, bench: bool) -> str
     let os = invoke("sw_vers", ["-productVersion"], 0)?.trim()
     let compiler = invoke(".tools/blood/blood", ["--version"], 0)?.trim()
     let header = r#"{"v":1,"unit":"ns","goal":1000,"stat":"median","reference":"Lean.Kernel.Environment.addDeclCore in export order + roots","candidate":"leaner.validate_all + index + roots","parse":"separate per iteration","worker_profile":"instrumented, seven independent probes, medians, excluded from speedup","branch_audit":"default loader, three serial rechecks outside timing","branch_serial":"same checks with serial loader","proof_cache":false,"agent":"in-process MCP JSON-RPC with LF, both snapshots prechecked, one graph call per distinct reachable declaration (first page), term and universe on each side versus one compare call, no handshake","identity":"same source, reversed root order, both verified, excluded from speedup""#
-    "$header,\"syntax\":{\"baseline\":\"tests/fixtures/syntax.json\",\"distinct\":${kinds.len()},\"uncovered\":0},\"src_sha256\":\"${source_key()?}\",\"macos\":${std.json.encode(os)},\"cpu\":${std.json.encode(cpu)},\"compiler\":${std.json.encode(compiler)},\"lean\":${std.json.encode(lean)},\"samples\":[$a,$b]}"
+    "$header,\"syntax\":{\"baseline\":\"tests/Golden.lean\",\"scope\":\"all parser categories loaded after imports, registered category and node pairs before expansion, excluding quotation contents\",\"distinct\":${kinds.len()},\"uncovered\":0},\"src_sha256\":\"${source_key()?}\",\"macos\":${std.json.encode(os)},\"cpu\":${std.json.encode(cpu)},\"compiler\":${std.json.encode(compiler)},\"lean\":${std.json.encode(lean)},\"samples\":[$a,$b]}"
 }

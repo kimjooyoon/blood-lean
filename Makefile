@@ -1,6 +1,7 @@
 BIN := .build/blood-lean
 LAB := .build/blood-lean-lab
 FAST := .build/blood-lean-test
+CATEGORIES := .build/categories.json
 GOLD := .build/golden/sha256
 SURFACE := .build/surface/sha256
 TUTORIAL := .build/arena-2026-12/sha256
@@ -18,7 +19,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: categories category memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -41,6 +42,9 @@ $(FAST): $(SOURCES) $(BLOOD) $(KERNEL)
 	mkdir -p .build
 	$(BLOOD) build blood_lean.lab.main --release --opt 1 --offline -o $@
 
+$(CATEGORIES): tests/fixtures/categories.ndjson $(EXPORT)
+	@set -eu; mkdir -p .build; tmp=$$(mktemp .build/categories.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; env -u LEAN_PATH $(EXPORT) --categories 0 > "$$tmp"; mv "$$tmp" $@
+
 $(GOLD): scripts/golden.sh tests/Golden.lean tests/fixtures/syntax.json $(EXPORT) $(REF)
 	sh scripts/golden.sh
 
@@ -49,6 +53,12 @@ $(SURFACE): scripts/surface.sh tests/Surface.lean tests/fixtures/surface.json te
 
 .build/arena-%/sha256: scripts/arena.sh
 	sh scripts/arena.sh "$*"
+
+categories: $(FAST) $(CATEGORIES)
+	$(FAST) categories
+
+category: $(FAST) $(EXPORT)
+	$(FAST) category "$${QUERY}"
 
 memo: $(FAST)
 	$(FAST) memo
@@ -82,10 +92,10 @@ unit: $(FAST) $(GOLD) $(SURFACE)
 case: $(FAST) $(TUTORIAL)
 	$(FAST) case "$(ID)"
 
-syntax: $(FAST) $(GOLD)
+syntax: $(FAST) $(GOLD) $(CATEGORIES)
 	$(FAST) syntax "$${CATEGORY}" "$${OFFSET}" "$${ROUTE}" "$${VIEW}"
 
-conformance: $(LAB) $(GOLD) $(SURFACE) $(TUTORIAL) .build/arena-2026-09/sha256
+conformance: $(LAB) $(CATEGORIES) $(GOLD) $(SURFACE) $(TUTORIAL) .build/arena-2026-09/sha256
 	shasum -a 256 -c -s .build/surface/inputs
 	cd .build/surface && shasum -a 256 -c -s sha256
 	cd .build/golden && shasum -a 256 -c -s sha256
@@ -105,10 +115,11 @@ $(REF): $(LAKE) KernelRef.lean
 smoke: $(LAB)
 	$(LAB) smoke
 
-test: smoke $(GOLD) $(SURFACE) $(TUTORIAL) export $(REF)
+test: smoke $(CATEGORIES) $(GOLD) $(SURFACE) $(TUTORIAL) export $(REF)
 	shasum -a 256 -c -s .build/surface/inputs
 	cd .build/surface && shasum -a 256 -c -s sha256
 	$(BLOOD) test --release --offline
+	$(LAB) categories
 	$(LAB) golden
 	$(LAB) surface
 	$(LAB) test

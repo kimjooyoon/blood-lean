@@ -34,6 +34,7 @@ test "agent graph" {
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
     assert seen.contains("surface") && seen.contains("controls") && seen.contains("imports")
+    assert seen.contains("categories") && seen.contains("category-list")
     assert seen.contains("mapping") && seen.contains("fixture-memory")
     assert seen.contains("minimum") && seen.contains("witnesses")
     assert seen.contains("defeq") && seen.contains("math")
@@ -112,6 +113,35 @@ test "bound tool capabilities" {
         }
     }
     assert count == 1
+}
+
+test "parser category preorder and parent links" {
+    let pin = CategoryShape { category: "conv", source: "(lhs; rhs)", kinds: ["paren","lhs","rhs"], parents: [0,1,1] }
+    assert shape_matches(pin, pin)
+    let row = pin.clone()
+    row.parents[2] = 2
+    assert shape_matches(row, row) && !shape_matches(pin, row)
+    row = pin.clone()
+    row.kinds[1] = "rhs"
+    assert !shape_matches(pin, row)
+    row = pin.clone()
+    row.parents[1] = 2
+    assert !shape_matches(row, row)
+    row.parents[1] = 0
+    assert !shape_matches(row, row)
+    row = pin.clone()
+    row.kinds.push("arg")
+    assert !shape_matches(row, row)
+    row.parents.push(2)
+    assert !shape_matches(row, row)
+    row.parents[3] = 3
+    assert shape_matches(row, row)
+    row = pin.clone()
+    row.category = "term"
+    assert !shape_matches(pin, row)
+    row = pin.clone()
+    row.source = "(rhs; lhs)"
+    assert !shape_matches(pin, row)
 }
 
 test "syntax cover bounds" {

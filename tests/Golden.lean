@@ -422,4 +422,10 @@ theorem viaDo (x : Nat) : (do let n ← some x; return n : Option Nat) = some x 
 
 end
 
+theorem memberLeft (xs : List Nat) (p : Nat → Prop)
+    (h : ∀ n ∈ xs, p n ∧ True) : ∀ n ∈ xs, p n := by
+  intro n hn
+  rcases h n hn with ⟨a, _⟩
+  exact a
+
 end Golden

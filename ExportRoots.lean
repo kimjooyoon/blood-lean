@@ -46,9 +46,13 @@ private def quotation (k : Name) : Bool :=
   | .str _ "quot" => true
   | _ => k == `Lean.Parser.Term.dynamicQuot || k == `Lean.Parser.Tactic.quotSeq
 
-private partial def visitSyntax (s : Syntax) (kinds : NameSet) : NameSet :=
-  let kinds := kinds.insert s.getKind
-  if quotation s.getKind then kinds else s.getArgs.foldl (fun ks arg => visitSyntax arg ks) kinds
+private partial def visitSyntax (s : Syntax) (kinds : NameSet) (idents := false) : NameSet :=
+  match s with
+  | .node _ k args =>
+    let kinds := kinds.insert k
+    if quotation k then kinds else args.foldl (fun ks arg => visitSyntax arg ks idents) kinds
+  | .ident .. => if idents then kinds.insert identKind else kinds
+  | _ => kinds
 
 private structure WitnessMap where
   root : String
@@ -211,6 +215,19 @@ private def dispatch (env : Environment) (cat k : Name) : String × List Name :=
     | false, false => "both"
   return (group, macros ++ elaborators)
 
+private def categoryUsage (env : Environment) (seen : NameSet) (names : Array Name) : Json := Id.run do
+  let cats := (Parser.parserExtension.getState env).categories.toList.toArray
+  let mut count := 0
+  let mut hits := #[]
+  for (cat, spec) in cats.qsort (fun x y => x.1.toString < y.1.toString) do
+    let kinds := spec.kinds.foldl (fun a k _ => a.push k) (#[] : Array Name)
+    count := count + kinds.size
+    for k in kinds.qsort Name.quickLt do
+      if seen.contains k then
+        hits := hits.push (Json.mkObj [("category", toJson cat.toString), ("kind", toJson k.toString)])
+  return Json.mkObj [("categories", toJson cats.size), ("registered", toJson count),
+    ("kinds", .arr hits), ("roots", toJson (names.map Name.toString))]
+
 private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePath)
     (cmds : Array Syntax) (roots : Array Name) (ctx : Parser.InputContext) : IO Json := do
   let mut cats := #[]
@@ -239,25 +256,31 @@ private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePat
   unless required.toList.eraseDups.length == required.size do throw <| IO.userError "duplicate syntax"
   for k in required do
     unless actual.contains k do throw <| IO.userError s!"lost syntax {k}"
+  let mut extraKinds : NameSet := {}
+  for (cat, spec) in (Parser.parserExtension.getState env).categories.toList do
+    if ![`command, `term, `tactic].contains cat then
+      extraKinds := spec.kinds.foldl (fun a k _ => a.insert k) extraKinds
   let mut witnesses := #[]
   let mut anchors := #[]
   let mut linked : NameSet := {}
   for cmd in cmds do
     let ns := theoremNames cmd #[]
+    let used := (visitSyntax cmd {}).toList
+    let extra := (used.filter (extraKinds.contains ·)).map Name.toString
     if ns.isEmpty then
       let some pos := cmd.getPos? | continue
-      let keys := (visitSyntax cmd {}).toList.filter (registered.contains ·)
-      if !keys.isEmpty then
+      let keys := used.filter (registered.contains ·)
+      if !keys.isEmpty || !extra.isEmpty then
         anchors := anchors.push <| Json.mkObj [("command", toJson cmd.getKind.toString),
-          ("line", toJson (ctx.fileMap.toPosition pos).line), ("kinds", toJson (keys.map Name.toString))]
+          ("line", toJson (ctx.fileMap.toPosition pos).line), ("kinds", toJson (keys.map Name.toString)), ("extra", toJson extra)]
       continue
     let some n := ns[0]? | throw <| IO.userError "empty"
     unless ns.size == 1 && roots.contains n && !linked.contains n do
       throw <| IO.userError s!"unmatched theorem {n}"
     linked := linked.insert n
-    let ks := (visitSyntax cmd {}).toList.filter (registered.contains ·)
+    let ks := used.filter (registered.contains ·)
     let ks := (ks.toArray.qsort Name.quickLt).map Name.toString
-    witnesses := witnesses.push <| Json.mkObj [("root", toJson n.toString), ("kinds", toJson ks)]
+    witnesses := witnesses.push <| Json.mkObj [("root", toJson n.toString), ("kinds", toJson ks), ("extra", toJson extra)]
   unless linked.toList.length == roots.size do throw <| IO.userError "missing link"
   IO.FS.writeFile (dir / "commands.json") ((Json.arr anchors).compress ++ "\n")
   IO.FS.writeFile (dir / "witnesses.json") ((Json.arr witnesses).compress ++ "\n")
@@ -289,6 +312,7 @@ private def controlRows : IO (Array Control) := do
   cases.mapM fun line => IO.ofExcept <| (Json.parse line).bind fromJson?
 
 private partial def matchesForm (ctx : Parser.InputContext) (s : Syntax) (c : Control) : Bool := Id.run do
+  if c.expect == "ident" && s.getKind == identKind && !s.isIdent then return false
   let quoted := quotation s.getKind
   let tag := if c.phase == "quotation" then s[0].getKind else s.getKind
   if quoted == (c.phase == "quotation") && tag.toString == c.expect then
@@ -470,7 +494,7 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
         pure n.toString
       else pure ""
     roots := roots ++ names
-    let kinds := (visitSyntax cmd {}).toList.toArray.qsort Name.quickLt
+    let kinds := (visitSyntax cmd {} true).toList.toArray.qsort Name.quickLt
     let keys := kinds.map Name.toString
     let generatedHere := (generated.filter (·.2 == line)).map (·.1.toString)
     linked := linked + generatedHere.size
@@ -516,6 +540,70 @@ private def surface (dir : System.FilePath) (env : Environment) (cmds : Array Sy
     dumpMetadata
     for n in all do dumpConstant n
 
+private structure CategoryInput where
+  category : String
+  source : String
+  deriving FromJson
+
+private structure CategoryShape extends CategoryInput where
+  kinds : Array String
+  parents : Array Nat
+  deriving ToJson
+
+private partial def projectCategory (spec : Parser.ParserCategory) (s : Syntax) (parent : Nat)
+    (acc : CategoryShape) : CategoryShape := Id.run do
+  let .node _ k args := s | return acc
+  let (acc, parent) := if spec.kinds.contains k then
+      ({ acc with kinds := acc.kinds.push k.toString, parents := acc.parents.push parent }, acc.kinds.size + 1)
+    else (acc, parent)
+  if quotation k then return acc
+  return args.foldl (fun a c => projectCategory spec c parent a) acc
+
+private def categoryShape (env : Environment) (input : CategoryInput) : IO CategoryShape := do
+  let cat := Name.mkSimple input.category
+  let some spec := Parser.getParserCategory? env cat | throw <| IO.userError s!"category {cat}"
+  let src := input.source
+  let tree ← IO.ofExcept <| Parser.runParserCategory env cat src
+  unless tree.getPos? == some 0 && tree.getTailPos? == some src.rawEndPos do
+    throw <| IO.userError s!"span {cat} {src}"
+  if let .ok _ := Parser.runParserCategory env cat (src ++ "\n)") then
+    throw <| IO.userError s!"trailing token {cat} {src}"
+  let shape := projectCategory spec tree 0 ⟨input, #[], #[]⟩
+  if !shape.kinds.isEmpty then return shape
+  let k := if tree.isIdent && tree.getId.toString == src && cat == `level then `Lean.Parser.Level.ident
+    else if tree.isNatLit?.isSome && tree.isNatLit? == src.toNat? then
+      match cat with
+      | `level => `Lean.Parser.Level.num
+      | `prec => `Lean.Parser.Syntax.numPrec
+      | `prio => `Lean.Parser.Priority.numPrio
+      | _ => Name.anonymous
+    else Name.anonymous
+  unless spec.kinds.contains k do throw <| IO.userError s!"lexical {cat} {src}"
+  return ⟨input, #[k.toString], #[0]⟩
+
+private def categories (line : Nat) : IO Unit := do
+  unsafe enableInitializersExecution
+  let env ← importModules #[{module := `Init}] {} (loadExts := true)
+  let mut registry := #[]
+  if line == 0 then
+    let cats := (Parser.parserExtension.getState env).categories.toList.toArray
+    for (cat, spec) in cats.qsort (fun a b => a.1.toString < b.1.toString) do
+      let kinds := spec.kinds.foldl (fun a k _ => a.push k.toString) (#[] : Array String)
+      if kinds.isEmpty then
+        if let .ok _ := Parser.runParserCategory env cat "x" then
+          throw <| IO.userError s!"expected empty {cat}"
+      registry := registry.push <| Json.mkObj [("category", toJson cat.toString),
+        ("kinds", toJson (kinds.qsort (· < ·)))]
+  let data ← IO.FS.readFile "tests/fixtures/categories.ndjson"
+  let mut shapes := #[]
+  let rows := data.trimAscii.toString.splitOn "\n"
+  for row in rows, i in [:rows.length] do
+    if line != 0 && i + 1 != line then continue
+    let input : CategoryInput ← IO.ofExcept <| (Json.parse row).bind fromJson?
+    shapes := shapes.push (← categoryShape env input)
+  if shapes.isEmpty then throw <| IO.userError "category line"
+  IO.println (Json.mkObj [("registry", .arr registry), ("shapes", toJson shapes)]).compress
+
 private def exampleSource (path : String) (mod : Name) (target : Option System.FilePath) : IO Unit := do
   let ctx := Parser.mkInputContext (← IO.FS.readFile path) path
   let opts := ({} : Options).setBool `warningAsError target.isSome
@@ -536,16 +624,9 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
     if c.isTheorem && (n.getPrefix == mod || explicitRoots.contains n) then roots := roots.push n
   let names := roots.qsort Name.quickLt
   if names.isEmpty then throw <| IO.userError "no roots"
-  let some dir := target | do
-    let mut kinds : NameSet := {}
-    for cat in [`command, `term, `tactic] do
-      let some spec := Parser.getParserCategory? base cat | throw <| IO.userError "category"
-      let ns := spec.kinds.foldl (fun ks k _ => ks.push k) (#[] : Array Name)
-      for n in ns do
-        if syntaxKinds.contains n then kinds := kinds.insert n
-    IO.println (Json.mkObj [("kinds", toJson (kinds.toList.map Name.toString)),
-      ("roots", toJson (names.map Name.toString))]).compress
-    return
+  let usage := categoryUsage base syntaxKinds names
+  let some dir := target | do IO.println usage.compress; return
+  IO.FS.writeFile (dir / "usage.json") (usage.compress ++ "\n")
   let forms ← kernelKinds
   let grammar ← inventory base syntaxKinds dir st.commands names ctx
   let report := Json.mkObj [("lean", toJson versionString), ("forms", toJson forms),
@@ -558,6 +639,9 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
 
 def main (args : List String) : IO Unit := do
   initSearchPath (← findSysroot)
+  if let ["--categories", line] := args then
+    let some n := line.toNat? | throw <| IO.userError "line"
+    return ← categories n
   if let ["--ranges", file] := args then return ← dumpRanges file
   if let ["--scan", file] := args then return ← scanSources file
   if let ["--witnesses", file] := args then return ← exportCases file

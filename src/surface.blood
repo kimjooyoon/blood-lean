@@ -163,7 +163,7 @@ priv fn surface_proof(row: SurfaceRow, query: str) -> str
     "{\"mode\":\"kernel\",\"file\":\"tests/Surface.lean\",\"line\":${row.line},$key,\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}"
 }
 
-priv fn surface_evidence(index: SurfaceIndex, spec: SurfaceSpec, query: str) -> Option<str>
+priv fn surface_evidence(index: SurfaceIndex, spec: SurfaceSpec, query: str, extra: bool = false) -> Option<str>
     needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, Failure, leaner.KernelError } {
     let mapped = spec.mapped.contains(query)
@@ -174,7 +174,7 @@ priv fn surface_evidence(index: SurfaceIndex, spec: SurfaceSpec, query: str) -> 
                 if !row.forms.contains(query) { continue }
             } else if query != row.root && !row.generated.contains(query) && !row.kinds.contains(query) { continue }
             if proof { return .Some(surface_proof(row, query)?) }
-            if !spec.commands.contains(query) && !mapped && !row.generated.contains(query) { continue }
+            if !extra && !spec.commands.contains(query) && !mapped && !row.generated.contains(query) { continue }
             if !row.generated.is_empty() {
                 let link = GeneratedGroup { command: row.command.clone(), roots: row.generated.clone() }
                 ensure(spec.generated.contains(link), "generated_group")?
@@ -223,7 +223,10 @@ priv fn surface_unit(tmp: str, query: str) -> Option<str>
         }
         return .Some("$result}")
     }
-    surface_evidence(index, spec, query)?
+    let extra = for pin in category_spec()? {
+        if pin.kinds.contains(query) { break true }
+    } else { false }
+    surface_evidence(index, spec, query, extra)?
 }
 
 priv fn surface(compact: bool = true) -> str

@@ -1,0 +1,218 @@
+namespace blood_lean
+
+const CATEGORY_SPEC: str = "tests/fixtures/categories.ndjson"
+const CATEGORY_CACHE: str = ".build/categories.json"
+
+@derive(std.Eq, std.Json)
+struct CategoryShape {
+    category: str,
+    source: str,
+    kinds: Vec<str>,
+    parents: Vec<u64>,
+}
+
+@derive(std.Json)
+struct Registration {
+    category: str,
+    kinds: Vec<str>,
+}
+
+@derive(std.Json)
+struct CategorySuite {
+    registry: Vec<Registration>,
+    shapes: Vec<CategoryShape>,
+}
+
+@derive(std.Json)
+struct CategoryStats {
+    scope: str,
+    sha256: str,
+    categories: u64,
+    registrations: u64,
+    main: u64,
+    empty: Vec<str>,
+    inputs: u64,
+    trailing_rejected: u64,
+    nodes: u64,
+    edges: u64,
+    lexical: u64,
+    covered: u64,
+    essential: u64,
+}
+
+priv fn main_category(category: str) -> bool {
+    category == "term" || category == "command" || category == "tactic"
+}
+
+priv fn lexical_kind(k: str) -> bool {
+    k == "Lean.Parser.Level.ident" || k == "Lean.Parser.Level.num" ||
+        k == "Lean.Parser.Priority.numPrio" || k == "Lean.Parser.Syntax.numPrec"
+}
+
+priv fn category_spec() -> Vec<CategoryShape>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let text = std.sys.Fs.read_text(CATEGORY_SPEC)?
+    let rows = Vec.new<CategoryShape>()
+    for line in text.lines() { rows.push(std.json.decode<CategoryShape>(line)?) }
+    rows
+}
+
+priv fn category_cache() -> CategorySuite
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode<CategorySuite>(std.sys.Fs.read_text(CATEGORY_CACHE)?)?
+}
+
+priv fn shape_matches(pin: CategoryShape, actual: CategoryShape) -> bool {
+    if pin != actual || pin.source.is_empty() || pin.kinds.is_empty() || pin.kinds.len() != pin.parents.len() { return false }
+    for i in 0..pin.kinds.len() {
+        let parent = pin.parents[i]
+        if (parent == 0) != (i == 0) || parent > i { return false }
+        let prev = i
+        while prev > parent { prev = pin.parents[prev - 1] }
+        if prev != parent { return false }
+    }
+    true
+}
+
+priv fn check_categories(full: bool) -> CategoryStats
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let suite = category_cache()?
+    let pins = category_spec()?
+    ensure(pins.len() == suite.shapes.len() && !pins.is_empty(), "shape_count")?
+    let cats = Set.new<str>()
+    let registered = Set.new<str>()
+    let empty = Vec.new<str>()
+    let main = 0u64
+    for group in suite.registry {
+        let cat = group.category.clone()
+        ensure(cats.insert(cat.clone()), "duplicate_category $cat")?
+        let primary = main_category(cat)
+        if group.kinds.is_empty() { empty.push(cat.clone()) }
+        if primary {
+            main += group.kinds.len()
+            if full {
+                let found = Vec.new<str>()
+                let data = std.sys.Fs.read_text("$GOLD/$cat.ndjson")?
+                for line in data.lines() {
+                    found.push(std.json.Cursor.new(line).field("kind")?.as_str()?)
+                }
+                found.sort()
+                ensure(found == group.kinds, "registry_drift $cat")?
+            }
+        }
+        for k in group.kinds { ensure(registered.insert(k.clone()), "duplicate_registration $k")? }
+    }
+    let seen = Set.new<str>()
+    let repeated = Set.new<str>()
+    let nodes = 0u64
+    let lexical = 0u64
+    for i in 0..pins.len() {
+        let row = pins[i]
+        ensure(shape_matches(row, suite.shapes[i]), "shape ${i+1}")?
+        ensure(!main_category(row.category), "main_category")?
+        let group = for g in suite.registry {
+            if g.category == row.category { break g }
+        } else { fail Failure { label: "missing_category" } }
+        for j in 0..row.kinds.len() {
+            let k = row.kinds[j]
+            ensure(group.kinds.contains(k), "wrong_category $k")?
+            if lexical_kind(k) { lexical += 1 }
+            nodes += 1
+            let duplicate = for p in 0..j { if row.kinds[p] == k { break true } } else { false }
+            if duplicate { continue }
+            if !seen.insert(k.clone()) { let _ = repeated.insert(k.clone()) }
+        }
+    }
+    ensure(cats.len() == 23 && registered.len() == 915 && main == 616 && empty == ["rawStx"]
+        && seen.len() + main == registered.len() && lexical == 4, "category_partition")?
+    let essential = 0u64
+    for row in pins {
+        for k in row.kinds {
+            if !repeated.contains(k) { essential += 1; break }
+        }
+    }
+    ensure(essential == pins.len(), "redundant_category_input")?
+    let scope = "Init, outside command/term/tactic, projected parser nodes and lexical results only"
+    CategoryStats { scope, sha256: file_key(CATEGORY_SPEC)?, categories: cats.len(), registrations: registered.len(),
+                    main, empty, inputs: pins.len(), trailing_rejected: pins.len(), nodes: nodes - lexical,
+                    edges: nodes - pins.len(), lexical, covered: seen.len(), essential }
+}
+
+priv fn category_links(tmp: str, count: u64) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    let seen = Set.new<str>()
+    let proofs = Set.new<str>()
+    let commands = Set.new<str>()
+    for row in witnesses()? { for k in row.extra { let _ = proofs.insert(k.clone()) } }
+    for row in command_anchors()? { for k in row.extra { let _ = commands.insert(k.clone()) } }
+    let index = std.json.decode<SurfaceIndex>(std.sys.Fs.read_text("$SURFACE/index.json")?)?
+    for row in index.rows {
+        for k in row.kinds {
+            if row.root.is_empty() { let _ = commands.insert(k.clone()) }
+            else { let _ = proofs.insert(k.clone()) }
+        }
+    }
+    let proof = 0u64
+    let command = 0u64
+    let parser = 0u64
+    for row in category_spec()? {
+        for k in row.kinds {
+            if !seen.insert(k.clone()) { continue }
+            if proofs.contains(k) {
+                field_is(golden_unit(tmp, k)?, "mutation", "TypeMismatch")?
+                proof += 1
+            } else if commands.contains(k) {
+                field_is(golden_unit(tmp, k)?, "mode", "cached_elaboration")?
+                command += 1
+            } else { parser += 1 }
+        }
+    }
+    ensure(proof + command + parser == count, "category_links")?
+    "{\"scope\":\"additional registrations present in Golden or Surface before expansion, theorem commands first\",\"units\":${proof + command},\"theorem\":$proof,\"other_command\":$command,\"parser_only\":$parser}"
+}
+
+priv fn category_unit(query: str) -> Option<str>
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let pins = category_spec()?
+    for i in 0..pins.len() {
+        let pin = pins[i]
+        if !pin.kinds.contains(query) { continue }
+        let line = i + 1
+        let output = invoke("/usr/bin/env", ["-u","LEAN_PATH",EXPORTER,"--categories","$line"], 0)?
+        let reply = std.json.decode<CategorySuite>(output)?
+        ensure(reply.shapes.len() == 1 && shape_matches(pin, reply.shapes[0]), "category_shape $line")?
+        let phase = if lexical_kind(query) { "lexical" } else { "parser" }
+        return .Some("{\"mode\":\"$phase\",\"category\":\"${pin.category}\",\"line\":$line,\"source\":${std.json.encode(pin.source)},\"matches\":${pin.kinds.len()},\"trailing\":\"rejected\"}")
+    }
+    .None
+}
+
+priv fn category_page(category: str, offset: u64, route: str, view: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(route == "all" && (view == "parser" || view == "lexical" || view == "remaining" || view == "direct"), "view")?
+    let suite = category_cache()?
+    let usage = golden_usage()?
+    for group in suite.registry {
+        if group.category != category { continue }
+        let keys = Vec.new<str>()
+        let lines = Vec.new<u64>()
+        let total = 0u64
+        for k in group.kinds {
+            let line = for i in 0..suite.shapes.len() {
+                let r = suite.shapes[i]
+                if r.category == category && r.kinds.contains(k) { break i + 1 }
+            } else { 0u64 }
+            ensure(line > 0, "missing_input $k")?
+            if view == "remaining" || view == "lexical" && !lexical_kind(k) { continue }
+            if view == "direct" && !usage.kinds.contains(KindUse { category: category.clone(), kind: k.clone() }) { continue }
+            total += 1
+            if total <= offset || keys.len() == 6 { continue }
+            keys.push(k.clone())
+            lines.push(line)
+        }
+        let next = if offset < total && keys.len() < total - offset { "${offset+keys.len()}" } else { "null" }
+        return "{\"category\":\"${group.category}\",\"view\":\"$view\",\"offset\":$offset,\"next\":$next,\"total\":$total,\"registered\":${group.kinds.len()},\"kinds\":${std.json.encode(keys)},\"lines\":${std.json.encode(lines)}}"
+    }
+    fail Failure { label: "category" }
+}

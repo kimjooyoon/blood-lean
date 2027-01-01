@@ -109,6 +109,7 @@ struct NativeCount {
 
 @derive(std.Json)
 struct Witness {
+    extra: Vec<str> = [],
     root: str,
     kinds: Vec<str>,
 }
@@ -163,6 +164,7 @@ priv fn cover(rows: Vec<Witness>, mut chosen: Vec<u64>) -> Selection {
 
 @derive(std.Json)
 struct CommandAnchor {
+    extra: Vec<str> = [],
     command: str,
     line: u64,
     kinds: Vec<str>,
@@ -178,18 +180,21 @@ priv fn golden_unit(tmp: str, query: str) -> str
     fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError, std.json.Bad } {
     let rows = witnesses()?
     for row in rows {
-        if row.root != query && !row.kinds.contains(query) { continue }
+        if row.root != query && !row.kinds.contains(query) && !row.extra.contains(query) { continue }
         let snap = fixture_snapshot(leaner.parse_ndjson(std.sys.Fs.read("$GOLD/kernel.ndjson")?)?, false)?
         let .Some(i) = lookup(snap, row.root) else { fail Failure { label: "not_found" } }
         ensure(negative_cases(mut snap.env, [i])? == 1, "unit_mutant")?
         return "{\"root\":${std.json.encode(row.root)},\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}"
     }
-    for row in command_anchors()? {
-        if row.kinds.contains(query) {
-            return "{\"mode\":\"cached_elaboration\",\"file\":\"tests/Golden.lean\",\"line\":${row.line},\"command\":${std.json.encode(row.command)}}"
-        }
-    }
+    let local = for row in command_anchors()? {
+        if !row.kinds.contains(query) && !row.extra.contains(query) { continue }
+        let evidence = "{\"mode\":\"cached_elaboration\",\"file\":\"tests/Golden.lean\",\"line\":${row.line},\"command\":${std.json.encode(row.command)}}"
+        if row.kinds.contains(query) { return evidence }
+        break evidence
+    } else { "" }
     if surface_unit(tmp, query)? is .Some(result) { return result.clone() }
+    if !local.is_empty() { return local }
+    if category_unit(query)? is .Some(result) { return result.clone() }
     witness_unit(tmp, query)?
 }
 
@@ -308,11 +313,15 @@ priv fn golden(full: bool) -> str
     let rows = witnesses()?
     let chosen = Vec.new<u64>()
     let selection = cover(rows, mut chosen)
+    let usage = golden_usage()?
+    ensure(usage.roots == index.roots && usage.registered == 915 && usage.categories == 23, "golden_usage")?
+    let extra = Set.new<str>()
     let all = Set.new<str>()
     let ids = Vec.new<u64>()
     for i in 0..rows.len() {
         let row = rows[i]
         ensure(index.roots.contains(row.root), "root_link")?
+        for k in row.extra { let _ = extra.insert(k.clone()) }
         for k in row.kinds { let _ = all.insert(k.clone()) }
         if !chosen.contains(i) { continue }
         let .Some(j) = lookup(snapshot, row.root) else { fail Failure { label: "root_index" } }
@@ -321,9 +330,13 @@ priv fn golden(full: bool) -> str
     ensure(rows.len() == index.roots.len() && selection.linked == all.len() && selection.linked >= 184 && !ids.is_empty(), "cover")?
     for row in command_anchors()? {
         ensure(row.line > 0 && !row.command.is_empty(), "command_anchor")?
+        for k in row.extra { let _ = extra.insert(k.clone()) }
         for k in row.kinds { let _ = all.insert(k.clone()) }
     }
-    ensure(index.grammar.seen == all.len(), "missing_anchor")?
+    ensure(index.grammar.seen == all.len() && all.len() + extra.len() == usage.kinds.len(), "missing_anchor")?
+    for hit in usage.kinds {
+        ensure(if main_category(hit.category) { all.contains(hit.kind) } else { extra.contains(hit.kind) }, "unknown_anchor")?
+    }
     ensure(selection.lower_bound <= selection.selected && ids.len() == selection.selected, "selection")?
     let rejected = if full { negative_cases(mut snapshot.env, [])? } else { negative_cases(mut snapshot.env, ids)? }
     ensure(theorems == oracle.mutants && rejected == (if full { theorems } else { chosen.len() }), "mutants")?
@@ -345,12 +358,12 @@ priv fn golden(full: bool) -> str
     }
     ensure(index.grammar.routes.len() == 4 && total == index.grammar.registered && hit == index.grammar.seen, "routes")?
     let head = r#"{"v":1,"arena":"2026-12/tutorial","scope":"constructor witnesses and loaded command/term/tactic node usage","forms":{"positive":40,"policy":2,"invalid_wire":3}"#
-    "$head,\"pairs\":${std.json.encode(pairs)},\"selection\":${std.json.encode(selection)},\"full\":$full,\"rejected_mutants\":$rejected,\"lean\":${std.json.encode(index.lean)},\"source_sha256\":\"$source\",\"export_sha256\":\"$key\",\"bytes\":$bytes,\"roots\":${index.roots.len()},\"oracle\":${std.json.encode(oracle)},\"covered\":${seen.len()},\"inventory\":${index.forms.len()},\"grammar\":${std.json.encode(index.grammar)},\"tutorial\":${std.json.encode(tutorial)}}"
+    "$head,\"direct_all_categories\":${usage.kinds.len()},\"pairs\":${std.json.encode(pairs)},\"selection\":${std.json.encode(selection)},\"full\":$full,\"rejected_mutants\":$rejected,\"lean\":${std.json.encode(index.lean)},\"source_sha256\":\"$source\",\"export_sha256\":\"$key\",\"bytes\":$bytes,\"roots\":${index.roots.len()},\"oracle\":${std.json.encode(oracle)},\"covered\":${seen.len()},\"inventory\":${index.forms.len()},\"grammar\":${std.json.encode(index.grammar)},\"tutorial\":${std.json.encode(tutorial)}}"
 }
 
 priv fn syntax_page(category: str, offset: u64, route: str, view: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
-    ensure(category == "command" || category == "term" || category == "tactic", "category")?
+    if !main_category(category) { return category_page(category, offset, route, view)? }
     ensure(route == "all" || route == "elab" || route == "macro" || route == "both" || route == "other", "route")?
     let spec = std.json.decode<SurfaceSpec>(std.sys.Fs.read_text(SURFACE_SPEC)?)?
     let plan = std.json.decode<SourcePlan>(std.sys.Fs.read_text(WITNESSES)?)?
