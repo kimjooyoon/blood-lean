@@ -1,0 +1,173 @@
+{
+  "v": 1,
+  "src_sha256": "c73cd8e7a57ee964b728b6e05e98205a266487d2b614f08f524f72aa423def64",
+  "reference": "3ea977b605f1eac6f05cdfe3e0f30b6605d5379f",
+  "candidate": "d08e3e9a2551388d011edca690562470e464397d",
+  "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
+  "cpu": "Apple M4",
+  "macos": "27.3.1",
+  "source": {
+    "bench/identity/Makefile": "38a7085ad228d01f3fa01c2a76f9fa43ac099dd7e348ab96106e0c6f50200221",
+    "bench/identity/memory.blood": "bc86a7e939d281c6b92f27bd6a562f9f7e51235c8624946834340a85a9bd6dd0",
+    "bench/identity/probes.blood": "a92793b94dadac315624814b927707fee810ac968722c60992b14caab83b27bb",
+    "bench/identity/runner.blood": "03e3a3fc180b658206b31e6ad9bb533578cd29300e0e651d2efcdbe5aacabc49"
+  },
+  "cli": [
+    "make -s -f bench/identity/Makefile identity",
+    "make -s -f bench/identity/Makefile identity-controls",
+    "make -s -f bench/identity/Makefile pair-memory BEFORE=/path/to/previous/blood-lean"
+  ],
+  "baseline": "make all on reference revision. Both clients built with --release --opt 3 --lto full --offline",
+  "workload": "One process per observation, compare-set over two distinct paths with changed proof terms. One root per pair in index order cyclically. Inputs fixed by bench/identity.json reference_sha256 and candidate_sha256. Reuse only inside the process. The benchmark omits toolchain build and fixture creation.",
+  "measurements": "macOS /usr/bin/time -l maximum resident set size in bytes, instructions retired for the entire local process. Separate from WTN kernel speed, MCP wire size and the Arena metric.",
+  "order": [
+    "odd before then current",
+    "even current then before"
+  ],
+  "rounds": 8,
+  "summary": "Median over eight rounds per client. Ratio of medians, before divided by current.",
+  "controls": {
+    "mutations": 3,
+    "detected": 3,
+    "clean": true,
+    "changes": [
+      "compare proof bodies",
+      "omit theorem type comparison",
+      "reload repeated paths"
+    ]
+  },
+  "samples": [
+    {
+      "module": "Chain",
+      "pairs": 1,
+      "unique_roots": 1,
+      "distinct_paths": 2,
+      "peak_rss_bytes": {
+        "before": [40665088,44023808,41418752,42319872,43859968,44515328,43433984,42745856],
+        "current": [44072960,41205760,43237376,41959424,42237952,43188224,43335680,40747008],
+        "median_before": 43089920,
+        "median_current": 42713088,
+        "ratio": 1.0088,
+        "reduction": 0.00875
+      },
+      "retired": {
+        "before": [426840504,414539891,410523809,409986932,409757071,410431307,410417649,415075801],
+        "current": [427329031,408421538,406655879,409846541,410714135,406743136,410956754,409098525],
+        "median_before": 410477558,
+        "median_current": 409472533,
+        "ratio": 1.0025,
+        "reduction": 0.00245
+      }
+    },
+    {
+      "module": "Chain",
+      "pairs": 3,
+      "unique_roots": 3,
+      "distinct_paths": 2,
+      "peak_rss_bytes": {
+        "before": [72548352,69287936,68845568,67878912,72253440,63651840,70238208,69304320],
+        "current": [39747584,42270720,40173568,41811968,42352640,40452096,41025536,40534016],
+        "median_before": 69296128,
+        "median_current": 40779776,
+        "ratio": 1.6993,
+        "reduction": 0.41151
+      },
+      "retired": {
+        "before": [1181881719,1171263634,1169903225,1172845055,1172509571,1174813896,1172761845,1175879680],
+        "current": [408167411,415820395,409592882,409781353,408652902,412452224,407988095,409501956],
+        "median_before": 1172803450,
+        "median_current": 409547419,
+        "ratio": 2.8637,
+        "reduction": 0.6508
+      }
+    },
+    {
+      "module": "Chain",
+      "pairs": 8,
+      "unique_roots": 8,
+      "distinct_paths": 2,
+      "peak_rss_bytes": {
+        "before": [121782272,118784000,115425280,118243328,117374976,132923392,117014528,118800384],
+        "current": [43614208,41533440,41041920,42188800,41598976,40353792,41009152,42139648],
+        "median_before": 118513664,
+        "median_current": 41566208,
+        "ratio": 2.8512,
+        "reduction": 0.64927
+      },
+      "retired": {
+        "before": [3067173859,3082127830,3074733023,3071310048,3070234900,3104801762,3092234537,3080801920],
+        "current": [418041608,412449648,415225223,409878526,411943541,409671279,411787414,411892798],
+        "median_before": 3077767471.5,
+        "median_current": 411918169.5,
+        "ratio": 7.4718,
+        "reduction": 0.86616
+      }
+    },
+    {
+      "module": "Budget",
+      "pairs": 1,
+      "unique_roots": 1,
+      "distinct_paths": 2,
+      "peak_rss_bytes": {
+        "before": [38207488,35553280,36159488,37601280,36306944,37027840,35274752,35389440],
+        "current": [35422208,38682624,37240832,35782656,38600704,40484864,35864576,35733504],
+        "median_before": 36233216,
+        "median_current": 36552704,
+        "ratio": 0.9913,
+        "reduction": -0.00882
+      },
+      "retired": {
+        "before": [383558485,378559108,377567466,378194675,377534515,379298045,378525074,379239446],
+        "current": [380736440,381441445,378228946,377655458,380836479,379314348,376263562,378447522],
+        "median_before": 378542091,
+        "median_current": 378880935,
+        "ratio": 0.9991,
+        "reduction": -0.0009
+      }
+    },
+    {
+      "module": "Budget",
+      "pairs": 3,
+      "unique_roots": 3,
+      "distinct_paths": 2,
+      "peak_rss_bytes": {
+        "before": [50937856,53542912,53575680,51576832,51855360,55640064,56377344,52658176],
+        "current": [37175296,35635200,38846464,36159488,35258368,36225024,35209216,36618240],
+        "median_before": 53100544,
+        "median_current": 36192256,
+        "ratio": 1.4672,
+        "reduction": 0.31842
+      },
+      "retired": {
+        "before": [1081957606,1082764377,1081165795,1083619906,1080664490,1083946618,1085649987,1086101603],
+        "current": [380653199,381127816,381765579,379569805,377550188,379068169,378220740,377403747],
+        "median_before": 1083192141.5,
+        "median_current": 379318987,
+        "ratio": 2.8556,
+        "reduction": 0.64981
+      }
+    },
+    {
+      "module": "Budget",
+      "pairs": 8,
+      "unique_roots": 7,
+      "distinct_paths": 2,
+      "peak_rss_bytes": {
+        "before": [91488256,88621056,89620480,88539136,89489408,87932928,88752128,92258304],
+        "current": [38354944,35012608,36536320,35160064,35700736,36634624,35979264,36061184],
+        "median_before": 89120768,
+        "median_current": 36020224,
+        "ratio": 2.4742,
+        "reduction": 0.59583
+      },
+      "retired": {
+        "before": [2845467901,2839817167,2844428702,2836531647,2835347867,2834675661,2835526428,2837204137],
+        "current": [382436850,379849520,381901225,384813030,380742800,379646720,380082650,380947329],
+        "median_before": 2836867892,
+        "median_current": 380845064.5,
+        "ratio": 7.4489,
+        "reduction": 0.86575
+      }
+    }
+  ]
+}

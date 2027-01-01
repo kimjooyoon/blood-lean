@@ -34,3 +34,22 @@ pair-memory: $(IDENTITY) $(BIN) $(EXPORT)
 			done; \
 		done; done; \
 	done
+
+.PHONY: identity-controls
+identity-controls: $(IDENTITY) $(BIN) $(EXPORT) $(REF)
+	@set -eu; root=$$PWD; temp=$$(mktemp -d .build/identity-controls.XXXXXXXX); trap 'rm -rf "$$temp"' EXIT; \
+	cp -R src vendor package.blood package.lock workspace.blood "$$temp/"; \
+	cp bench/identity/*.blood "$$temp/src/"; \
+	for mode in proof changed shared_inputs; do \
+		cp src/identity.blood src/pairs.blood "$$temp/src/"; \
+		case "$$mode" in \
+			proof) sed 's/if l.kind == leaner.DECL_DEF ||/if l.kind == leaner.DECL_THM || l.kind == leaner.DECL_DEF ||/' src/identity.blood >"$$temp/src/identity.blood";; \
+			changed) sed 's/    enqueue(mut c.terms, l.type_expr, r.type_expr)/    if l.kind != leaner.DECL_THM { enqueue(mut c.terms, l.type_expr, r.type_expr) }/' src/identity.blood >"$$temp/src/identity.blood";; \
+			shared_inputs) sed 's/if paths\[i\] == path/if i == paths.len() \&\& paths[i] == path/' src/pairs.blood >"$$temp/src/pairs.blood";; \
+		esac; \
+		(cd "$$temp"; "$$root/$(BLOOD)" build blood_lean.identity.main --release --opt 1 --offline -o mutated) >&2; \
+		dir=$$(mktemp -d "$$temp/work.XXXXXXXX"); rc=0; "$$temp/mutated" "$$dir" >"$$temp/out" 2>"$$temp/err" || rc=$$?; \
+		test "$$rc" = 1; grep -Fxq "$$mode" "$$temp/err"; \
+	done; \
+	$(MAKE) -s -f bench/identity/Makefile identity | cmp - bench/identity.json; \
+	printf '%s\n' '{"mutations":3,"detected":3,"clean":true}'
