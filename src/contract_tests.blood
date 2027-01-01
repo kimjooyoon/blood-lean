@@ -42,6 +42,7 @@ test "agent graph" {
     assert seen.contains("defeq") && seen.contains("math")
     assert seen.contains("implementation") && seen.contains("preludes")
     assert seen.contains("workers") && seen.contains("memo") && seen.contains("lanes")
+    assert seen.contains("frames") && seen.contains("spines")
     assert seen.contains("branches") && seen.contains("sharing")
     assert seen.contains("identity") && seen.contains("agent-bench")
 }
@@ -277,4 +278,10 @@ test "contiguous ranges with skew and truncated partitions" {
 
 test "map growth and exact key replacement" {
     assert leaner.audit_maps() == 4231
+}
+
+test "packed frames at both stack boundaries" {
+    let audit = leaner.audit_frames()?
+    assert audit.bases == 2 && audit.empty == 2 && audit.masks16 == 131072 && audit.transitions == 96896
+    assert audit.words == 6333504 && audit.wide_words == 14134140 && audit.table_bytes == 16384
 }

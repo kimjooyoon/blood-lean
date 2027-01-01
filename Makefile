@@ -24,7 +24,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: schedule schedule-all schedule-case arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: schedule schedule-all schedule-case arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category frames memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -115,6 +115,9 @@ categories: $(FAST) $(CATEGORIES)
 
 category: $(FAST) $(EXPORT)
 	$(FAST) category "$${QUERY}"
+
+frames: $(FAST)
+	$(FAST) frames
 
 memo: $(FAST)
 	$(FAST) memo

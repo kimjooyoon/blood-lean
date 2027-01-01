@@ -23,17 +23,16 @@ fn byte_pick(v: simd<u32, 8>, order: simd<u32, 8>) -> simd<u32, 8> {
     std.simd.u32x8.from_u8_bits(near | far)
 }
 
-fn hc_packs() -> [u32; 6144] {
-    let t: [u32; 6144] = [0; 6144]
+fn hc_packs() -> [u32; 4096] {
+    let t: [u32; 4096] = [0; 4096]
     for q in 0u64..256 {
         let n = 0u64
         for i in 0u64..8 {
-            t[q * 24 + i] = NONE_U32
-            t[q * 24 + i + 16] = NONE_U32
+            t[q * 16 + i] = NONE_U32
+            t[q * 16 + i + 8] = NONE_U32
             if ((q >> i) & 1) != 0 {
-                t[q * 24 + n] = byte_order(i, n)
-                t[q * 24 + 16 + i] = byte_order(n, i)
-                t[q * 24 + 8 + i] = NONE_U32
+                t[q * 16 + n] = byte_order(i, n)
+                t[q * 16 + 8 + i] = byte_order(n, i)
                 n += 1
             }
         }
@@ -675,4 +674,72 @@ pub fn audit_maps() -> u64 {
     }
     if m.count != 129 || m.ents.len() != 512 { return 0 }
     checked
+}
+
+
+@derive(std.Json)
+pub struct FrameAudit {
+    bases: u64 = 0,
+    masks16: u64 = 0,
+    transitions: u64 = 0,
+    empty: u64 = 0,
+    words: u64 = 0,
+    wide_words: u64 = 0,
+    table_bytes: u64 = 0,
+}
+
+fn frame_case(mut h: Hc, mut out: FrameAudit, base: u64, mask: u64, list: u32) -> bool {
+    let lv = if list == 0 { 0u32 } else { 0xa1000203u32 }
+    h.sp = base
+    let width = if list == 0 { 0u64 } else { std.num.max(1u64, (64 - std.u64.leading_zeros(mask) + 7) / 8) * 8 }
+    for i in 0u64..66 { h.stk[0][base + 1 - i] = NONE_U32 }
+    h.lpool[1] = std.u64.popcount(mask).to_u32() + 1
+    h.lpool[2] = lv
+    let fr = h.load(mask, list)
+    if h.sp + width != base || fr_at(fr) != h.sp || fr_vars(fr) != width || fr_lv(fr) != lv { return false }
+    if h.stk[0][h.sp] != NONE_U32 || h.stk[0][base + 1] != NONE_U32 { return false }
+    let wf = h.widen(fr)
+    if wide_vars(wf) != 62 || wf.lv != lv || h.wlen != 62 { return false }
+    let rank = 0u64
+    for i in 0u64..64 {
+        let present = (mask & (1u64 << i)) != 0
+        let expected = if present { h.lpool[3 + rank] } else { 0u32 }
+        if i < width && h.stk[0][h.sp + 1 + i] != expected { return false }
+        if i < 62 && h.wide[61 - i] != (if expected == 0 { HC_NO } else { expected }) { return false }
+        if present { rank += 1 }
+    }
+    h.wlen = 0
+    out.words += width
+    out.wide_words += 62
+    true
+}
+
+pub fn audit_frames() -> FrameAudit fails { KernelError } {
+    let h = Hc.for_region(Env.new(), .None, Window.none())
+    let out = FrameAudit { table_bytes: h.packs[0].len() * std.mem.size_of<u32>() }
+    for i in 0u64..80 {
+        h.lpool[i + 3] = if i % 7 == 5 { 0u32 } else { 0x81020304u32 + i.to_u32() * 0x01010100u32 }
+    }
+    for base in [HC_STACK_ROOM, HC_STACK_START] {
+        if !frame_case(mut h, mut out, base, 0, 0) { fail KernelError.make("EmptyFrame", "$base") }
+        out.empty += 1
+        for mask in 0u64..65536 {
+            if !frame_case(mut h, mut out, base, mask, 1) { fail KernelError.make("ShortFrame", "$base/$mask") }
+            out.masks16 += 1
+        }
+        for block in 0u64..8 {
+            let shift = block * 8
+            let stop = if block == 7 { 64u64 } else { 256u64 }
+            for rank in 0u64..(shift + 1) {
+                let prefix = (1u64 << rank) - 1
+                for bits in 0u64..stop {
+                    let mask = prefix | (bits << shift)
+                    if !frame_case(mut h, mut out, base, mask, 1) { fail KernelError.make("FrameRank", "$base/$shift/$rank/$bits") }
+                    out.transitions += 1
+                }
+            }
+        }
+        out.bases += 1
+    }
+    out
 }

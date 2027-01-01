@@ -99,7 +99,7 @@
 +    if bits < 16 {
 +        let from = fr_at(fr) + skip + 1
 +        let w = std.simd.u32x4.load_slice(h.stk[0][0..65800u64], from)
-+        let perm = std.simd.u32x4.load_slice(h.packs[0][0..6144u64], bits * 24)
++        let perm = std.simd.u32x4.load_slice(h.packs[0][0..4096u64], bits * 16)
 +        let packed = std.simd.u8x16.swizzle(std.simd.u32x4.to_u8_bits(w), std.simd.u32x4.to_u8_bits(perm))
 +        return h.found_many(a, std.simd.u32x4.from_u8_bits(packed))
 +    }
@@ -124,39 +124,38 @@
 -@inline(never)
 +// The words of `v` that `m` has bits for, in order, then zeros.
 +@inline(always)
-@@ -312,4 +320,5 @@
+@@ -312,4 +320,4 @@
 -fn pack_words(packs: [u32; 8192], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
 -    let at = (m & 255) * 32
 -    let order = std.simd.u32x8.load_slice(packs[0..8192u64], at)
 -    pick_words(v, order) & std.simd.u32x8.load_slice(packs[0..8192u64], at + 8)
-+fn pack_words(packs: [u32; 6144], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
-+    let at = (m & 255) * 24
-+    if m & (m + 1) == 0 { return v & std.simd.u32x8.load_slice(packs[0..6144u64], at + 8) }
-+    let order = std.simd.u32x8.load_slice(packs[0..6144u64], at)
++fn pack_words(packs: [u32; 4096], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
++    let at = (m & 255) * 16
++    let order = std.simd.u32x8.load_slice(packs[0..4096u64], at)
 +    byte_pick(v, order)
-@@ -318 +327 @@
+@@ -318 +326 @@
 -@inline(never)
 +@inline(always)
-@@ -320 +329,2 @@
+@@ -320 +328,2 @@
 -fn pack_wide(packs: [u32; 8192], v: Words, m: u64) -> Words {
-+fn pack_wide(packs: [u32; 6144], v: Words, m: u64) -> Words {
++fn pack_wide(packs: [u32; 4096], v: Words, m: u64) -> Words {
 +    if m < 256 { return Words { lo: pack_words(packs, v.lo, m), hi: std.simd.u32x8.splat(0) } }
-@@ -330 +340,2 @@
+@@ -330 +339,2 @@
 -fn spread_wide(packs: [u32; 8192], v: Words, m: u64) -> Words {
-+fn spread_wide(packs: [u32; 6144], v: Words, m: u64) -> Words {
++fn spread_wide(packs: [u32; 4096], v: Words, m: u64) -> Words {
 +    if m < 256 { return Words { lo: hc_spread(packs, v.lo, m), hi: std.simd.u32x8.splat(0) } }
-@@ -338,2 +349,2 @@
+@@ -338,2 +348,2 @@
 -// The hash of up to twelve values and `a`.
 -@inline(never)
 +// The first two values select a bucket. All four must match.
 +@inline(always)
-@@ -341,2 +352,3 @@
+@@ -341,2 +351,3 @@
 -fn hash_wide(v: Words, a: u64) -> u64 {
 -    hc_slot(a ^ hc_mix_many(v.lo + v.hi * std.simd.u32x8.splat(2_654_435_769)))
 +fn hash_wide(v: simd<u32, 4>, a: u64) -> u64 {
 +    let w = std.simd.u32x4.to_array(v)
 +    hc_slot(a ^ hc_id_key(w[1], w[0]))
-@@ -345,5 +357,3 @@
+@@ -345,5 +356,3 @@
 -// Whether the entry has the first twelve of the words. The others are zeros.
 -@inline(never)
 -fn same_wide(e: ManyEnt, v: Words) -> bool {
@@ -165,7 +164,7 @@
 +@inline(always)
 +fn same_wide(e: ManyEnt, v: simd<u32, 4>) -> bool {
 +    (e.vals == v).bitmask() == 15
-@@ -352,4 +362,3 @@
+@@ -352,4 +361,3 @@
 -@inline(never)
 -fn put_wide(mut e: ManyEnt, v: Words, a: u64, val: u32, ty: u32) {
 -    let w = std.simd.u32x8.to_array(v.hi)
@@ -173,13 +172,13 @@
 +@inline(always)
 +fn put_wide(mut e: ManyEnt, v: simd<u32, 4>, a: u64, val: u32, ty: u32) {
 +    e = ManyEnt { vals: v, a, val, ty }
-@@ -361 +370 @@
+@@ -361 +369 @@
 -    pack_words(h.packs, std.simd.u32x8.load_slice(h.stk[0..65800u64], from), m)
 +    pack_words(h.packs[0], std.simd.u32x8.load_slice(h.stk[0][0..65800u64], from), m)
-@@ -370 +379 @@
+@@ -370 +378 @@
 -fn Hc.found_many(h: Hc, a: u64, v: Words) -> Found {
 +fn Hc.found_many(h: Hc, a: u64, v: simd<u32, 4>) -> Found {
-@@ -413,21 +421,0 @@
+@@ -413,21 +420,0 @@
 -// For each byte q, whose bit i stands for the word i of eight, four times eight words: which words
 -// its bits stand for, and a mask for as many words; which of these each bit is, and a mask for the
 -// words that have a bit. The first two take the words together, the others put them back.
@@ -201,56 +200,56 @@
 -    t
 -}
 -
-@@ -450,0 +439 @@
+@@ -450,0 +438 @@
 +    branches: BranchMeter = BranchMeter {},
-@@ -465,2 +454,2 @@
+@@ -465,2 +453,2 @@
 -    projs: [ProjEnt; 8192],
 -    locals: [LocalEnt; 4096], // in front of `tab`, see enter_local
 +    projs: Vec<ProjEnt>,
 +    locals: Vec<LocalEnt>,
-@@ -471 +460 @@
+@@ -471 +459 @@
 -    packs: [u32; 8192], // see hc_packs
-+    packs: Vec<[u32; 6144]>,
-@@ -499 +488 @@
++    packs: Vec<[u32; 4096]>,
+@@ -499 +487 @@
 -    submemo: [AtomEnt; 8192], // see subst_new. No key comes twice, so nothing in it gets old.
 +    submemo: Vec<AtomEnt>,
-@@ -502 +491 @@
+@@ -502 +490 @@
 -    stk: [u32; 65_800], // filled above sp
 +    stk: Vec<[u32; 65_800]>,
-@@ -514 +503 @@
+@@ -514 +502 @@
 -    scope: [u32; 16_384], // the types of the locals of the binders entered by inference
 +    scope: Vec<u32>,
-@@ -516 +505 @@
+@@ -516 +504 @@
 -    scope_ids: [u32; 16_384], // and their numbers
 +    scope_ids: Vec<u32>,
-@@ -521 +510 @@
+@@ -521 +509 @@
 -    scope_tops: [u16; 16_384], // for each length of scope, more than any number in it
 +    scope_tops: Vec<u16>,
-@@ -558 +546,0 @@
+@@ -558 +545,0 @@
 -    let seen = Vec.filled<u8>(n, 0)
-@@ -572,2 +560,2 @@
+@@ -572,2 +559,2 @@
 -            share_use(mut seen, mut exprs, e.a)
 -            share_use(mut seen, mut exprs, e.b)
 +            share_use(mut exprs, e.a)
 +            share_use(mut exprs, e.b)
-@@ -576,2 +564,2 @@
+@@ -576,2 +563,2 @@
 -            share_use(mut seen, mut exprs, e.b)
 -            share_use(mut seen, mut exprs, e.c)
 +            share_use(mut exprs, e.b)
 +            share_use(mut exprs, e.c)
-@@ -580,3 +568,3 @@
+@@ -580,3 +567,3 @@
 -            share_use(mut seen, mut exprs, e.b)
 -            share_use(mut seen, mut exprs, e.c)
 -            share_use(mut seen, mut exprs, e.d)
 +            share_use(mut exprs, e.b)
 +            share_use(mut exprs, e.c)
 +            share_use(mut exprs, e.d)
-@@ -585 +573 @@
+@@ -585 +572 @@
 -            share_use(mut seen, mut exprs, e.c)
 +            share_use(mut exprs, e.c)
-@@ -614,0 +603 @@
+@@ -614,0 +602 @@
 +        exprs[i].shared = SHARED_NEW
-@@ -656,3 +645,8 @@
+@@ -656,3 +644,8 @@
 -    let slot = ((a.to_u64() * 1_000_000_007) ^ (b.to_u64() * 2_654_435_761)) & (copies.len() - 1)
 -    let cid = copies[slot]
 -    if cid != NONE_U32 {
@@ -262,14 +261,14 @@
 +            copies[slot] = id
 +            return id
 +        }
-@@ -671,0 +666 @@
+@@ -671,0 +665 @@
 +        slot = (slot + probe + 1) & mask
-@@ -673 +667,0 @@
+@@ -673 +666,0 @@
 -    copies[slot] = id
-@@ -698 +692 @@
+@@ -698 +691 @@
 -fn share_use(mut seen: Vec<u8>, mut exprs: Vec<ExprNode>, e: u32) {
 +fn share_use(mut exprs: Vec<ExprNode>, e: u32) {
-@@ -700,6 +694 @@
+@@ -700,6 +693 @@
 -    if seen[k] != 0 {
 -        exprs[k].shared = SHARED_MANY
 -    } else {
@@ -277,89 +276,89 @@
 -        exprs[k].shared = SHARED_ONCE
 -    }
 +    exprs[k].shared = (exprs[k].shared.to_i8() >> 1).to_u8()
-@@ -716,0 +706 @@
+@@ -716,0 +705 @@
 +@inline(always)
-@@ -730,0 +721 @@
+@@ -730,0 +720 @@
 +@inline(always)
-@@ -757,0 +749 @@
-+    let cache = hc_table(env.decls.len() * 2, 65_536)
-@@ -759 +751,2 @@
+@@ -757,0 +748 @@
++    let cache = hc_table(env.decls.len() * 2 / share, 65_536)
+@@ -759 +750,2 @@
 -        reads, nodes: at_least(reads, least), slots, atoms, opened, uses: 65_536, fields: 65_536, tab, ltab,
 +        reads: if share > 1 { slots } else { reads },
 +        nodes: at_least(reads, least), slots, atoms, opened, uses: cache, fields: cache, tab, ltab,
-@@ -811,0 +805 @@
+@@ -811,0 +804 @@
 +@inline(always)
-@@ -814,0 +809 @@
+@@ -814,0 +808 @@
 +    let cap = std.num.clamp(slots / 16, 256u64, 4096u64)
-@@ -830,2 +825,2 @@
+@@ -830,2 +824,2 @@
 -        projs: [ProjEnt { m: 0, id: 0, list: 0 }; 8192],
 -        locals: [LocalEnt { key: 0, x: 0, top: 0 }; 4096],
 +        projs: [],
 +        locals: Vec.filled<LocalEnt>(MEMO_SLOTS, LocalEnt { key: 0, x: 0, top: 0 }),
-@@ -836,2 +831,2 @@
+@@ -836,2 +830,2 @@
 -        packs: hc_packs(),
 -        checks: HcMap.new(),
 +        packs: [hc_packs()],
 +        checks: HcMap.new(cap),
-@@ -839,3 +834,3 @@
+@@ -839,3 +833,3 @@
 -        lvls: HcMap.new(),
 -        one_of: HcMap.new(),
 -        alike: HcMap.new(),
 +        lvls: HcMap.new(cap),
 +        one_of: HcMap.new(cap / 2),
 +        alike: HcMap.new(cap / 2),
-@@ -854,2 +849,2 @@
+@@ -854,2 +848,2 @@
 -        failed: HcMap.new(),
 -        sorts: HcMap.new(),
 +        failed: HcMap.new(cap / 4),
 +        sorts: HcMap.new(cap / 2),
-@@ -857,2 +852,2 @@
+@@ -857,2 +851,2 @@
 -        clv: HcMap.new(),
 -        preludes: HcMap.new(),
 +        clv: HcMap.new(cap),
 +        preludes: HcMap.new(64),
-@@ -860 +855 @@
+@@ -860 +854 @@
 -        bigmap: HcMap.new(),
 +        bigmap: HcMap.new(8),
-@@ -862 +857 @@
+@@ -862 +856 @@
 -        submemo: [AtomEnt { key: 0, val: 0, q: 0 }; 8192],
 +        submemo: Vec.filled<AtomEnt>(MEMO_SLOTS, AtomEnt { key: 0, val: 0, q: 0 }),
-@@ -865 +860 @@
+@@ -865 +859 @@
 -        stk: [0; 65_800],
 +        stk: Vec.filled<[u32; 65_800]>(1, [0; 65_800]),
-@@ -869 +864 @@
+@@ -869 +863 @@
 -        sups: HcMap.new(),
 +        sups: HcMap.new(8),
-@@ -873 +868 @@
+@@ -873 +867 @@
 -        shapetab: HcMap.new(),
 +        shapetab: HcMap.new(8),
-@@ -877 +872 @@
+@@ -877 +871 @@
 -        scope: [0; 16_384],
 +        scope: Vec.filled<u32>(16_384, 0),
-@@ -879,2 +874,2 @@
+@@ -879,2 +873,2 @@
 -        scope_ids: [0; 16_384],
 -        binders: Vec.filled<BinderEnt>(32_768, no_binder()),
 +        scope_ids: Vec.filled<u32>(16_384, 0),
 +        binders: Vec.filled<BinderEnt>(MEMO_SLOTS, no_binder()),
-@@ -884 +879 @@
+@@ -884 +878 @@
 -        scope_tops: [0; 16_384],
 +        scope_tops: Vec.filled<u16>(16_384, 0),
-@@ -919,0 +915 @@
+@@ -919,0 +914 @@
 +    h.branches.dropped += h.nodes.len()
-@@ -950 +946 @@
+@@ -950 +945 @@
 -    h.submemo = [AtomEnt { key: 0, val: 0, q: 0 }; 8192]
 +    h.submemo = Vec.filled<AtomEnt>(MEMO_SLOTS, AtomEnt { key: 0, val: 0, q: 0 })
-@@ -955 +950,0 @@
+@@ -955 +949,0 @@
 -    h.ask_huge()
-@@ -1020,2 +1015,2 @@
+@@ -1020,2 +1014,2 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 -    h.locals = [LocalEnt { key: 0, x: 0, top: 0 }; 4096]
 +    h.projs = []
 +    h.locals = Vec.filled<LocalEnt>(MEMO_SLOTS, LocalEnt { key: 0, x: 0, top: 0 })
-@@ -1023 +1018 @@
+@@ -1023 +1017 @@
 -    h.binders = Vec.filled<BinderEnt>(32_768, no_binder())
 +    h.binders = Vec.filled<BinderEnt>(MEMO_SLOTS, no_binder())
-@@ -1086,10 +1080,0 @@
+@@ -1086,10 +1079,0 @@
 -// The same with 64 bits, for `many`. As the words are ids of values, all products are multiples of 4,
 -// and hc_id_key is for that.
 -@inline(always)
@@ -370,71 +369,81 @@
 -    hc_id_key(w[1], w[0]) + hc_id_key(w[3], w[2]) + hc_id_key(w[5], w[4]) + hc_id_key(w[7], w[6])
 -}
 -
-@@ -1123 +1107,0 @@
+@@ -1123 +1106,0 @@
 -const HC_MAP_MIN: u64 = 4096
-@@ -1150,2 +1134,3 @@
+@@ -1147 +1130 @@
+-    Vec.filled<UseEnt>(cap, UseEnt { key: HC_EMPTY, more: 0, lv: 0, val: 0 })
++    Vec.filled<UseEnt>(cap, UseEnt { key: 0, more: 0, lv: 0, val: 0 })
+@@ -1150,2 +1133,3 @@
 -fn HcMap.new() -> HcMap {
 -    HcMap { ents: hc_ents(HC_MAP_MIN), count: 0 }
 +fn HcMap.new(initial: u64) -> HcMap {
 +    assert(initial >= 8 && initial <= 4096 && (initial & (initial - 1)) == 0)
 +    HcMap { ents: hc_ents(initial), count: 0 }
-@@ -1282 +1267,4 @@
+@@ -1282 +1266,4 @@
 -// The table is half full, or there are too many nodes or no room for another. Past the limit no step
 +@inline(always)
 +fn node_limit(n: u64) -> u64 { (n >> 1) + (n >> 3) }
 +
 +// The table reached the load limit, or there are too many nodes or no room for another. Past the limit no step
-@@ -1286 +1274 @@
+@@ -1286 +1273 @@
 -    if h.nodes.len() * 2 > h.tab.len() { h.tab = hc_grow(h.tab) }
 +    if h.nodes.len() > node_limit(h.tab.len()) { h.tab = hc_grow(h.tab) }
-@@ -1300 +1288 @@
+@@ -1300 +1287 @@
 -    let room = h.tab.len() / 2
 +    let room = node_limit(h.tab.len())
-@@ -1708 +1696 @@
+@@ -1708 +1695 @@
 -    h.locals[node_index(ty.to_u64()) & 4095] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
 +    h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
-@@ -1741,2 +1729,2 @@
+@@ -1741,2 +1728,2 @@
 -    if h.locals[node_index(ty.to_u64()) & 4095].key != key { h.new_local(id.to_u16(), ty)? }
 -    let known = h.locals[node_index(ty.to_u64()) & 4095]
 +    if h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)].key != key { h.new_local(id.to_u16(), ty)? }
 +    let known = h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)]
-@@ -2090 +2078 @@
+@@ -2090 +2077 @@
 -    let v = h.stk[fr_at(fr) + 1 + (i & 63).to_u64()]
 +    let v = h.stk[0][fr_at(fr) + 1 + (i & 63).to_u64()]
-@@ -2113 +2101 @@
+@@ -2113 +2100 @@
 -    h.stk[fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
 +    h.stk[0][fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
-@@ -2265 +2253 @@
+@@ -2265 +2252 @@
 -    h.stk[i & HC_STACK] = v
 +    h.stk[0][i & HC_STACK] = v
-@@ -2288 +2276 @@
+@@ -2288 +2275 @@
 -        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0..65800u64], (sp - 7 - i) & HC_STACK)
 +        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0][0..65800u64], (sp - 7 - i) & HC_STACK)
-@@ -2307,3 +2295,3 @@
+@@ -2304 +2291,6 @@
+-    if m < 65_536 {
++    if m < 256 {
++        n = 8
++        sp = (sp - n) & HC_STACK
++        let v = hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, 2), m)
++        std.simd.u32x8.store_slice(v, mut h.stk[0][0..65800u64], sp + 1)
++    } else if m < 65_536 {
+@@ -2307,3 +2299,3 @@
 -        let w = spread_wide(h.packs, Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 -        std.simd.u32x8.store_slice(w.lo, mut h.stk[0..65800u64], sp + 1)
 -        std.simd.u32x8.store_slice(w.hi, mut h.stk[0..65800u64], sp + 9)
 +        let w = spread_wide(h.packs[0], Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 +        std.simd.u32x8.store_slice(w.lo, mut h.stk[0][0..65800u64], sp + 1)
 +        std.simd.u32x8.store_slice(w.hi, mut h.stk[0][0..65800u64], sp + 9)
-@@ -2317 +2305 @@
+@@ -2317 +2309 @@
 -            std.simd.u32x8.store_slice(hc_spread(h.packs, std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0..65800u64], to)
 +            std.simd.u32x8.store_slice(hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0][0..65800u64], to)
-@@ -2330,3 +2318,4 @@
+@@ -2330,3 +2322,3 @@
 -fn hc_spread(packs: [u32; 8192], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
 -    let at = (m & 255) * 32
 -    pick_words(v, std.simd.u32x8.load_slice(packs[0..8192u64], at + 16)) & std.simd.u32x8.load_slice(packs[0..8192u64], at + 24)
-+fn hc_spread(packs: [u32; 6144], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
-+    let at = (m & 255) * 24
-+    if m & (m + 1) == 0 { return v & std.simd.u32x8.load_slice(packs[0..6144u64], at + 8) }
-+    byte_pick(v, std.simd.u32x8.load_slice(packs[0..6144u64], at + 16))
-@@ -2355 +2344 @@
++fn hc_spread(packs: [u32; 4096], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
++    let at = (m & 255) * 16
++    byte_pick(v, std.simd.u32x8.load_slice(packs[0..4096u64], at + 8))
+@@ -2355 +2347 @@
 -        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + i), mut h.stk[0..65800u64], to + i)
 +        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + i), mut h.stk[0][0..65800u64], to + i)
-@@ -2568 +2557 @@
+@@ -2568 +2560 @@
 -            let arg = h.stk[fr_at(fr) + index.to_u64()]
 +            let arg = h.stk[0][fr_at(fr) + index.to_u64()]
-@@ -2583,10 +2572,3 @@
+@@ -2583,10 +2575,3 @@
 -                let k = fr_key(env.base_exprs[expr_index(b.to_u64())].d, params, fr)
 -                if fv < 4096 {
 -                    let at = h.found_many(k, h.wide_window(fr_at(fr) + 1, fv))
@@ -448,10 +457,10 @@
 +                let at = h.find_read(env.base_exprs[expr_index(b.to_u64())].d, fv, params, fr)
 +                let v = at.val
 +                if v == 0 {
-@@ -2594 +2576 @@
+@@ -2594 +2579 @@
 -                    let v = h.eval_app(env, b, fr)?
 +                    v = h.eval_app(env, b, fr)?
-@@ -2596,6 +2578 @@
+@@ -2596,6 +2581 @@
 -                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, k, v, at.ty)
 -                    buf[in_table(i - 1, 16)] = v
 -                    hash = hc_app_mix(hash, v)
@@ -459,9 +468,9 @@
 -                    if i == 0 { break }
 -                    continue
 +                    h.keep_read(at, v, at.ty)
-@@ -2603 +2579,0 @@
+@@ -2603 +2582,0 @@
 -                let v = h.eval_far(env, b, k, fv, fr)?
-@@ -2645,12 +2620,0 @@
+@@ -2645,12 +2623,0 @@
 -// What `eval` does for an application whose variables lie far apart in the frame.
 -@inline(never)
 -fn Hc.eval_far(mut h: Hc, env: Env, e: u32, k: u64, m: u64, fr: u64) -> u32 fails { HcStop } {
@@ -474,55 +483,55 @@
 -    v
 -}
 -
-@@ -2765 +2729 @@
+@@ -2765 +2732 @@
 -        let v = if index != 0 { h.stk[fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
 +        let v = if index != 0 { h.stk[0][fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
-@@ -2990 +2954 @@
+@@ -2990 +2957 @@
 -    let slot = hc_slot(key) & 8191
 +    let slot = hc_slot(key) & (MEMO_SLOTS - 1)
-@@ -3618 +3582 @@
+@@ -3618 +3585 @@
 -        let u = h.unfold(env, s)?
 +        let u = h.unfold(env, s, true)?
-@@ -4144 +4108 @@
+@@ -4144 +4111 @@
 -fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn, force: bool) -> u32 needs { Pages } fails { HcStop } {
-@@ -4171 +4135,2 @@
+@@ -4171 +4138,2 @@
 -    let out = h.eval(env, body, fr_make(lv, h.sp, off - h.sp))?
 +    let frame = fr_make(lv, h.sp, off - h.sp)
 +    let out = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4194 +4159 @@
+@@ -4194 +4162 @@
 -fn Hc.unfold(mut h: Hc, env: Env, v: u32) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.unfold(mut h: Hc, env: Env, v: u32, force: bool = false) -> u32 needs { Pages } fails { HcStop } {
-@@ -4220 +4185 @@
+@@ -4220 +4188 @@
 -                r = h.cases_step(env, n, d, hd.b, f)?
 +                r = h.cases_step(env, n, d, hd.b, f, force)?
-@@ -4251 +4216,2 @@
+@@ -4251 +4219,2 @@
 -        r = h.eval(env, body, fr_make(lv, h.sp, sb - h.sp))?
 +        let frame = fr_make(lv, h.sp, sb - h.sp)
 +        r = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4279 +4245 @@
+@@ -4279 +4248 @@
 -        let r = h.unfold(env, v)?
 +        let r = h.unfold(env, v, true)?
-@@ -4614 +4580 @@
+@@ -4614 +4583 @@
 -        h.stk[fr_at(f)] = l
 +        h.stk[0][fr_at(f)] = l
-@@ -5668 +5634 @@
+@@ -5668 +5637 @@
 -        h.stk[fr_at(f)] = x
 +        h.stk[0][fr_at(f)] = x
-@@ -5782 +5748 @@
+@@ -5782 +5751 @@
 -        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + 55 - i), back)
 +        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + 55 - i), back)
-@@ -6335,0 +6302 @@
+@@ -6335,0 +6305 @@
 +    h.ensure_projections()
-@@ -6619,0 +6587 @@
+@@ -6619,0 +6590 @@
 +    h.ensure_projections()
-@@ -6827 +6795 @@
+@@ -6827 +6798 @@
 -fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 49 }
 +fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> (64 - MEMO_BITS) }
-@@ -6855 +6823 @@
+@@ -6855 +6826 @@
 -        h.stk[(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
 +        h.stk[0][(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
-@@ -7019 +6987 @@
+@@ -7019 +6990 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 +    h.projs = []
 --- a/src/regions.blood
