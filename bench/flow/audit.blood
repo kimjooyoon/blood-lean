@@ -1,0 +1,162 @@
+namespace blood_lean
+
+const FLOW_BASE: str = "bench/width/controls.json"
+const FLOW_BASE_KEY: str = "36065ffc3f82d1362d43a08b7cb8f194ed5d35802aedf53126243d6a428ae8e6"
+
+priv fn flow_faults() -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let raw = std.json.decode<FlowCapture>(std.sys.Fs.read_text("bench/flow/results.json")?)?
+    let pins = flow_pins()?
+    ensure(flow_table(raw, pins)? == std.sys.Fs.read_text("bench/flow/arena.tsv")?.trim(), "flow_table")?
+    ensure(raw.rows[6].key == "perf/unit-like-eta-fail" && raw.rows[6].out.deep, "flow_retry")?
+    for k in 0u64..30 {
+        let x = raw.clone()
+        if k == 0 { x.official = true }
+        if k == 1 { x.version += 1 }
+        if k == 2 { x.controls -= 1 }
+        if k == 3 { x.labeled += 1 }
+        if k == 4 { x.accepted += 1 }
+        if k == 5 { x.revision = "bad" }
+        if k == 6 { x.archive_sha256 = "bad" }
+        if k == 7 { x.source_sha256 = "bad" }
+        if k == 8 { x.harness_sha256 = "bad" }
+        if k == 9 { x.training_sha256 = "bad" }
+        if k == 10 { x.binary_sha256 = "Z${raw.binary_sha256[1..]}" }
+        if k == 11 { x.blood = "blood" }
+        if k == 12 { x.rows[5].key = "mathlib" }
+        if k == 13 { x.rows[2].digest = "bad" }
+        if k == 14 { x.rows[11].setting = "2" }
+        if k == 15 { x.rows[9].out.checked -= 1 }
+        if k == 16 { x.rows[9].out.theorems -= 1 }
+        if k == 17 { x.rows[6].out.deep = false }
+        if k == 18 { x.rows[9].out.deep = true }
+        if k == 19 { x.rows[8].out.expressions += 1 }
+        if k == 20 { x.rows[11].out.workers = 8 }
+        if k == 21 { x.rows[9].out.bytes -= 1 }
+        if k == 22 { x.rows[9].instructions = 0 }
+        if k == 23 { x.rows[10].peak_bytes = 0 }
+        if k == 24 { x.rows[11].rss_bytes = 0 }
+        if k == 25 { x.rows[9].out.verify_ns = 0 }
+        if k == 26 { x.rows[10].out.load_ns = 0 }
+        if k == 27 { x.rows[11].wall_ns = raw.rows[11].out.load_ns }
+        if k == 28 { x.rows[14] = raw.rows[9].clone() }
+        if k == 29 { x.rows = [] }
+        let refused = try { let _ = flow_table(x, pins)?; false } catch {
+            Failure { .. } => true,
+            e => { fail e },
+        }
+        ensure(refused, "flow_fault_$k")?
+    }
+    r#"{"valid":1,"invalid":30}"#
+}
+
+@derive(std.Json)
+struct FlowEvidence {
+    official: bool = false,
+    source_sha256: str,
+    harness_sha256: str,
+    audit_sha256: str,
+    oracle: str = "Lean.Kernel.Environment.addDeclCore",
+    toolchain: str,
+    library: str = "Init",
+    baseline_sha256: str = FLOW_BASE_KEY,
+    input_sha256: str,
+    declarations: u64,
+    theorems: u64,
+    expressions: u64,
+    mutation: str = "thm.value := thm.type",
+    order: str = "first,middle,last",
+    mismatch_sha256: Vec<str>,
+    builds: Vec<str> = ["lean","plain","file:auto","stream:auto","file:2","file:8"],
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+}
+
+priv fn flow_audit_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let state = std.crypto.Sha256.new()
+    for f in ["audit.mk","audit.blood","audit_entry.blood"] {
+        state.update("$f ${file_key("bench/flow/$f")?}\n")
+    }
+    hex32(state.finish())
+}
+
+priv fn flow_verdicts(file: str, want: u8, mut audit: FlowEvidence)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let size = std.sys.Fs.size(fd)?
+    for check in audit.builds {
+        if check == "lean" {
+            let out = invoke(REF, ["--environment",file.clone()], want)?
+            if want == 0 {
+                let r = std.json.decode<NativeCount>(out)?
+                ensure(r.checked == audit.declarations && r.theorems == audit.theorems, "flow_lean")?
+            }
+        } else if check == "plain" {
+            ensure(invoke(FLOW_BIN, [file.clone()], want)?.is_empty(), "flow_plain")?
+        } else {
+            let stream = check == "stream:auto"
+            let out = if stream {
+                invoke("sh", ["-c",r#"set -o pipefail; cat "$3" | "$1" --stream "$2" auto"#,"sh",FLOW_BIN,"$size",file.clone()], want)?
+            } else {
+                invoke(FLOW_BIN, ["--file",file.clone(),check[5..].clone()], want)?
+            }
+            if want == 0 {
+                let r = std.json.decode<FlowTrace>(out)?
+                let n = match check { "file:2" => 2u64, "file:8" => 8, _ => 1, }
+                ensure(!r.deep && r.checked == audit.declarations && r.declarations == r.checked &&
+                       r.theorems == audit.theorems && r.expressions == audit.expressions && r.workers == n &&
+                       r.bytes == (if stream { size } else { 0u64 }), "flow_verdict_$check")?
+            } else {
+                ensure(out.is_empty(), "flow_output_$check")?
+            }
+        }
+        if want == 0 { audit.accepted += 1 } else { audit.rejected += 1 }
+    }
+}
+
+priv fn flow_mutants(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(tmp.starts_with(".build/flow/mutants.") && !tmp.contains(".."), "flow_tmp")?
+    ensure(file_key(FLOW_BASE)? == FLOW_BASE_KEY, "flow_baseline")?
+    let base = std.sys.Fs.read_text(FLOW_BASE)?
+    let fields = std.json.Cursor.new(base)
+    let hashes = std.json.decode<Vec<str>>(std.text.from_utf8_lossy(fields.field("mismatch_sha256")?.raw()?))?
+    let audit = FlowEvidence {
+        source_sha256:source_key()?, harness_sha256:flow_key()?, audit_sha256:flow_audit_key()?,
+        toolchain:std.sys.Fs.read_text("lean-toolchain")?.trim(), input_sha256:fields.field("input_sha256")?.as_str()?,
+        declarations:fields.field("declarations")?.as_u64()?, theorems:fields.field("theorems")?.as_u64()?,
+        expressions:fields.field("expressions")?.as_u64()?, mismatch_sha256:move hashes
+    }
+    ensure(audit.expressions > 4_194_304 && audit.mismatch_sha256.len() == 3, "flow_boundary")?
+    let binary = file_key(FLOW_BIN)?
+    let file = "$tmp/Init.ndjson"
+    let meta = "$tmp/Init.json"
+    let cmd = std.sys.command("/usr/bin/env")
+    cmd.args = ["-u","LEAN_PATH",EXPORTER,"--library","Init",meta.clone()]
+    cmd.stdout = .File { path:file.clone() }
+    if run_tool(mut cmd, "flow_export") is .Some(err) { fail Failure { label:err.detail } }
+    let info = std.json.decode<LibraryBatch>(std.sys.Fs.read_text(meta)?)?
+    ensure(info.owner == "Init" && info.roots == audit.theorems && info.checked == audit.declarations &&
+           file_key(file)? == audit.input_sha256, "flow_export")?
+    flow_verdicts(file, 0, mut audit)?
+    let bad = "$tmp/invalid.ndjson"
+    for k in 0u64..3 {
+        mutate(file, bad, k)?
+        ensure(file_key(bad)? == audit.mismatch_sha256[k], "flow_mutation_$k")?
+        flow_verdicts(bad, 1, mut audit)?
+        ensure(file_key(bad)? == audit.mismatch_sha256[k], "flow_mutation_changed")?
+        std.sys.Fs.remove(bad)?
+    }
+    ensure(file_key(file)? == audit.input_sha256 && file_key(FLOW_BIN)? == binary &&
+        audit.source_sha256 == source_key()? && audit.harness_sha256 == flow_key()? &&
+        audit.audit_sha256 == flow_audit_key()? && audit.accepted == 6 && audit.rejected == 18, "flow_mutants")?
+    std.json.encode(audit)
+}
+
+pub fn flow_audit(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    if args.len() == 1 && args[0] == "audit" { return flow_faults()? }
+    ensure(args.len() == 2 && args[0] == "mutants", "flow_command")?
+    flow_mutants(args[1])?
+}

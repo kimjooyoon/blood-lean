@@ -1,0 +1,10 @@
+--- a/src/check.blood
++++ b/src/check.blood
+@@ -240,2 +240,7 @@
+         else if cfg.compact && cfg.num_threads == 1 { Hc.for_region(env, .None, Window.none()) }
++        else if cfg.num_threads == 1 && env.base_exprs.len() > 4_194_304 {
++            let h = Hc.for_work(env, 2, 8_388_608, env.base_exprs.len())
++            h.keep_nodes = node_limit(h.tab.len()) / 16 * 15
++            h
++        }
+         else if cfg.num_threads > 1 && env.base_exprs.len() > 2_097_152 {

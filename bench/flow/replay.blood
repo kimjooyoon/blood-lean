@@ -1,0 +1,226 @@
+namespace blood_lean
+
+const FLOW_BIN: str = ".build/flow/arena"
+const FLOW_STANDING: str = "bench/standings.json"
+const FLOW_REV: str = "c6685e8bb0e1c6d368d36708b14fcda440ec6b01"
+const FLOW_TRAIN: str = "48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11"
+
+@derive(std.Json)
+struct FlowInput {
+    name: str,
+    size: u64,
+    sha256: str,
+}
+
+@derive(std.Json)
+struct FlowTrial {
+    key: str,
+    digest: str,
+    setting: str,
+    out: FlowTrace,
+    instructions: u64,
+    peak_bytes: u64,
+    rss_bytes: u64,
+    wall_ns: u64,
+}
+
+@derive(std.Json)
+struct FlowCapture {
+    version: u64 = 1,
+    official: bool = false,
+    revision: str = FLOW_REV,
+    source_sha256: str,
+    harness_sha256: str,
+    binary_sha256: str,
+    training_sha256: str,
+    archive_sha256: str,
+    controls: u64,
+    accepted: u64 = 0,
+    labeled: u64 = 0,
+    os: str,
+    cpu: str,
+    blood: str,
+    rows: Vec<FlowTrial> = [],
+}
+
+priv fn flow_pins() -> Vec<FlowInput>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(file_key(FLOW_STANDING)? == "c71af3ea536d87e0d23f021cf4c80982c7a981062028bb5c0c61724c6b2e7e39" &&
+        file_key("bench/arena/replay-merged.json")? == "3c0b7ad7a3ebe7a143b10a850db4e56db1c6d97af00f94a8b2c94e2ecd251066", "flow_cases")?
+    let raw = std.sys.Fs.read_text(FLOW_STANDING)?
+    let source = std.json.Cursor.new(raw)
+    let cases = std.json.decode<Vec<FlowInput>>(std.text.from_utf8_lossy(source.field("missing")?.raw()?))?
+    ensure(cases.len() == 10, "flow_inputs")?
+    let ordered = Vec.new<FlowInput>()
+    for c in cases { if c.name != "mathlib" { ordered.push(c.clone()) } }
+    ensure(ordered.len() == 9, "flow_mathlib")?
+    for c in cases { if c.name == "mathlib" { ordered.push(c.clone()) } }
+    ordered
+}
+
+priv fn flow_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let state = std.crypto.Sha256.new()
+    for f in ["Makefile","build.mk","entry.blood","kernel.blood","resident.patch","measure.blood","replay.blood","stream.sh","controls.sh"] {
+        state.update("$f ${file_key("bench/flow/$f")?}\n")
+    }
+    hex32(state.finish())
+}
+
+priv fn flow_counter(stderr: str, unit: str) -> u64 fails { Failure } {
+    for line in stderr.lines() {
+        if !line.ends_with(unit) { continue }
+        let number = std.num.parse_u64(line[..line.len()-unit.len()].trim()) ?? 0
+        if number > 0 { return number }
+    }
+    fail Failure { label:"flow_counter" }
+}
+
+priv fn flow_sample(pin: FlowInput, setting: str) -> FlowTrial
+    needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let cmd = std.sys.command("sh")
+    cmd.args = ["bench/flow/stream.sh",pin.name.clone(),"${pin.size}",pin.sha256.clone(),setting.clone()]
+    std.sys.timeout(mut cmd, 240_000_000_000)
+    let start = std.perf.now_ns()
+    let run = std.sys.Process.run_status(cmd)?
+    let wall_ns = std.perf.now_ns() - start
+    ensure(run.status == (.Code { code:0 }), "flow_run_${pin.name}")?
+    FlowTrial { key:pin.name.clone(), digest:pin.sha256.clone(), setting:setting.clone(),
+        out:std.json.decode<FlowTrace>(run.stdout)?, wall_ns,
+        instructions:flow_counter(run.stderr, " instructions retired")?,
+        peak_bytes:flow_counter(run.stderr, " peak memory footprint")?,
+        rss_bytes:flow_counter(run.stderr, " maximum resident set size")? }
+}
+
+priv fn flow_order() -> Vec<str> {
+    ["8","2","auto","2","auto","8","auto","8","2"]
+}
+
+priv fn flow_validate(row: FlowTrial, pin: FlowInput, setting: str) fails { Failure } {
+    let r = row.out
+    let workers = if setting != "auto" { std.num.parse_u64(setting) ?? 0 }
+        else if r.expressions > 4_194_304 || r.declarations < 256 || r.expressions < 4096 { 1u64 }
+        else if r.expressions < 65536 { 4u64 } else { 8u64 }
+    ensure(row.key == pin.name && row.digest == pin.sha256 && row.setting == setting &&
+        r.bytes == pin.size && r.workers == workers && r.checked == r.declarations &&
+        r.checked > 0 && r.expressions > 0 && r.theorems <= r.checked && r.verify_ns > 0 && r.load_ns > 0 &&
+        row.wall_ns >= r.verify_ns && row.wall_ns - r.verify_ns >= r.load_ns &&
+        row.peak_bytes > 0 && row.rss_bytes > 0 && row.instructions > 0 && row.instructions <= std.u64.MAX / 1_000_000, "flow_row_${pin.name}")?
+    let coverage = match pin.name {
+        "cedar" => r.declarations == 151772 && r.theorems == 82625 && r.expressions == 14728503 && !r.deep,
+        "con-leche" => r.declarations == 48612 && r.theorems == 25857 && r.expressions == 12521622 && !r.deep,
+        "cslib" => r.declarations == 488623 && r.theorems == 308162 && r.expressions == 44886597 && !r.deep,
+        "init" => r.declarations == 69956 && r.theorems == 49009 && r.expressions == 6958570 && !r.deep,
+        "mathlib" => r.declarations == 838926 && r.theorems == 573487 && r.expressions == 113031998 && !r.deep,
+        "navier-stokes-euler" => r.declarations == 129845 && r.theorems == 100424 && r.expressions == 27747197 && !r.deep,
+        "perf/grind-ring-5" => r.declarations == 3038 && r.theorems == 1539 && r.expressions == 258659 && !r.deep,
+        "perf/unit-like-eta-fail" => r.declarations == 68 && r.theorems == 1 && r.expressions == 260942 && r.deep,
+        "reachability" => r.declarations == 4846 && r.theorems == 2532 && r.expressions == 326617 && !r.deep,
+        "std" => r.declarations == 123818 && r.theorems == 84951 && r.expressions == 11739247 && !r.deep,
+        _ => false,
+    }
+    ensure(coverage, "flow_coverage_${pin.name}")?
+}
+
+priv fn flow_table(data: FlowCapture, pins: Vec<FlowInput>) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure } {
+    ensure(data.version == 1 && !data.official && data.revision == FLOW_REV && data.controls == 495 &&
+        data.accepted == pins.len() && data.labeled == data.controls + data.accepted &&
+        data.labeled == 505 && data.rows.len() == 9 + flow_order().len(), "flow_labels")?
+    ensure(data.source_sha256 == source_key()? && data.harness_sha256 == flow_key()? &&
+        data.binary_sha256.len() == 64 && data.training_sha256 == FLOW_TRAIN &&
+        data.archive_sha256 == file_key("bench/arena.json")? && data.blood.starts_with("blood 0.0.29 ") &&
+        !data.os.is_empty() && !data.cpu.is_empty(), "flow_provenance")?
+    for i in 0..data.binary_sha256.len() {
+        let c = data.binary_sha256.byte(i)
+        ensure((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'), "flow_digest")?
+    }
+    for i in 0u64..9 { flow_validate(data.rows[i], pins[i], "auto")? }
+    let order = flow_order()
+    let seen = Set.new<u64>()
+    for i in 0..order.len() {
+        let row = data.rows[9+i]
+        flow_validate(row, pins[9], order[i])?
+        ensure(seen.insert(row.wall_ns), "flow_duplicate")?
+    }
+    let text = "dataset\tworkers\truns\tdecls\ttheorems\tinstructions\tvs_eight_ppm\tverify_ns\tload_ns\twall_ns\tpeak_bytes\trss_bytes\n"
+    let reference = 0u64
+    for mode in ["8","2","auto"] {
+        let work = Vec.new<u64>()
+        let verify = Vec.new<u64>()
+        let wall = Vec.new<u64>()
+        let load = Vec.new<u64>()
+        let peak = 0u64
+        let rss = 0u64
+        let n = 0u64
+        for row in data.rows {
+            if row.key != "mathlib" || row.setting != mode { continue }
+            work.push(row.instructions)
+            verify.push(row.out.verify_ns)
+            wall.push(row.wall_ns)
+            load.push(row.out.load_ns)
+            peak = std.num.max(peak, row.peak_bytes)
+            rss = std.num.max(rss, row.rss_bytes)
+            n = row.out.workers
+        }
+        ensure(work.len() == 3, "flow_trials")?
+        let insn = median(work)
+        if mode == "8" { reference = insn }
+        let ratio = insn * 1_000_000 / reference
+        text.push("mathlib\t$n\t3\t838926\t573487\t$insn\t$ratio\t${median(verify)}\t${median(load)}\t${median(wall)}\t$peak\t$rss\n")
+    }
+    text.trim()
+}
+
+priv fn flow_node(key: str) -> str fails { Failure } {
+    return match key {
+        "root" => r#"{"v":1,"opt_in":true,"makefile":"bench/flow/Makefile","next":["flow","flow-check","flow-capture","flow-table","verify-flow","audit"]}"#,
+        "flow" => r#"{"bin":".build/flow/arena","normal":["FILE"],"telemetry":[["--file","FILE","WIDTH"],["--stream","BYTES","WIDTH"]],"width":["auto","1","2","4","8"],"stream":"stdin raw NDJSON","exit":[0,1,2],"typed_axioms":true,"next":["layout","flow-check"]}"#,
+        "layout" => r#"{"large_if":"expressions>4194304","large_workers":1,"capacity_hint":8388608,"keep":"15/16 node_limit","growth":true,"training":"public Golden with one worker","check":"validate_all","proof_reuse":false}"#,
+        "flow-check" => r#"{"archive":493,"added_bad":2,"io":["truncated","trailing","bad size","bad mode","invalid width","file vs stream"],"next":["flow-capture"]}"#,
+        "flow-capture" => r#"{"host":"Darwin arm64","source":"bench/standings.json","cache":["arena-extended","arena-library","arena-reach"],"full_digest":true,"expanded_temp_bytes":0,"output":"json","labels":505,"mathlib_order":[8,2,1,2,1,8,1,8,2],"next":["flow-table"]}"#,
+        "flow-table" => r#"{"source":"bench/flow/results.json","official":false,"instructions":"median checker process, includes input","wall_ns":"median pipeline, includes decompression + sha256","verify_ns":"median validate_all","load_ns":"median stream including input waits","memory":"max process bytes","comparison":"same binary and input","next":["verify-flow"]}"#,
+        "audit" => r#"{"makefile":"bench/flow/audit.mk","targets":["flow-audit","flow-mutants","verify-flow-mutants"],"oracle":"Lean.Kernel.Environment.addDeclCore","deep_retry":["perf/unit-like-eta-fail"]}"#,
+        "verify-flow" => r#"{"expected":"bench/flow/arena.tsv","full":"flow-capture"}"#,
+        _ => { fail Failure { label:"flow_node" } },
+    }
+}
+
+pub fn flow_measure(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(args.len() == 2, "flow_args")?
+    if args[0] == "node" { return flow_node(args[1])? }
+    let pins = flow_pins()?
+    if args[0] == "table" {
+        let raw = std.sys.Fs.read_regular_bounded_nofollow(args[1], 65536)?
+        let saved = std.json.decode<FlowCapture>(std.text.from_utf8_lossy(raw.view_of()))?
+        return flow_table(saved, pins)?
+    }
+    ensure(args[0] == "run" && args[1].starts_with(".build/flow/check.") && !args[1].contains(".."), "flow_command")?
+    let bin = file_key(FLOW_BIN)?
+    let source = source_key()?
+    let harness = flow_key()?
+    let count = invoke("sh", ["bench/flow/controls.sh",args[1].clone()], 0)?
+    ensure(count.trim() == "495", "flow_archive")?
+    let data = FlowCapture {
+        source_sha256:move source, harness_sha256:move harness, binary_sha256:move bin, controls:495,
+        training_sha256:file_key(".build/golden/kernel.ndjson")?, archive_sha256:file_key("bench/arena.json")?,
+        os:invoke("sw_vers", ["-productVersion"], 0)?.trim(), cpu:invoke("sysctl", ["-n","machdep.cpu.brand_string"], 0)?.trim(),
+        blood:invoke(".tools/blood/blood", ["--version"], 0)?.trim()
+    }
+    for i in 0u64..9 {
+        let row = flow_sample(pins[i], "auto")?
+        flow_validate(row, pins[i], "auto")?
+        data.rows.push(move row)
+        data.accepted += 1
+    }
+    for mode in flow_order() {
+        let row = flow_sample(pins[9], mode)?
+        flow_validate(row, pins[9], mode)?
+        data.rows.push(move row)
+    }
+    data.accepted += 1
+    data.labeled = data.controls + data.accepted
+    ensure(file_key(FLOW_BIN)? == data.binary_sha256, "flow_build_changed")?
+    let _ = flow_table(data, pins)?
+    std.json.encode(data)
+}
