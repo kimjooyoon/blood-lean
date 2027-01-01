@@ -1,3 +1,3 @@
-suite	workers	decls	exprs	read_ns	kernel_ns	validated_ns	max_work_ns	max_decl_ns	worker_busy_ppm
-reachability	8	4846	326617	12161291	228857000	649167	228193792	220630500	422895
-cslib	8	488623	44886597	3118561750	1989693292	28775959	1956512333	56822291	995810
+suite	workers	decls	exprs	read_ns	kernel_ns	validated_ns	max_work_ns	max_decl_ns	worker_busy_ppm	expression_bytes	packed_bytes	packed_ppm
+reachability	8	4846	326617	12161291	228857000	649167	228193792	220630500	422895	10451744	6316236	604323
+cslib	8	488623	44886597	3118561750	1989693292	28775959	1956512333	56822291	995810	NA	NA	NA

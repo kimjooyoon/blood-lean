@@ -1,9 +1,25 @@
 namespace blood_lean
 
+priv fn layout_cells(file: str, phases: ArenaPhases) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    if !std.sys.Fs.exists(file)? { return "\tNA\tNA\tNA" }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, 4096)?
+    let a = std.json.decode<LayoutAudit>(std.text.from_utf8_lossy(bytes.view_of()))?
+    ensure(!a.official && a.input_sha256 == phases.input_sha256 && a.source_sha256 == phases.source_sha256 &&
+           a.controls == 65537 && a.files == 1 && a.rows == phases.expressions && a.rows > 0 && a.rows <= 0x40000000 &&
+           a.inline_rows <= a.rows && a.one_word <= a.rows && a.two_words <= a.rows && a.five_words <= a.rows &&
+           a.inline_rows + a.one_word + a.two_words + a.five_words == a.rows, "layout_rows")?
+    ensure(a.original_width == std.mem.size_of<leaner.ExprNode>() && a.inline_width == std.mem.size_of<PackedExpr>() &&
+           a.directory_bytes == (a.rows + 1023) / 1024 * 8 && a.original_bytes == a.original_width * a.rows &&
+           a.encoded_bytes == a.inline_width * a.rows + a.directory_bytes +
+               (a.one_word + 2*a.two_words + 5*a.five_words) * 4, "layout_bytes")?
+    "\t${a.original_bytes}\t${a.encoded_bytes}\t${1000000 * a.encoded_bytes / a.original_bytes}"
+}
+
 pub fn arena_bottleneck(dir: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let base = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
-    let out = "suite\tworkers\tdecls\texprs\tread_ns\tkernel_ns\tvalidated_ns\tmax_work_ns\tmax_decl_ns\tworker_busy_ppm\n"
+    let out = "suite\tworkers\tdecls\texprs\tread_ns\tkernel_ns\tvalidated_ns\tmax_work_ns\tmax_decl_ns\tworker_busy_ppm\texpression_bytes\tpacked_bytes\tpacked_ppm\n"
     for name in extra_suites() {
         let p = "$dir/$name/phases.json"
         if !std.sys.Fs.exists(p)? { continue }
@@ -40,8 +56,9 @@ pub fn arena_bottleneck(dir: str) -> str
             ensure(count == r.declarations, "probe_total")?
             busy.push(total * 1000000 / (window * r.workers))
         }
+        let memory = layout_cells("$dir/$name/layout.json", r)?
         let m = r.medians
-        out.push("$name\t${r.workers}\t${r.declarations}\t${r.expressions}\t${r.read_median_ns}\t${m.instrumented_ns}\t${m.validated_ns}\t${m.max_work_ns}\t${m.max_decl_ns}\t${median(busy)}\n")
+        out.push("$name\t${r.workers}\t${r.declarations}\t${r.expressions}\t${r.read_median_ns}\t${m.instrumented_ns}\t${m.validated_ns}\t${m.max_work_ns}\t${m.max_decl_ns}\t${median(busy)}$memory\n")
     }
     move out
 }

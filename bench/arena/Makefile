@@ -154,18 +154,28 @@ copy-check: .build/copy-check/sha256
 	@sh bench/arena/copy.sh
 
 PHASES := .build/blood-lean-phases
-$(PHASES): $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/Makefile bench/arena/phases.blood bench/arena/trace.blood
+$(PHASES): $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/Makefile bench/arena/phases.blood bench/arena/trace.blood bench/arena/layout.blood
 	@set -eu; root=$$PWD; mkdir -p .build; temp=$$(mktemp -d .build/phases.XXXXXXXX); \
 	trap 'rm -rf "$$temp"' EXIT; \
 	cp -R src vendor package.blood package.lock workspace.blood "$$temp/"; \
-	cp bench/arena/phases.blood bench/arena/trace.blood "$$temp/src/"; \
+	cp bench/arena/phases.blood bench/arena/trace.blood bench/arena/layout.blood "$$temp/src/"; \
 	(cd "$$temp" && "$$root/$(BLOOD)" build blood_lean.phases.main $(FLAGS) -o "$$root/$@") >&2
 
-.PHONY: phases
+.PHONY: phases layout
 export SUITE
-phases: $(PHASES)
+phases layout: $(PHASES)
 	@set -eu; stage=$$(mktemp -d .build/arena-phases.XXXXXXXX); trap 'rm -rf "$$stage"' EXIT; \
 	suite=$${SUITE:-cslib}; \
 	sha=$$(jq -er --arg n "$$suite" '.missing[] | select(.name == $$n) | .sha256' bench/standings.json); \
-	sh bench/arena/library.sh "$$suite" "$$stage" >&2; \
-	$(PHASES) "$$stage/good/$$suite.ndjson" "$$sha"
+	input=$$stage; \
+	if test "$$suite" = reachability; then \
+	    $(MAKE) -s $(EXPORT) >&2; sh bench/arena/reachability.sh >&2; input=.build/arena-reach; \
+	else sh bench/arena/library.sh "$$suite" "$$stage" >&2; fi; \
+	$(PHASES) $(if $(filter layout,$@),--layout,) "$$input/good/$$suite.ndjson" "$$sha"
+
+.PHONY: layout-archive verify-layout
+layout-archive: $(PHASES) .build/arena-2027-01-01/sha256
+	@$(PHASES) --layout-archive
+
+verify-layout: $(PHASES) .build/arena-2027-01-01/sha256
+	@$(PHASES) --layout-archive | cmp - bench/arena/layout.json

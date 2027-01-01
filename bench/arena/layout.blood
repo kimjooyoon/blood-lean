@@ -1,0 +1,193 @@
+namespace blood_lean
+
+@repr(C)
+@derive(Copy)
+struct PackedExpr {
+    a: u32, b: u32, c: u32, code: u32,
+}
+
+@derive(std.Json)
+struct LayoutAudit {
+    official: bool = false,
+    scope: str = "roundtrip expression payload in bytes without allocator or RSS",
+    source_sha256: str,
+    input_sha256: str,
+    controls: u64 = 0,
+    files: u64 = 0,
+    rows: u64 = 0,
+    inline_rows: u64 = 0,
+    one_word: u64 = 0,
+    two_words: u64 = 0,
+    five_words: u64 = 0,
+    original_bytes: u64 = 0,
+    encoded_bytes: u64 = 0,
+    directory_bytes: u64 = 0,
+    original_width: u64 = 0,
+    inline_width: u64 = 0,
+}
+
+@inline(always)
+priv fn expr_pack(e: leaner.ExprNode, id: u32, base: u64, mut words: Vec<u32>) -> PackedExpr {
+    let code = 0u32
+    let small = e.arg < 64 && e.tag < 16 && e.shared >= 252 &&
+                (e.raw_range == 0 || e.raw_range == (64 - e.info.leading_zeros()).to_u32())
+    if small && e.d == id && e.info < 1024 {
+        code = e.tag.to_u32() | (e.flags.to_u32() << 4) | (e.arg.to_u32() << 12) |
+            ((e.shared.to_u32() - 252) << 18) | (e.info.to_u32() << 20)
+        if e.raw_range != 0 { code |= 0x40000000 }
+    } else {
+        let offset = words.len() - base
+        assert(offset < 8192)
+        code = 0x80000000 | offset.to_u32()
+        if small && e.info < 0x40000000 && e.tag >= leaner.EXPR_APP && e.tag <= leaner.EXPR_FORALL {
+            code |= ((e.tag.to_u32() - 3) << 29) | ((e.shared.to_u32() - 252) << 27) |
+                    (e.arg.to_u32() << 21) | (e.flags.to_u32() << 13)
+            let data = e.info.to_u32()
+            if e.raw_range != 0 { data |= 0x40000000 }
+            if e.d == id { words.push(data) }
+            else { words.push(data | 0x80000000); words.push(e.d) }
+        } else {
+            words.push((e.info & 0xffffffff).to_u32())
+            words.push((e.info >> 32).to_u32())
+            words.push(e.raw_range)
+            words.push(e.d)
+            words.push(e.tag.to_u32() | (e.flags.to_u32() << 8) | (e.arg.to_u32() << 16) | (e.shared.to_u32() << 24))
+        }
+    }
+    PackedExpr { a:e.a, b:e.b, c:e.c, code }
+}
+
+@inline(always)
+priv fn expr_unpack(p: PackedExpr, id: u32, base: u64, words: Vec<u32>) -> leaner.ExprNode {
+    let bits = p.code
+    if (bits & 0x80000000) == 0 {
+        let info = ((bits >> 20) & 1023).to_u64()
+        let span = if (bits & 0x40000000) == 0 { 0u32 } else { (64 - info.leading_zeros()).to_u32() }
+        return leaner.ExprNode { info, raw_range:span, a:p.a, b:p.b, c:p.c, d:id, tag:(bits & 15).to_u8(),
+            flags:((bits >> 4) & 255).to_u8(), arg:((bits >> 12) & 63).to_u8(), shared:(252 + ((bits >> 18) & 3)).to_u8() }
+    }
+    let i = base + (bits & 8191).to_u64()
+    let form = (bits >> 29) & 3
+    if form == 0 {
+        let bytes = words[i+4]
+        return leaner.ExprNode { a:p.a, b:p.b, c:p.c, d:words[i+3], raw_range:words[i+2],
+            info:words[i].to_u64() | (words[i+1].to_u64() << 32), tag:(bytes & 255).to_u8(),
+            flags:((bytes >> 8) & 255).to_u8(), arg:((bytes >> 16) & 255).to_u8(), shared:(bytes >> 24).to_u8() }
+    }
+    let data = words[i]
+    let info = (data & 0x3fffffff).to_u64()
+    let span = if (data & 0x40000000) == 0 { 0u32 } else { (64 - info.leading_zeros()).to_u32() }
+    let d = if (data & 0x80000000) == 0 { id } else { words[i+1] }
+    leaner.ExprNode { info, raw_range:span, a:p.a, b:p.b, c:p.c, d, tag:(form + 3).to_u8(),
+        flags:((bits >> 13) & 255).to_u8(), arg:((bits >> 21) & 63).to_u8(), shared:(252 + ((bits >> 27) & 3)).to_u8() }
+}
+
+priv fn audit_layout(nodes: Vec<leaner.ExprNode>, mut audit: LayoutAudit) fails { Failure } {
+    let block = Vec.with_capacity<PackedExpr>(65536)
+    let starts = Vec.with_capacity<u64>(64)
+    let words = Vec.with_capacity<u32>(65536)
+    let next = 0u64
+    while next < nodes.len() {
+        let start = next
+        let end = std.num.min(nodes.len(), start + 65536)
+        block.clear()
+        starts.clear()
+        words.clear()
+        for i in start..end {
+            let first = words.len()
+            if (i & 1023) == 0 { starts.push(first) }
+            block.push(expr_pack(nodes[i], leaner.expr_id(i), starts[(i-start)>>10], mut words))
+            match words.len() - first {
+                0 => { audit.inline_rows += 1 },
+                1 => { audit.one_word += 1 },
+                2 => { audit.two_words += 1 },
+                5 => { audit.five_words += 1 },
+                _ => fail Failure { label:"layout_width" },
+            }
+        }
+        for i in start..end {
+            let v = expr_unpack(block[i-start], leaner.expr_id(i), starts[(i-start)>>10], words)
+            if v != nodes[i] { fail Failure { label:"layout_roundtrip $i" } }
+        }
+        next = end
+        let pointers = starts.len() * std.mem.size_of<u64>()
+        audit.directory_bytes += pointers
+        audit.encoded_bytes += pointers + block.len() * audit.inline_width + words.len() * std.mem.size_of<u32>()
+    }
+    audit.files += 1
+    audit.rows += nodes.len()
+    audit.original_bytes = audit.rows * audit.original_width
+}
+
+priv fn layout_controls() -> u64 fails { Failure } {
+    let xs = Vec.with_capacity<leaner.ExprNode>(65537)
+    for i in 0..65537 {
+        let j = i.to_u32()
+        let group = i & 7
+        let mask = match group {
+            0 => 1023u64,
+            1 => 1024u64,
+            2 => 0x3fffffffu64,
+            3 => 0x40000000u64,
+            4 => std.u64.MAX,
+            _ => 1u64 << ((i >> 3) & 63),
+        }
+        let span = if (i & 16) == 0 { 0u32 } else { (64 - mask.leading_zeros()).to_u32() }
+        let v = leaner.ExprNode { info:mask, raw_range:span, a:std.u32.MAX-j, b:j, c:j<<15,
+            d:if group == 2 { std.u32.MAX } else { leaner.expr_id(i) },
+            tag:(4 + (i % 3)).to_u8(), flags:((i>>3) & 255).to_u8(),
+            arg:((i>>5) & 63).to_u8(), shared:(252 + ((i>>4) & 3)).to_u8() }
+        if group == 5 { v.raw_range = std.u32.MAX }
+        if group == 6 { v.tag = 255; v.shared = 0 }
+        if group == 7 { v.arg = 255 }
+        if (i >> 10) == 1 { v.info = std.u64.MAX }
+        xs.push(v)
+    }
+    let report = LayoutAudit { source_sha256:"", input_sha256:"", original_width:32, inline_width:16 }
+    audit_layout(xs, mut report)?
+    ensure(report.rows == xs.len() && report.inline_rows > 0 && report.one_word > 0 && report.two_words > 0 &&
+           report.five_words > 1024 && report.directory_bytes == 65 * 8 &&
+           report.inline_rows + report.one_word + report.two_words + report.five_words == report.rows, "layout_controls")?
+    report.rows
+}
+
+pub fn arena_layout(file: str, digest: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure } {
+    ensure(file_key(file)? == digest, "input_changed")?
+    let controls = layout_controls()?
+    let env = read_env(file)?
+    let audit = LayoutAudit { controls, source_sha256:source_key()?, input_sha256:digest.clone(),
+        original_width:std.mem.size_of<leaner.ExprNode>(), inline_width:std.mem.size_of<PackedExpr>() }
+    audit_layout(env.base_exprs, mut audit)?
+    ensure(file_key(file)? == digest, "input_changed")?
+    std.json.encode(audit)
+}
+
+pub fn arena_archive_layout() -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure, std.Malformed, std.json.Bad } {
+    let dir = ".build/arena-2027-01-01"
+    let list = std.sys.Fs.read_text("$dir/list")?
+    let raw = std.sys.Fs.read_text("bench/arena.json")?
+    let reference = std.json.Cursor.new(raw)
+    let audit = LayoutAudit { controls:layout_controls()?, source_sha256:source_key()?,
+        input_sha256:reference.field("input_sha256")?.as_str()?.clone(),
+        original_width:std.mem.size_of<leaner.ExprNode>(), inline_width:std.mem.size_of<PackedExpr>() }
+    let digest = std.crypto.Sha256.new()
+    for key in list.lines() {
+        let good = key.starts_with("good/")
+        ensure((good || key.starts_with("bad/")) && key.ends_with(".ndjson") && !key.contains(".."), "arena_file")?
+        let file = "$dir/$key"
+        let sha = file_key(file)?
+        digest.update("${sha}  $key\n")
+        if good {
+            let env = read_env(file)?
+            audit_layout(env.base_exprs, mut audit)?
+            ensure(file_key(file)? == sha, "input_changed")?
+        }
+    }
+    ensure(hex32(digest.finish()) == audit.input_sha256 && audit.files == reference.field("accepted")?.as_u64()? &&
+           audit.source_sha256 == reference.field("src_sha256")?.as_str()?, "layout_archive")?
+    std.json.encode(audit)
+}
