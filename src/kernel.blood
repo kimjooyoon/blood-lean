@@ -1,0 +1,123 @@
+namespace blood_lean
+
+priv fn is_name(s: str) -> bool {
+    let start = true
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '.' && !start {
+            start = true
+        } else if b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+               || (!start && (b >= '0' && b <= '9' || b == 39)) {
+            start = false
+        } else {
+            return false
+        }
+    }
+    !start
+}
+
+priv fn matches(env: leaner.Env, name: u32, root: str) -> bool {
+    let id = name
+    let end = root.len()
+    while id != 0 {
+        let part = env.names[id.to_u64()]
+        if !part.is_str() { return false }
+        let word = env.name_strs[part.str_idx()]
+        if word.is_empty() || word.len() > end || word.contains(".") { return false }
+        let start = end - word.len()
+        if root[start..end] != word { return false }
+        if part.pre == 0 { return start == 0 }
+        if start == 0 || root.byte(start - 1) != '.' { return false }
+        end = start - 1
+        id = part.pre
+    }
+    false
+}
+
+priv fn kernel(data: [u8], roots: Vec<str>) -> Reply
+    needs { std.tasks.Tasks, leaner.Pages } fails { leaner.KernelError } {
+    let env = leaner.parse_ndjson(data)?
+    if roots.is_empty() { return problem("kernel", "missing_root", "Supply at least one theorem name") }
+    for root in roots {
+        let found = false
+        for d in env.decls {
+            if d.kind == leaner.DECL_THM && matches(env, d.name, root) {
+                found = true
+                break
+            }
+        }
+        if !found {
+            return Reply { status: "rejected", engine: "kernel", code: "missing_theorem", detail: root.clone() }
+        }
+    }
+    let cfg = leaner.CheckConfig.default()
+    cfg.permitted_axioms = ["propext", "Classical.choice", "Quot.sound"]
+    let stats = leaner.check_env(env, cfg)?
+    Reply { status: "verified", engine: "kernel", checked: stats.total_decls,
+            axioms: stats.axiom_names, roots: roots.clone() }
+}
+
+priv fn replay(file: str, roots: Vec<str>) -> Reply needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } {
+    let data = try { std.sys.Fs.read(file)? } catch { _ => { return problem("kernel", "read", file) } }
+    try {
+        kernel(data, roots)?
+    } catch {
+        leaner.KernelError { kind, msg } => {
+            let r = problem("kernel", kind, msg)
+            if kind != "ResourceLimit" && kind != "MemoryLimit" && kind != "UnsupportedVersion" && kind != "InternalError" {
+                r.status = "rejected"
+            }
+            r
+        }
+    }
+}
+
+priv fn run_tool(mut cmd: std.sys.Command, stage: str) -> Option<Reply> needs { std.sys.Process } {
+    std.sys.timeout(mut cmd, 120_000_000_000)
+    let out = try { std.sys.Process.run_status(cmd)? } catch {
+        _ => { return .Some(problem(stage, "tool_unavailable", cmd.program)) }
+    }
+    if out.status is .Code { code } {
+        if code == 0 { return .None }
+        let msg = out.stdout.trim()
+        msg.push(out.stderr.trim())
+        if msg.len() > 4096 { msg = msg[..msg.floor_char_boundary(4096)].clone() }
+        let r = problem(stage, "tool_failed", msg)
+        if stage == "lean" && msg.contains("\"severity\":\"error\"") { r.status = "rejected" }
+        .Some(move r)
+    } else {
+        .Some(problem(stage, "tool_interrupted", cmd.program))
+    }
+}
+
+priv fn verify(file: str, roots: Vec<str>) -> Reply
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
+    let base = std.path.file_name(file) ?? ""
+    if !base.ends_with(".lean") { return problem("cli", "expected_source", file) }
+    let module = base[..base.len() - 5].clone()
+    if !is_name(module) || module.contains(".") || module == "Lean" || module == "Init" || module == "Std" {
+        return problem("cli", "bad_module_name", base)
+    }
+    let tmp = std.path.join(std.sys.temp_dir(), "blood-lean-${std.perf.now_ns()}")
+    if tmp.contains(":") { return problem("cli", "bad_temp_path", tmp) }
+    try { std.sys.Fs.create_dir_mode(tmp, 448)? } catch { _ => { return problem("cli", "temp_dir", tmp) } }
+    defer { try { std.sys.Fs.remove_tree(tmp)? } catch { _ => {} } }
+    let dir = std.path.parent(file) ?? "."
+    let lean = std.sys.command("lean")
+    lean.args = ["--json", "-DwarningAsError=true", "-R", if dir.is_empty() { "." } else { dir.clone() },
+                 "-o", "$tmp/$module.olean", "--", file.clone()]
+    if run_tool(mut lean, "lean") is .Some(error) { return error }
+    let dest = "$tmp/out.ndjson"
+    let exporter = std.sys.Env.var("BLOOD_LEAN_EXPORT") ?? ".lake/build/bin/blood-lean-export"
+    let cmd = std.sys.command(exporter)
+    cmd.args.push(module.clone())
+    for root in roots { cmd.args.push(root.clone()) }
+    let vars = Vec.new<str>()
+    for (k, v) in std.sys.Env.vars() { if k != "LEAN_PATH" { vars.push("$k=$v") } }
+    let prev = std.sys.Env.var("LEAN_PATH") ?? ""
+    vars.push(if prev.is_empty() { "LEAN_PATH=$tmp" } else { "LEAN_PATH=$tmp:$prev" })
+    cmd.env = .Some(move vars)
+    cmd.stdout = .File { path: dest.clone() }
+    if run_tool(mut cmd, "export") is .Some(error) { return error }
+    replay(dest, roots)
+}

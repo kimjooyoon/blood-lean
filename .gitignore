@@ -1,0 +1,10 @@
+.tools/
+.build/
+.blood/
+__pycache__/
+*.olean
+.DS_Store
+
+.lake/
+/blood-lean
+/vendor/

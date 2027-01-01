@@ -1,0 +1,12 @@
+Package {
+    name: "blood_lean"
+    entry: "blood_lean.main"
+    src: "src"
+    deps: [
+        Dep {
+            name: "leaner"
+            source: .Path { path: "vendor/leaner" }
+            allow_ffi: true
+        }
+    ]
+}

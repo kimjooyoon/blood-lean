@@ -1,0 +1,60 @@
+namespace blood_lean
+
+@derive(std.Json)
+pub struct Binding {
+    name: str,
+    value: i64,
+}
+
+@derive(std.Json)
+pub struct Reply {
+    v: u64 = 1,
+    @std.Json(omit_empty) id: str = "",
+    status: str,
+    engine: str,
+    @std.Json(omit_empty) code: str = "",
+    @std.Json(omit_empty) detail: str = "",
+    @std.Json(omit_empty) action: str = "",
+    checked: u64 = 0,
+    @std.Json(omit_empty) roots: Vec<str> = [],
+    @std.Json(omit_empty) axioms: Vec<str> = [],
+    @std.Json(omit_empty) proof: str = "",
+    @std.Json(omit_empty) witness: Vec<Binding> = [],
+}
+
+priv fn problem(engine: str, code: str, detail: str) -> Reply {
+    Reply { status: "unknown", engine: engine.clone(), code: code.clone(), detail: detail.clone() }
+}
+
+priv fn exit_code(r: Reply) -> u8 {
+    if r.status == "verified" || r.status == "proved" { return 0 }
+    if r.status == "rejected" || r.status == "counterexample" { return 1 }
+    2
+}
+
+priv fn write_reply(r: Reply) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let s = std.json.encode(r)
+    s.push("\n")
+    std.sys.Stdio.write_out(s)?
+}
+
+priv fn dispatch(args: Vec<str>) -> Reply
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
+    if args.len() >= 3 && (args[0] == "replay" || args[0] == "verify") {
+        let roots = args.slice(2, args.len())
+        for name in roots {
+            if !is_name(name) { return problem("cli", "bad_target", name) }
+        }
+        if args[0] == "replay" { return replay(args[1], roots) }
+        return verify(args[1], roots)
+    }
+    problem("cli", "usage", "blood-lean verify FILE.lean THEOREM... | replay FILE.ndjson THEOREM...")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, leaner.Pages } {
+        let r = dispatch(std.os.args())
+        try { write_reply(r)? } catch { _ => { return 2 } }
+        exit_code(r)
+    }
+}
