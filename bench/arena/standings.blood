@@ -128,17 +128,21 @@ priv fn arena_u64(c: std.json.Cursor, key: str) -> Option<u64> fails { std.json.
     .Some(value)
 }
 
-priv fn arena_board(file: str, mut playable: Vec<ArenaTask>) -> ArenaBoard
+priv fn arena_board(file: str, mut playable: Vec<ArenaTask>, archive: str = ARENA_ARCHIVE) -> ArenaBoard
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let local = Set.new<str>()
-    if std.sys.Fs.exists("$ARENA_ARCHIVE/list")? {
-        for line in std.sys.Fs.read_text("$ARENA_ARCHIVE/list")?.lines() {
+    if std.sys.Fs.exists("$archive/list")? {
+        for line in std.sys.Fs.read_text("$archive/list")?.lines() {
             ensure(line.ends_with(".ndjson") && (line.starts_with("good/") || line.starts_with("bad/")) &&
                    !line.contains("..") && local.insert(line.clone()), "local_list")?
         }
     }
     let data = std.sys.Fs.read_regular_bounded_nofollow(file, 67108864)?
-    score_matrix(data.view_of(), ARENA_ARCHIVE, local, mut playable)?
+    let board = score_matrix(data.view_of(), archive, local, mut playable)?
+    if archive != ARENA_ARCHIVE {
+        ensure(board.changed == 0 && local.len() == playable.len(), "corpus_mismatch")?
+    }
+    move board
 }
 
 priv fn finish_board(mut out: ArenaBoard, mut scores: Vec<ArenaStanding>) {

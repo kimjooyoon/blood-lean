@@ -1,0 +1,4 @@
+checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	slower_cases_than_blood_lean	higher_rss_cases_than_blood_lean	compiler
+blood-lean	4/4	2250.060	35651815990	1601.609	1.000	1.000	1.000			blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)
+leaner	0/4									blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)
+blean	4/4	991.388	40059340013	880.266	0.441	1.124	0.550	1	2	blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)

@@ -153,7 +153,7 @@ priv fn mac_tsv(board: MacBoard) -> str {
     move buf
 }
 
-priv fn arena_mac(board: ArenaBoard, playable: Vec<ArenaTask>) -> MacBoard
+priv fn arena_mac(board: ArenaBoard, playable: Vec<ArenaTask>, archive: str = ARENA_ARCHIVE) -> MacBoard
     needs { std.sys.Fs, std.sys.Process }
     fails { std.sys.IoError, std.Malformed, Failure } {
     ensure(!playable.is_empty(), "no_matched_perf")?
@@ -179,7 +179,7 @@ priv fn arena_mac(board: ArenaBoard, playable: Vec<ArenaTask>) -> MacBoard
     ensure(count == ARENA_ROUNDS, "rotation")?
     for k in 0..playable.len() {
         let item = playable[k]
-        let path = "$ARENA_ARCHIVE/${item.file}"
+        let path = "$archive/${item.file}"
         ensure(file_key(path)? == item.sha256, "input_changed")?
         let entry = MacCase { task:item.clone(), expected:if item.file.starts_with("good/") { 0 } else { 1 } }
         for row in mac.rows { entry.samples.push(MacSamples { checker:row.checker.clone() }) }

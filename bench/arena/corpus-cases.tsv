@@ -1,0 +1,13 @@
+file	expected_exit	checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	sha256
+good/std.ndjson	0	blood-lean	true	1117.301	15925572900	1601.609	1.000	1.000	1.000	8eb5251da0805458e36a54e08f2f44404dbe969809aa1dee4bdb1029c7bd1b59
+good/std.ndjson	0	leaner	false							8eb5251da0805458e36a54e08f2f44404dbe969809aa1dee4bdb1029c7bd1b59
+good/std.ndjson	0	blean	true	503.751	23589470002	880.266	0.451	1.481	0.550	8eb5251da0805458e36a54e08f2f44404dbe969809aa1dee4bdb1029c7bd1b59
+good/init.ndjson	0	blood-lean	true	662.781	9231318249	1003.531	1.000	1.000	1.000	08ba5bcf28eed731b5861392c6e13b1a35f1ffef94d1f1872230b3f895636883
+good/init.ndjson	0	leaner	false							08ba5bcf28eed731b5861392c6e13b1a35f1ffef94d1f1872230b3f895636883
+good/init.ndjson	0	blean	true	303.146	13575304296	523.875	0.457	1.471	0.522	08ba5bcf28eed731b5861392c6e13b1a35f1ffef94d1f1872230b3f895636883
+good/perf/unit-like-eta-fail.ndjson	0	blood-lean	true	444.249	9930814772	103.203	1.000	1.000	1.000	da21444ddfc764620273ca49ffe17e8f6b30280e4f86c20f2b7b2b363272be37
+good/perf/unit-like-eta-fail.ndjson	0	leaner	false							da21444ddfc764620273ca49ffe17e8f6b30280e4f86c20f2b7b2b363272be37
+good/perf/unit-like-eta-fail.ndjson	0	blean	true	154.510	2004546383	115.281	0.348	0.202	1.117	da21444ddfc764620273ca49ffe17e8f6b30280e4f86c20f2b7b2b363272be37
+good/perf/grind-ring-5.ndjson	0	blood-lean	true	25.729	564110069	60.797	1.000	1.000	1.000	b6a31d8cae4815d29f210749345ed17c38d7adc0c16803a7d97697e2f98e2000
+good/perf/grind-ring-5.ndjson	0	leaner	false							b6a31d8cae4815d29f210749345ed17c38d7adc0c16803a7d97697e2f98e2000
+good/perf/grind-ring-5.ndjson	0	blean	true	29.981	890019332	225.703	1.165	1.578	3.712	b6a31d8cae4815d29f210749345ed17c38d7adc0c16803a7d97697e2f98e2000

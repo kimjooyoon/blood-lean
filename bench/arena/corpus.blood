@@ -1,0 +1,74 @@
+namespace blood_lean
+
+pub fn arena_corpus(file: str, root: str, dest: str) -> str
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let tasks = Vec.new<ArenaTask>()
+    ensure(!root.is_empty() && root != ARENA_ARCHIVE, "corpus_path")?
+    let board = arena_board(file, mut tasks, root)?
+    let mac = arena_mac(board, tasks, root)?
+    mac.command = "make -s -f bench/arena/Makefile corpus"
+    let cases = mac_breakdown(mac)?
+    let table = mac_tsv(mac)
+    std.sys.write_text("$dest/corpus.json", "${std.json.encode(mac)}\n")?
+    std.sys.write_text("$dest/corpus.tsv", table)?
+    std.sys.write_text("$dest/corpus-cases.tsv", cases)?
+    "$table\n$cases"
+}
+
+@derive(std.Json)
+struct Coverage {
+    official: bool = false,
+    revision: str,
+    results_sha256: str,
+    source_sha256: str,
+    executable_sha256: str,
+    archived: u64,
+    additional: u64,
+    perf: u64,
+    correct: u64,
+    labeled: u64,
+    either_excluded: u64,
+    untested: Vec<str> = [],
+}
+
+pub fn arena_coverage(dir: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let base = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
+    let a = mac_board_read("bench/arena/mac.json")?
+    let b = mac_board_read("$dir/corpus.json")?
+    let results = std.sys.Fs.read_text("bench/arena.json")?
+    let report = std.json.Cursor.new(results)
+    ensure(!report.field("official")?.as_bool()? && report.field("src_sha256")?.as_str()? == a.source_sha256 &&
+           report.field("accepted")?.as_u64()? == base.matched_good && report.field("rejected")?.as_u64()? == base.matched_bad &&
+           report.field("false_accept")?.as_u64()? == 0 && report.field("false_reject")?.as_u64()? == 0 &&
+           report.field("unknown")?.as_u64()? == 0, "archive_verdicts")?
+    ensure(base.results_sha256 == a.results_sha256 && a.results_sha256 == b.results_sha256 &&
+           base.bad == base.matched_bad && base.changed == 0 && base.good == base.matched_good + base.missing.len() &&
+           base.matched_perf == a.tests && a.source_sha256 == b.source_sha256 && a.compiler == b.compiler &&
+           a.flags == b.flags && a.computer == b.computer && a.system == b.system &&
+           a.scope == b.scope && a.order == b.order && a.complete_only && b.complete_only &&
+           a.wall_ns == b.wall_ns && a.instructions == b.instructions && a.max_rss == b.max_rss, "corpus_scope")?
+    for i in 0..a.rows.len() {
+        ensure(a.rows[i].checker == b.rows[i].checker && a.rows[i].revision == b.rows[i].revision &&
+               a.rows[i].executable_sha256 == b.rows[i].executable_sha256, "corpus_binary")?
+    }
+    ensure(mac_breakdown(b)? == std.sys.Fs.read_text("$dir/corpus-cases.tsv")? &&
+           mac_tsv(b) == std.sys.Fs.read_text("$dir/corpus.tsv")?, "corpus_table")?
+    let n = base.matched_good + base.matched_bad
+    let out = Coverage { revision:base.revision.clone(), results_sha256:a.results_sha256.clone(), source_sha256:a.source_sha256.clone(),
+        executable_sha256:a.rows[0].executable_sha256.clone(), archived:n, additional:b.tests,
+        perf:a.tests+b.tests, correct:n+b.tests, labeled:base.good+base.bad, either_excluded:base.either }
+    for entry in base.missing {
+        let seen = false
+        for row in b.cases {
+            if row.task.file == "good/${entry.name}.ndjson" {
+                ensure(row.expected == 0 && entry.sha256 == row.task.sha256, "corpus_hash")?
+                seen = true
+            }
+        }
+        if !seen { out.untested.push(entry.name.clone()) }
+    }
+    ensure(out.correct + out.untested.len() == out.labeled, "corpus_count")?
+    "${std.json.encode(out)}\n"
+}

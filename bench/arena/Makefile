@@ -56,6 +56,7 @@ verify: $(STANDINGS) controls
 	    tmp=$$(mktemp .build/replay.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; \
 	    $(STANDINGS) "$$FILE" >"$$tmp"; cmp "$$tmp" bench/standings.json; \
 	fi; $(STANDINGS) --verify
+	@$(STANDINGS) --coverage bench/arena | cmp - bench/arena/coverage.json
 
 controls: $(STANDINGS)
 	@$(STANDINGS) --controls
@@ -78,3 +79,25 @@ delta: $(STANDINGS)
 .PHONY: storage-controls
 storage-controls: $(LAB)
 	@sh bench/arena/storage.sh
+
+.PHONY: entry
+entry:
+	@sh bench/arena/entry.sh
+
+export CORPUS_DIR LEAN_ARENA_BIN
+.PHONY: corpus coverage export-corpus
+export-corpus:
+	@sh bench/arena/export.sh
+
+corpus: local-inputs peers $(STANDINGS)
+	@set -eu; mkdir -p $(OUT); stage=$$(mktemp -d .build/arena-corpus.XXXXXXXX); \
+	trap 'rm -rf "$$stage"' EXIT; \
+	file=$${FILE:-$(OUT)/results.json}; if test -z "$${FILE:-}" && ! test -f "$$file"; then \
+	    file="$$stage/results.json"; \
+	    curl -fsSL --retry 2 --max-time 90 --max-filesize 67108864 'https://arena.lean-lang.org/results.json' -o "$$file"; \
+	fi; \
+	$(STANDINGS) --corpus "$$file" "$${CORPUS_DIR:-.build/arena-extended}" "$$stage"; \
+	mv "$$stage"/corpus* $(OUT)/
+
+coverage: $(STANDINGS)
+	@$(STANDINGS) --coverage "$${CORPUS_DIR:-bench/arena}"
