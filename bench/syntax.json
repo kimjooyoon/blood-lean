@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "revision": "ba847413e0a15ebaf4ce2fd0ef54354c375e3710",
+  "src_sha256": "7e0856f8390bc08d9e0456eaedd8d04f0aa93c4c6072532be17fee4ed6569069",
+  "lean": "4.34.1",
+  "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
+  "cpu": "Apple M4",
+  "macos": "27.3.1",
+  "ram_bytes": 17179869184,
+  "method": {
+    "prepare": [
+      "make -s golden",
+      "make -s surface"
+    ],
+    "measure": "/usr/bin/time -l make -s {target}",
+    "order": [
+      "golden",
+      "surface"
+    ],
+    "rounds": 5,
+    "cache": "prebuilt binaries and cached Lean exports and oracle data, fresh Blood process and proof recheck",
+    "wall": "real seconds including make and integrity checks",
+    "memory": "macOS maximum resident set size in bytes per command, not aggregate system use"
+  },
+  "samples": {
+    "golden": {
+      "wall_s": [
+        0.14,
+        0.14,
+        0.13,
+        0.14,
+        0.14
+      ],
+      "peak_rss_bytes": [
+        65224704,
+        65765376,
+        65208320,
+        65208320,
+        65208320
+      ]
+    },
+    "surface": {
+      "wall_s": [
+        0.36,
+        0.36,
+        0.36,
+        0.36,
+        0.36
+      ],
+      "peak_rss_bytes": [
+        88457216,
+        91258880,
+        89309184,
+        89751552,
+        88735744
+      ]
+    }
+  },
+  "pagination": {
+    "command": ".build/blood-lean-test syntax {category} {offset} all {view}",
+    "categories": [
+      "command",
+      "term",
+      "tactic"
+    ],
+    "views": [
+      "direct",
+      "linked",
+      "proof",
+      "commands",
+      "remaining"
+    ],
+    "offset": "0 then next until null",
+    "pages": 112,
+    "distinct_kinds": 616,
+    "total_bytes_with_lf": 46182,
+    "max_bytes_excluding_lf": 540
+  }
+}
