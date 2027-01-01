@@ -195,19 +195,30 @@ priv fn prelude_test(file: str, text: str)
     fail Failure { label: "primitive_missing" }
 }
 
-priv fn parallel_test(tmp: str)
+priv fn parallel_test(tmp: str) -> u64
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let file = "$tmp/Laws.ndjson"
     let src = "$tmp/Scope.lean"
     let laws = std.sys.Fs.read_text("tests/Laws.lean")?
-    let names = ["bl_left","bl_right","bl_low"]
-    let vars = ["_a _k","_b _k","_a _j"]
-    for i in 0..3 {
-        let term = "f ${vars[i]}"
-        laws.push("\ntheorem ${names[i]} (f : Nat → Nat → Nat) (_a _b _c _d _e _g _h _i _n _j _k : Nat) : $term = $term := rfl\n")
+    let names = Vec.new<str>()
+    let pack: Vec<str> = ["pack",src.clone(),file.clone(),"BL.eliminate"]
+    let ref_args: Vec<str> = [file.clone(),"1"]
+    let replay: Vec<str> = ["replay",file.clone()]
+    for depth in [7u64,8,11,15,16,62,63,64,65,128] {
+        let binders = ""
+        for j in 0..depth { binders.push(" _x$j") }
+        let terms = ["f _x0 _x${depth - 1}", "f _x1 _x${depth - 1}", "f _x0 _x${depth - 2}"]
+        for i in 0..3 {
+            let name = "bl_slot${depth}_$i"
+            let term = terms[i]
+            laws.push("\ntheorem $name (f : Nat → Nat → Nat) ($binders : Nat) : $term = $term := rfl\n")
+            names.push(name.clone())
+            pack.push(name.clone())
+            ref_args.push(name.clone())
+            replay.push(name.clone())
+        }
     }
     std.sys.write_text(src, laws)?
-    let pack: Vec<str> = ["pack",src,file.clone(),"BL.eliminate","bl_left","bl_right","bl_low"]
     field_is(invoke(BIN, pack, 0)?, "status", "verified")?
     let lab = ".build/blood-lean-lab"
     for n in ["2","8"] {
@@ -215,22 +226,23 @@ priv fn parallel_test(tmp: str)
         ensure(row.contains(r#""probes":7"#), "workers")?
     }
     let text = std.sys.Fs.read_text(file)?
-    let ref_args: Vec<str> = [file.clone(),"1","bl_left","bl_right","bl_low"]
     let _ = invoke(REF, ref_args, 0)?
     let rows = Vec.new<str>()
     for line in text.lines() {
         if line.starts_with("{\"thm\":") { rows.push(line.clone()) }
     }
-    ensure(rows.len() >= 3, "scope_fixture")?
-    let first = rows.len() - 3
-    let proof = std.json.Cursor.new(rows[first]).field("thm")?.field("value")?.as_u64()?
-    for i in 1..3 {
+    ensure(rows.len() >= names.len(), "scope_fixture")?
+    let first = rows.len() - names.len()
+    for i in 0..names.len() {
+        if i % 3 == 0 { continue }
+        let original = rows[first + i - i % 3]
+        let proof = std.json.Cursor.new(original).field("thm")?.field("value")?.as_u64()?
         let row = rows[first + i]
         let value = std.json.Cursor.new(row).field("thm")?.field("value")?.as_u64()?
         let wrong = row.replace("\"value\":$value", "\"value\":$proof")
         ensure(wrong != row, "proof_swap")?
         std.sys.write_text(file, text.replace(row, wrong))?
-        let reply = invoke(BIN, ["replay",file.clone(),"bl_left","bl_right","bl_low"], 1)?
+        let reply = invoke(BIN, replay, 1)?
         field_is(reply, "code", "TypeMismatch")?
         ensure(reply.contains(names[i]), "mismatch_target")?
         let _ = invoke(REF, ref_args, 1)?
@@ -240,6 +252,7 @@ priv fn parallel_test(tmp: str)
     ensure(text != damaged, "primitive_fixture")?
     std.sys.write_text(file, damaged)?
     field_is(invoke(BIN, ["replay",file,"BL.eliminate"], 1)?, "code", "InvalidPrimitive")?
+    names.len() / 3 * 2
 }
 
 priv fn identity_test(tmp: str)
@@ -309,8 +322,8 @@ priv fn differential(tmp: str) -> str needs { std.sys.Fs, std.sys.Process }
     protocol_test()?
     let count = arithmetic_test(tmp)?
     source_test(tmp)?
-    parallel_test(tmp)?
+    let swaps = parallel_test(tmp)?
     identity_test(tmp)?
     interface_test(tmp)?
-    "{\"programs\":512,\"proved\":$count,\"counterexample\":${512-count},\"identity\":\"ok\"}"
+    "{\"programs\":512,\"proved\":$count,\"counterexample\":${512-count},\"proof_swaps\":$swaps,\"identity\":\"ok\"}"
 }

@@ -142,7 +142,7 @@ priv fn smoke(tmp: str)
     field_is(exchange(["check","-"], "$goal := by sorry", 2)?, "status", "unknown")?
     snapshot_test(tmp)?
     mcp_test()?
-    ensure(leaner.audit_lanes(), "pack_wide")?
+    ensure(leaner.audit_lanes(), "variable_lanes")?
 }
 
 priv fn experiment(args: Vec<str>, tmp: str) -> str
@@ -175,7 +175,7 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args[0] == "test" { return differential(tmp)? }
     if args[0] == "smoke" {
         smoke(tmp)?
-        return r#"{"smoke":"ok","masks":65536,"sparse_masks":4096,"frames":2}"#
+        return r#"{"smoke":"ok","masks":65536,"spread_masks":65536,"sparse_masks":4096,"frames":2}"#
     }
     fail Failure { label: "command" }
 }

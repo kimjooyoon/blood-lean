@@ -32,7 +32,7 @@ if test -d vendor/leaner; then
 fi
 patch -s -f -F0 -d "$stage/lib" -p1 < scripts/arm64.patch
 cp scripts/lanes.blood scripts/preludes.blood "$stage/lib/src/"
-expected=1d46965dc01f8817e8a748a034dc61d7c65560dcbd00602cc27b6185d50f304a
+expected=9d9408420b4ae3bdc57ead24a56d061abf90475414ce9abfb9bf848f389ddb89
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1

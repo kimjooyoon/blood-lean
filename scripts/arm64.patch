@@ -61,101 +61,137 @@
 @@ -310 +317 @@
 -@inline(never)
 +@inline(always)
-@@ -313,0 +321 @@
-+    if m & (m + 1) == 0 { return v & std.simd.u32x8.load_slice(packs[0..8192u64], at + 8) }
+@@ -312,4 +319,5 @@
+-fn pack_words(packs: [u32; 8192], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
+-    let at = (m & 255) * 32
+-    let order = std.simd.u32x8.load_slice(packs[0..8192u64], at)
+-    pick_words(v, order) & std.simd.u32x8.load_slice(packs[0..8192u64], at + 8)
++fn pack_words(packs: [u32; 6144], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
++    let at = (m & 255) * 24
++    if m & (m + 1) == 0 { return v & std.simd.u32x8.load_slice(packs[0..6144u64], at + 8) }
++    let order = std.simd.u32x8.load_slice(packs[0..6144u64], at)
++    byte_pick(v, order)
 @@ -318 +326 @@
 -@inline(never)
 +@inline(always)
-@@ -320,0 +329 @@
+@@ -320 +328,2 @@
+-fn pack_wide(packs: [u32; 8192], v: Words, m: u64) -> Words {
++fn pack_wide(packs: [u32; 6144], v: Words, m: u64) -> Words {
 +    if m < 256 { return Words { lo: pack_words(packs, v.lo, m), hi: std.simd.u32x8.splat(0) } }
-@@ -339 +348 @@
+@@ -330 +339,2 @@
+-fn spread_wide(packs: [u32; 8192], v: Words, m: u64) -> Words {
++fn spread_wide(packs: [u32; 6144], v: Words, m: u64) -> Words {
++    if m < 256 { return Words { lo: hc_spread(packs, v.lo, m), hi: std.simd.u32x8.splat(0) } }
+@@ -339 +349 @@
 -@inline(never)
 +@inline(always)
-@@ -342 +351,2 @@
+@@ -342 +352,2 @@
 -    hc_slot(a ^ hc_mix_many(v.lo + v.hi * std.simd.u32x8.splat(2_654_435_769)))
 +    let w = std.simd.u32x8.to_array(v.lo)
 +    hc_slot(a ^ hc_id_key(w[1], w[0]))
-@@ -346 +356 @@
+@@ -346 +357 @@
 -@inline(never)
 +@inline(always)
-@@ -352 +362 @@
+@@ -352 +363 @@
 -@inline(never)
 +@inline(always)
-@@ -361 +371 @@
+@@ -361 +372 @@
 -    pack_words(h.packs, std.simd.u32x8.load_slice(h.stk[0..65800u64], from), m)
 +    pack_words(h.packs[0], std.simd.u32x8.load_slice(h.stk[0][0..65800u64], from), m)
-@@ -465,2 +475,2 @@
+@@ -413,21 +423,0 @@
+-// For each byte q, whose bit i stands for the word i of eight, four times eight words: which words
+-// its bits stand for, and a mask for as many words; which of these each bit is, and a mask for the
+-// words that have a bit. The first two take the words together, the others put them back.
+-@overflow(wrap)
+-fn hc_packs() -> [u32; 8192] {
+-    let t: [u32; 8192] = [0; 8192]
+-    for q in 0u64..256 {
+-        let n = 0u64
+-        for i in 0u64..8 {
+-            if ((q >> i) & 1) != 0 {
+-                t[q * 32 + n] = i.to_u32()
+-                t[q * 32 + 8 + n] = NONE_U32
+-                t[q * 32 + 16 + i] = n.to_u32()
+-                t[q * 32 + 24 + i] = NONE_U32
+-                n += 1
+-            }
+-        }
+-    }
+-    t
+-}
+-
+@@ -465,2 +455,2 @@
 -    projs: [ProjEnt; 8192],
 -    locals: [LocalEnt; 4096], // in front of `tab`, see enter_local
 +    projs: Vec<ProjEnt>,
 +    locals: Vec<LocalEnt>,
-@@ -471 +481 @@
+@@ -471 +461 @@
 -    packs: [u32; 8192], // see hc_packs
-+    packs: Vec<[u32; 8192]>,
-@@ -499 +509 @@
++    packs: Vec<[u32; 6144]>,
+@@ -499 +489 @@
 -    submemo: [AtomEnt; 8192], // see subst_new. No key comes twice, so nothing in it gets old.
 +    submemo: Vec<AtomEnt>,
-@@ -502 +512 @@
+@@ -502 +492 @@
 -    stk: [u32; 65_800], // filled above sp
 +    stk: Vec<[u32; 65_800]>,
-@@ -514 +524 @@
+@@ -514 +504 @@
 -    scope: [u32; 16_384], // the types of the locals of the binders entered by inference
 +    scope: Vec<u32>,
-@@ -516 +526 @@
+@@ -516 +506 @@
 -    scope_ids: [u32; 16_384], // and their numbers
 +    scope_ids: Vec<u32>,
-@@ -521 +531 @@
+@@ -521 +511 @@
 -    scope_tops: [u16; 16_384], // for each length of scope, more than any number in it
 +    scope_tops: Vec<u16>,
-@@ -716,0 +727 @@
+@@ -716,0 +707 @@
 +@inline(always)
-@@ -730,0 +742 @@
+@@ -730,0 +722 @@
 +@inline(always)
-@@ -757,0 +770 @@
+@@ -757,0 +750 @@
 +    let cache = hc_table(env.decls.len() * 2, 65_536)
-@@ -759 +772,2 @@
+@@ -759 +752,2 @@
 -        reads, nodes: at_least(reads, least), slots, atoms, opened, uses: 65_536, fields: 65_536, tab, ltab,
-+        reads: if share > 1 { std.num.min(slots * 4, reads) } else { reads },
++        reads: if share > 1 { slots } else { reads },
 +        nodes: at_least(reads, least), slots, atoms, opened, uses: cache, fields: cache, tab, ltab,
-@@ -811,0 +826 @@
+@@ -811,0 +806 @@
 +@inline(always)
-@@ -830,2 +845,2 @@
+@@ -830,2 +825,2 @@
 -        projs: [ProjEnt { m: 0, id: 0, list: 0 }; 8192],
 -        locals: [LocalEnt { key: 0, x: 0, top: 0 }; 4096],
-+        projs: Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 }),
-+        locals: Vec.filled<LocalEnt>(4096, LocalEnt { key: 0, x: 0, top: 0 }),
-@@ -836 +851 @@
++        projs: [],
++        locals: Vec.filled<LocalEnt>(MEMO_SLOTS, LocalEnt { key: 0, x: 0, top: 0 }),
+@@ -836 +831 @@
 -        packs: hc_packs(),
 +        packs: [hc_packs()],
-@@ -862 +877 @@
+@@ -862 +857 @@
 -        submemo: [AtomEnt { key: 0, val: 0, q: 0 }; 8192],
-+        submemo: Vec.filled<AtomEnt>(8192, AtomEnt { key: 0, val: 0, q: 0 }),
-@@ -865 +880 @@
++        submemo: Vec.filled<AtomEnt>(MEMO_SLOTS, AtomEnt { key: 0, val: 0, q: 0 }),
+@@ -865 +860 @@
 -        stk: [0; 65_800],
 +        stk: Vec.filled<[u32; 65_800]>(1, [0; 65_800]),
-@@ -877 +892 @@
+@@ -877 +872 @@
 -        scope: [0; 16_384],
 +        scope: Vec.filled<u32>(16_384, 0),
-@@ -879,2 +894,2 @@
+@@ -879,2 +874,2 @@
 -        scope_ids: [0; 16_384],
 -        binders: Vec.filled<BinderEnt>(32_768, no_binder()),
 +        scope_ids: Vec.filled<u32>(16_384, 0),
-+        binders: Vec.filled<BinderEnt>(4096, no_binder()),
-@@ -884 +899 @@
++        binders: Vec.filled<BinderEnt>(MEMO_SLOTS, no_binder()),
+@@ -884 +879 @@
 -        scope_tops: [0; 16_384],
 +        scope_tops: Vec.filled<u16>(16_384, 0),
-@@ -950 +965 @@
+@@ -950 +945 @@
 -    h.submemo = [AtomEnt { key: 0, val: 0, q: 0 }; 8192]
-+    h.submemo = Vec.filled<AtomEnt>(8192, AtomEnt { key: 0, val: 0, q: 0 })
-@@ -1020,2 +1035,2 @@
++    h.submemo = Vec.filled<AtomEnt>(MEMO_SLOTS, AtomEnt { key: 0, val: 0, q: 0 })
+@@ -1020,2 +1015,2 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 -    h.locals = [LocalEnt { key: 0, x: 0, top: 0 }; 4096]
-+    h.projs = Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 })
-+    h.locals = Vec.filled<LocalEnt>(4096, LocalEnt { key: 0, x: 0, top: 0 })
-@@ -1023 +1038 @@
++    h.projs = []
++    h.locals = Vec.filled<LocalEnt>(MEMO_SLOTS, LocalEnt { key: 0, x: 0, top: 0 })
+@@ -1023 +1018 @@
 -    h.binders = Vec.filled<BinderEnt>(32_768, no_binder())
-+    h.binders = Vec.filled<BinderEnt>(4096, no_binder())
-@@ -1086,10 +1100,0 @@
++    h.binders = Vec.filled<BinderEnt>(MEMO_SLOTS, no_binder())
+@@ -1086,10 +1080,0 @@
 -// The same with 64 bits, for `many`. As the words are ids of values, all products are multiples of 4,
 -// and hc_id_key is for that.
 -@inline(always)
@@ -166,61 +202,84 @@
 -    hc_id_key(w[1], w[0]) + hc_id_key(w[3], w[2]) + hc_id_key(w[5], w[4]) + hc_id_key(w[7], w[6])
 -}
 -
-@@ -2090 +2095 @@
+@@ -1708 +1693 @@
+-    h.locals[node_index(ty.to_u64()) & 4095] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
++    h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
+@@ -1741,2 +1726,2 @@
+-    if h.locals[node_index(ty.to_u64()) & 4095].key != key { h.new_local(id.to_u16(), ty)? }
+-    let known = h.locals[node_index(ty.to_u64()) & 4095]
++    if h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)].key != key { h.new_local(id.to_u16(), ty)? }
++    let known = h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)]
+@@ -2090 +2075 @@
 -    let v = h.stk[fr_at(fr) + 1 + (i & 63).to_u64()]
 +    let v = h.stk[0][fr_at(fr) + 1 + (i & 63).to_u64()]
-@@ -2113 +2118 @@
+@@ -2113 +2098 @@
 -    h.stk[fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
 +    h.stk[0][fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
-@@ -2265 +2270 @@
+@@ -2265 +2250 @@
 -    h.stk[i & HC_STACK] = v
 +    h.stk[0][i & HC_STACK] = v
-@@ -2288 +2293 @@
+@@ -2288 +2273 @@
 -        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0..65800u64], (sp - 7 - i) & HC_STACK)
 +        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0][0..65800u64], (sp - 7 - i) & HC_STACK)
-@@ -2307,3 +2312,3 @@
+@@ -2307,3 +2292,3 @@
 -        let w = spread_wide(h.packs, Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 -        std.simd.u32x8.store_slice(w.lo, mut h.stk[0..65800u64], sp + 1)
 -        std.simd.u32x8.store_slice(w.hi, mut h.stk[0..65800u64], sp + 9)
 +        let w = spread_wide(h.packs[0], Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 +        std.simd.u32x8.store_slice(w.lo, mut h.stk[0][0..65800u64], sp + 1)
 +        std.simd.u32x8.store_slice(w.hi, mut h.stk[0][0..65800u64], sp + 9)
-@@ -2317 +2322 @@
+@@ -2317 +2302 @@
 -            std.simd.u32x8.store_slice(hc_spread(h.packs, std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0..65800u64], to)
 +            std.simd.u32x8.store_slice(hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0][0..65800u64], to)
-@@ -2355 +2360 @@
+@@ -2330,3 +2315,4 @@
+-fn hc_spread(packs: [u32; 8192], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
+-    let at = (m & 255) * 32
+-    pick_words(v, std.simd.u32x8.load_slice(packs[0..8192u64], at + 16)) & std.simd.u32x8.load_slice(packs[0..8192u64], at + 24)
++fn hc_spread(packs: [u32; 6144], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
++    let at = (m & 255) * 24
++    if m & (m + 1) == 0 { return v & std.simd.u32x8.load_slice(packs[0..6144u64], at + 8) }
++    byte_pick(v, std.simd.u32x8.load_slice(packs[0..6144u64], at + 16))
+@@ -2355 +2341 @@
 -        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + i), mut h.stk[0..65800u64], to + i)
 +        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + i), mut h.stk[0][0..65800u64], to + i)
-@@ -2568 +2573 @@
+@@ -2568 +2554 @@
 -            let arg = h.stk[fr_at(fr) + index.to_u64()]
 +            let arg = h.stk[0][fr_at(fr) + index.to_u64()]
-@@ -2585 +2590 @@
+@@ -2585 +2571 @@
 -                    let at = h.found_many(k, h.wide_window(fr_at(fr) + 1, fv))
 +                    let at = h.find_read(env.base_exprs[expr_index(b.to_u64())].d, fv, params, fr)
-@@ -2596 +2601 @@
+@@ -2596 +2582 @@
 -                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, k, v, at.ty)
 +                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key.a, v, at.ty)
-@@ -2765 +2770 @@
+@@ -2765 +2751 @@
 -        let v = if index != 0 { h.stk[fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
 +        let v = if index != 0 { h.stk[0][fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
-@@ -4614 +4619 @@
+@@ -2990 +2976 @@
+-    let slot = hc_slot(key) & 8191
++    let slot = hc_slot(key) & (MEMO_SLOTS - 1)
+@@ -4614 +4600 @@
 -        h.stk[fr_at(f)] = l
 +        h.stk[0][fr_at(f)] = l
-@@ -5668 +5673 @@
+@@ -5668 +5654 @@
 -        h.stk[fr_at(f)] = x
 +        h.stk[0][fr_at(f)] = x
-@@ -5782 +5787 @@
+@@ -5782 +5768 @@
 -        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + 55 - i), back)
 +        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + 55 - i), back)
-@@ -6827 +6832 @@
+@@ -6335,0 +6322 @@
++    h.ensure_projections()
+@@ -6619,0 +6607 @@
++    h.ensure_projections()
+@@ -6827 +6815 @@
 -fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 49 }
-+fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 52 }
-@@ -6855 +6860 @@
++fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> (64 - MEMO_BITS) }
+@@ -6855 +6843 @@
 -        h.stk[(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
 +        h.stk[0][(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
-@@ -7019 +7024 @@
+@@ -7019 +7007 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
-+    h.projs = Vec.filled<ProjEnt>(8192, ProjEnt { m: 0, id: 0, list: 0 })
++    h.projs = []
 --- a/src/regions.blood
 +++ b/src/regions.blood
 @@ -686,2 +686 @@
