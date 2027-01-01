@@ -1,0 +1,69 @@
+namespace blood_lean
+
+const PACK_EXE: str = ".build/packed/arena"
+const PACK_PATCH: str = "bench/packed/lanes.patch"
+
+@derive(std.Json)
+struct PackTrial {
+    input: str,
+    sha256: str,
+    native: ProfileCost,
+    packed: ProfileCost,
+    retired_ratio: f64,
+    wall_ratio: f64,
+}
+
+@derive(std.Json)
+struct PackReplay {
+    official: bool = false,
+    patch_sha256: str,
+    audit_sha256: str,
+    trials: Vec<PackTrial>,
+    replay: MergedReplay,
+}
+
+priv fn pack_report(move replay: MergedReplay, move pairs: Vec<ProfilePair>) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure } {
+    let trials = Vec.new<PackTrial>()
+    ensure(!pairs.is_empty(), "pack_trials")?
+    for row in pairs {
+        ensure(row.trained.sha256 == replay.base.local_binary_sha256 &&
+            row.native.sha256 == file_key(arena_exe("blood-lean")?)?, "pack_binary")?
+        trials.push(PackTrial { input:row.input.clone(), sha256:row.sha256.clone(), native:row.native.clone(),
+            packed:row.trained.clone(), retired_ratio:row.retired_ratio, wall_ratio:row.wall_ratio })
+    }
+    let report = PackReplay { patch_sha256:file_key(PACK_PATCH)?, audit_sha256:file_key("bench/packed/audit.json")?,
+        trials:move trials, replay:move replay }
+    "${std.json.encode(report)}\n"
+}
+
+pub fn arena_packed_table(file: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, 65536)?
+    let study = std.json.decode<PackReplay>(std.text.from_utf8_lossy(bytes.view_of()))?
+    ensure(!study.official && study.patch_sha256 == file_key(PACK_PATCH)? &&
+        study.audit_sha256 == file_key("bench/packed/audit.json")?, "pack_inputs")?
+    let pairs = Vec.new<ProfilePair>()
+    for t in study.trials {
+        pairs.push(ProfilePair { input:t.input.clone(), sha256:t.sha256.clone(), native:t.native.clone(),
+            trained:t.packed.clone(), retired_ratio:t.retired_ratio, wall_ratio:t.wall_ratio })
+    }
+    render_pairs(study.replay, pairs, study.patch_sha256, "packed", PACK_EXE)?
+}
+
+pub fn packed_node(key: str) -> str fails { Failure } {
+    let body = match key {
+        "root" => r#"{"v":1,"makefile":"bench/packed/Makefile","opt_in":true,"next":["packed","packed-10","lane-audit","wtn-table","packed-table"]}"#,
+        "packed" => r#"{"max_workers":8,"outputs":[".build/packed/blood-lean",".build/packed/arena"],"modes":["cli","mcp"],"next":["lane-audit","study","replay-packed"]}"#,
+        "packed-10" => r#"{"max_workers":10,"outputs":[".build/packed/blood-lean-10"],"modes":["cli","mcp"],"next":["lane-audit","study"]}"#,
+        "lane-audit" => r#"{"proof":"bench/packed/Lanes.lean","scope":["bounds","roundtrip","exact","tagged"],"cases":"bench/packed/audit.json","patch":"bench/packed/lanes.patch"}"#,
+        "study" => r#"{"host":"Darwin arm64","env":["WTN","WTN_ZYME"],"stdout":"json","reference":"Lean.Kernel.Environment.addDeclCore","workers":[8,10],"processes_per_cell":8,"fresh_checks_per_process":11,"next":["wtn-table"]}"#,
+        "wtn-table" => r#"{"file":"bench/packed/wtn.json","stdout":"tsv","stat":"upper_median","ns":["validate_all","index_snapshot","attest"],"excluded_ns":["parse","compare_roots"],"process_retired":"whole_process","memory":"max_bytes","next":["study","verify-study"]}"#,
+        "replay-packed" => r#"{"host":"Darwin arm64","official":false,"stdout":"json","next":["packed-table"]}"#,
+        "packed-table" => r#"{"file":"bench/packed/replay.json","stdout":"tsv","stat":"median","processes_per_cell":3,"memory":"max_bytes","official":false,"next":["replay-packed","verify-packed"]}"#,
+        "verify-packed" => r#"{"checks":["lane-audit","packed-table"],"expected":"bench/packed/arena.tsv"}"#,
+        "verify-study" => r#"{"checks":["wtn-table"],"expected":"bench/packed/wtn.tsv"}"#,
+        _ => { fail Failure { label:"packed_node" } },
+    }
+    "$body\n"
+}

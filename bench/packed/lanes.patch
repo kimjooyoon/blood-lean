@@ -1,0 +1,95 @@
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -268,4 +268,19 @@
+ fn Hc.far_here(mut h: Hc, a: u64, m: u64, fr: u64) -> Found {
+-    if std.u64.popcount(m) > 4 {
+-        let k = ReadKey { a, b: h.project(m, 0, fr).to_u64() }
++    let n = std.u64.popcount(m)
++    if n > 4 {
++        if n <= 8 {
++            let skip = std.u64.trailing_zeros(m) & 63
++            let bits = m >> skip
++            let line = if bits < 256 { h.window(fr_at(fr) + 1 + skip, bits) } else { h.gather(m, fr) }
++            let words = std.simd.u32x8.to_array(line)
++            let low = std.simd.u32x4.load_slice(words[0..8u64], 0)
++            let high = std.simd.u32x4.load_slice(words[0..8u64], 4)
++            let mask = std.simd.u32x4.splat(0xfffc0003)
++            if (((low | high) & mask) == no_words()).all() {
++                return h.found_many(a | 1, (low / std.simd.u32x4.splat(4)) | high * std.simd.u32x4.splat(16384))
++            }
++            let at = ReadKey { a, b: h.short_list(0, line, n).to_u64() }
++            return h.found_at(at, h.read_slot(at))
++        }
++        let k = ReadKey { a, b: h.project_long(m, 0, fr).to_u64() }
+         return h.found_at(k, h.read_slot(k))
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -48,2 +48,4 @@
+     inline_rows: u64 = 0,
++    packed_rows: u64 = 0,
++    boundary_probes: u64 = 0,
+     interned_rows: u64 = 0,
+@@ -77,3 +79,12 @@
+     let hit = h.find_read(id, mask, params, fr)
+-    if hit.key.a != hc_key(if params { fr_lv(fr) } else { 0 }, id) || hit.many != (n <= 4) { return false }
++    let pack = n > 4 && n <= 8
++    if pack {
++        for i in 0u64..62 {
++            if (mask & (1u64 << i)) == 0 { continue }
++            let x = h.stk[0][from + i]
++            if x % 4 != 0 || x / 4 >= 65536 { pack = false }
++        }
++    }
++    let key = hc_key(if params { fr_lv(fr) } else { 0 }, id)
++    if hit.key.a != (if pack { key | 1 } else { key }) || hit.many != (n <= 4 || pack) { return false }
+     let cells = std.simd.u32x4.to_array(hit.vals)
+@@ -82,4 +93,9 @@
+         if at != 0 { return false }
+-        for j in n..4 { if cells[j] != 0 { return false } }
+-        out.inline_rows += 1
++        if pack {
++            for j in n..8 { if cells[j-4] >> 16 != 0 { return false } }
++            out.packed_rows += 1
++        } else {
++            for j in n..4 { if cells[j] != 0 { return false } }
++            out.inline_rows += 1
++        }
+     } else {
+@@ -92,3 +108,6 @@
+         if (mask & (1u64 << i)) == 0 { continue }
+-        let v = if hit.many { cells[pos] } else { h.lpool[at + 2 + pos] }
++        let v = if pack {
++            let word = cells[pos % 4]
++            (if pos < 4 { word % 65536 } else { word / 65536 }) * 4
++        } else if hit.many { cells[pos] } else { h.lpool[at + 2 + pos] }
+         if v != h.stk[0][from + i] { return false }
+@@ -149,2 +168,29 @@
+         }
++        for n in 5u64..9 {
++            for step in [1u64, 2u64, 8u64] {
++                for low in [0u64, 62 - (n-1)*step - 1] {
++                    let bits = 0u64
++                    for j in 0..n {
++                        bits |= 1u64 << (low + j*step)
++                        h.stk[0][base + low + j*step] = (j * 4).to_u32()
++                    }
++                    for j in 0..n {
++                        let pos = base + low + j*step
++                        let saved = h.stk[0][pos]
++                        for x in [0u32,4,65532,65536,262136,262140,262144,262148,1,2,3,0xffff_fffc,NONE_U32] {
++                            h.stk[0][pos] = x
++                            if !probe_support(mut h, mut out, fr, bits) { fail KernelError.make("MemoBoundary", "$base/$bits/$j/$x") }
++                            let id = 0x4000_0000u32 + out.boundary_probes.to_u32() * 4
++                            let hit = h.find_read(id, bits, (bits & 2) != 0, fr)
++                            h.keep_read(hit, 40, 24)
++                            h.stk[0][pos] = x ^ 4
++                            let miss = h.find_read(id, bits, (bits & 2) != 0, fr)
++                            if miss.val != 0 || miss.ty != 0 { fail KernelError.make("MemoCollision", "$base/$bits/$j/$x") }
++                            out.boundary_probes += 1
++                        }
++                        h.stk[0][pos] = saved
++                    }
++                }
++            }
++        }
+         out.frames += 1

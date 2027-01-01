@@ -36,12 +36,13 @@ priv fn replay_input(paths: Vec<str>, file: str, expected: u8, mut result: Arena
 pub fn arena_replay(stage: str, scope: str, head: str) -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let pgo = scope == "replay-pgo"
-    ensure(pgo || scope == "replay" || scope == "replay-merged" || scope == "replay-archive", "replay_scope")?
+    let packed = scope == "replay-packed"
+    ensure(pgo || packed || scope == "replay" || scope == "replay-merged" || scope == "replay-archive", "replay_scope")?
     let base = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
     let entry = "$stage/entry.yaml"
     let rev = entry_rev(std.sys.Fs.read_text(entry)?)?
     ensure(rev == PR691_REV && std.sys.Fs.read_text("$stage/pr/bench/arena/build.sh")?.contains("\nversion=$PR691_BLOOD\n"), "submitted_build")?
-    let paths: Vec<str> = ["$stage/pr/.build/blood-lean-arena", if pgo { PGO_EXE } else { arena_exe("blood-lean")? }]
+    let paths: Vec<str> = ["$stage/pr/.build/blood-lean-arena", if pgo { PGO_EXE } else if packed { PACK_EXE } else { arena_exe("blood-lean")? }]
     let training = if pgo { file_key(PGO_TRAIN)? } else { "" }
     let trials = Vec.new<ProfilePair>()
     let r = ArenaReplay { entry_head:head.clone(), entry_sha256:file_key(entry)?, submitted_rev:move rev,
@@ -79,7 +80,7 @@ pub fn arena_replay(stage: str, scope: str, head: str) -> str
             let file = "$dir/$key"
             ensure(file_key(file)? == task.sha256, "replay_input ${task.name}")?
             replay_input(paths, file, 0, mut r)?
-            if pgo && task.size > 1_000_000_000 { trials.push(profile_pair(file, task)?) }
+            if (pgo || packed) && task.size > 1_000_000_000 { trials.push(profile_pair(file, task, packed)?) }
             std.sys.Fs.remove(file)?
             r.extras.push(ArenaTask { file:move key, sha256:task.sha256.clone() })
         }
@@ -87,8 +88,9 @@ pub fn arena_replay(stage: str, scope: str, head: str) -> str
     }
     ensure(r.processes == 2 * (r.accepted + r.rejected) && file_key(paths[0])? == r.submitted_binary_sha256 &&
            file_key(paths[1])? == r.local_binary_sha256 && r.local_source_sha256 == source_key()?, "replay_build")?
-    if scope == "replay-merged" || pgo {
+    if scope == "replay-merged" || pgo || packed {
         let report = replay_merged(stage, paths, r)?
+        if packed { return pack_report(move report, move trials)? }
         if !pgo { return "${std.json.encode(report)}\n" }
         ensure(!trials.is_empty() && training == file_key(PGO_TRAIN)?, "training_input")?
         for row in trials {

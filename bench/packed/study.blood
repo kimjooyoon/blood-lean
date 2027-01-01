@@ -1,0 +1,282 @@
+namespace blood_lean
+
+const RECHECK_REPS: u64 = 11
+const RECHECK_ROUNDS: u64 = 8
+const PACK_TOOLS: str = ".build/packed"
+
+@derive(std.Json)
+struct Rechecks {
+    module: str,
+    export_sha256: str,
+    reference_sha256: str,
+    roots: u64,
+    checked: u64,
+    workers: u64,
+    interface_decls: u64,
+    parse_ns: u64,
+    identity_ns: u64,
+    recheck_ns: Vec<u64>,
+}
+
+@derive(std.Json)
+struct Visit {
+    row: Rechecks,
+    rss_bytes: u64,
+    peak_bytes: u64,
+    retired: u64,
+    packed: bool,
+}
+
+@derive(std.Json)
+struct StudyGroup {
+    module: str,
+    export_sha256: str,
+    reference_sha256: str,
+    roots: u64,
+    source_sha256: str,
+    rejected_mutants: u64,
+    lean: LeanTiming,
+    visits: Vec<Visit>,
+}
+
+@derive(std.Json)
+struct SupportStudy {
+    version: u64 = 1,
+    base_sha256: str,
+    harness_sha256: str,
+    native_sha256: str,
+    packed_sha256: str,
+    lean_sha256: str,
+    cli_sha256: Vec<str>,
+    cli_checks: u64 = 0,
+    mcp_checks: u64 = 0,
+    blood: str,
+    cpu: str,
+    os: str,
+    lean: str,
+    groups: Vec<StudyGroup>,
+}
+
+priv fn harness_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = std.crypto.Sha256.new()
+    for f in ["Makefile","entry.blood","study.blood","lanes.patch","ten.patch","audit.json","Lanes.lean"] {
+        s.update("$f ${file_key("bench/packed/$f")?}\n")
+    }
+    hex32(s.finish())
+}
+
+priv fn recheck_visit(module: str, workers: u64, alternate: str) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure } {
+    ensure((module == "Chain" || module == "Budget") && (workers == 8 || workers == 10), "visit_args")?
+    let file = "$STORE/$module.ndjson"
+    let key = file_key(file)?
+    let snapshot = open_snapshot(file)?
+    let roots = scope_roots(snapshot, snapshot, module)?
+    let refkey = file_key(alternate)?
+    ensure(key != refkey, "visit_reference")?
+    let timing = measure(file, RECHECK_REPS, workers, roots, alternate)?
+    let ns = Vec.new<u64>()
+    for k in 0..RECHECK_REPS { ns.push(timing.kernel_ns[k]+timing.roots_ns[k]) }
+    ensure(key == file_key(file)? && refkey == file_key(alternate)? && snapshot.count == timing.checked, "visit_input")?
+    std.json.encode(Rechecks {
+        module:module.clone(), export_sha256:move key, roots:roots.len(), checked:timing.checked, workers,
+        reference_sha256:move refkey, interface_decls:timing.interface_decls,
+        parse_ns:median(timing.load_ns), identity_ns:median(timing.identity_ns), recheck_ns:move ns
+    })
+}
+
+priv fn visit_metric(text: str, suffix: str) -> u64 fails { Failure } {
+    for line in text.lines() {
+        if line.ends_with(suffix) {
+            let value = std.num.parse_u64(line[..line.len()-suffix.len()].trim()) ?? 0
+            if value != 0 { return value }
+        }
+    }
+    fail Failure { label:"visit_metric" }
+}
+
+priv fn visit_worker(module: str, workers: u64, packed: bool, alternate: str) -> Visit
+    needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let cmd = std.sys.command("/usr/bin/time")
+    let bin = if packed { "variant" } else { "native" }
+    cmd.args = ["-l", "$PACK_TOOLS/$bin", "visit", module.clone(), "$workers", alternate.clone()]
+    std.sys.timeout(mut cmd, 30_000_000_000)
+    let run = std.sys.Process.run_status(cmd)?
+    ensure(run.status == (.Code { code:0 }), "visit_failed")?
+    Visit {
+        row:std.json.decode<Rechecks>(run.stdout)?, packed,
+        rss_bytes:visit_metric(run.stderr, " maximum resident set size")?,
+        peak_bytes:visit_metric(run.stderr, " peak memory footprint")?,
+        retired:visit_metric(run.stderr, " instructions retired")?
+    }
+}
+
+priv fn order(round: u64, slot: u64) -> (u64, bool) {
+    let pos = if round % 2 == 0 { slot } else { 3 - slot }
+    let index = (pos + round / 2) % 4
+    (if index < 2 { 8u64 } else { 10u64 }, index % 2 == 1)
+}
+
+priv fn run_group(module: str, tmp: str) -> StudyGroup
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, leaner.KernelError, Failure } {
+    let file = "$STORE/$module.ndjson"
+    let key = file_key(file)?
+    let snapshot = open_snapshot(file)?
+    let roots = scope_roots(snapshot, snapshot, module)?
+    let input = wtn_source(module)
+    let source = std.sys.Fs.read_text(input.file)?
+    let expected = inventory(module, source, input.target)?
+    let src = "$tmp/$module.lean"
+    let alternate = "$tmp/$module.ndjson"
+    std.sys.write_text(src, source)?
+    let export: Vec<str> = ["-u", "LEAN_PATH", "BLOOD_LEAN_EXPORT=$EXPORTER", BIN, "pack", src, alternate.clone()]
+    for i in 0..expected.len() { export.push(expected[expected.len()-1-i].clone()) }
+    field_is(invoke("/usr/bin/env", export, 0)?, "status", "verified")?
+    let refkey = file_key(alternate)?
+    expected.sort()
+    ensure(roots == expected, "visit_roots")?
+    let control: Vec<str> = [file.clone(), "9"]
+    let query: Vec<str> = ["replay",file.clone()]
+    for name in roots { control.push(name.clone()); query.push(name.clone()) }
+    for b in [BIN, "$PACK_TOOLS/blood-lean", "$PACK_TOOLS/blood-lean-10"] {
+        field_is(invoke(b, query, 0)?, "status", "verified")?
+    }
+    let lean = std.json.decode<LeanTiming>(invoke(REF, control, 0)?)?
+    let bad = "$tmp/negative.ndjson"
+    control[0] = bad.clone()
+    control[1] = "1"
+    query[1] = bad.clone()
+    for i in 0..3 {
+        mutate(file, bad, i)?
+        let _ = invoke(REF, control, 1)?
+        for b in [BIN, "$PACK_TOOLS/blood-lean", "$PACK_TOOLS/blood-lean-10"] {
+            let response = invoke(b, query, 1)?
+            field_is(response, "status", "rejected")?
+            field_is(response, "code", "TypeMismatch")?
+        }
+    }
+    let visits = Vec.new<Visit>()
+    for r in 0..RECHECK_ROUNDS {
+        for slot in 0..4 {
+            let (workers, packed) = order(r, slot)
+            visits.push(visit_worker(module, workers, packed, alternate)?)
+        }
+    }
+    ensure(key == file_key(file)?, "visit_changed")?
+    StudyGroup { module:module.clone(), export_sha256:move key, reference_sha256:move refkey,
+        source_sha256:hex32(std.crypto.sha256(source)), roots:roots.len(), rejected_mutants:3, lean:move lean, visits:move visits }
+}
+
+priv fn support_table(study: SupportStudy) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let saved = std.sys.Fs.read_text("bench/kernel.json")?
+    let pin = std.json.Cursor.new(saved)
+    ensure(study.version == 1 && study.base_sha256 == source_key()? && pin.field("src_sha256")?.as_str()? == study.base_sha256 &&
+        study.harness_sha256 == harness_key()? && study.native_sha256.len() == 64 && study.packed_sha256.len() == 64 &&
+        study.native_sha256 != study.packed_sha256 && study.lean_sha256.len() == 64 && !study.blood.is_empty() &&
+        !study.lean.is_empty() && !study.cpu.is_empty() && !study.os.is_empty() && study.groups.len() == 2, "study_inputs")?
+    ensure(study.cli_sha256.len() == 3 && study.cli_checks == 3 && study.mcp_checks == 3, "study_cli")?
+    let bins = Set.new<str>()
+    for key in study.cli_sha256 { ensure(key.len() == 64 && bins.insert(key.clone()), "study_variants")? }
+    let samples = pin.field("samples")?
+    let out = "module\tbuild\tworkers\tdecls\troots\truns\tlean_ns\tkernel_roots_ns\tp10_ns\tp90_ns\tlean_x\tprocess_rss\tprocess_peak\tprocess_retired\n"
+    for g in study.groups {
+        let .Some(sample) = samples.next_elem()? else { fail Failure { label:"study_missing" } }
+        let c = sample.field("corpus")?.decode<Corpus>()?
+        let iface = sample.field("blood")?.field("interface_decls")?.as_u64()?
+        ensure(g.module == c.module && g.export_sha256 == c.export_sha256 && g.roots == c.roots &&
+            g.source_sha256 == c.source_sha256 && g.reference_sha256.len() == 64 && g.reference_sha256 != g.export_sha256 &&
+            g.rejected_mutants == 3 && g.lean.checked == c.checked && g.lean.kernel_ns.len() == 9 &&
+            g.lean.load_ns.len() == 9 && g.lean.replay_ns.len() == 9 && g.visits.len() == RECHECK_ROUNDS * 4, "study_pin")?
+        let baseline = median(g.lean.kernel_ns)
+        ensure(baseline > 0, "study_baseline")?
+        for width in [8u64,10u64] {
+            for packed in [false,true] {
+                let times = Vec.new<u64>()
+                let retired = Vec.new<u64>()
+                let rss = 0u64
+                let peak = 0u64
+                for i in 0..g.visits.len() {
+                    let v = g.visits[i]
+                    let (w, p) = order(i / 4, i % 4)
+                    let r = v.row
+                    ensure(r.workers == w && v.packed == p && r.module == c.module && r.roots == c.roots &&
+                        r.reference_sha256 == g.reference_sha256 && r.interface_decls == iface && iface >= g.roots &&
+                        r.checked == c.checked && r.export_sha256 == c.export_sha256 && r.recheck_ns.len() == RECHECK_REPS &&
+                        r.parse_ns > 0 && r.identity_ns > 0 && v.retired > 0 && v.peak_bytes > 0 && v.rss_bytes > 0, "visit")?
+                    if width != w || packed != p { continue }
+                    for t in r.recheck_ns { ensure(t > 0, "visit_time")?; times.push(t) }
+                    retired.push(v.retired)
+                    rss = std.num.max(rss, v.rss_bytes)
+                    peak = std.num.max(peak, v.peak_bytes)
+                }
+                let n = times.len()
+                ensure(n == RECHECK_REPS * RECHECK_ROUNDS, "study_count")?
+                times.sort()
+                let t = times[n/2]
+                let build = if packed { "packed" } else { "native" }
+                let ratio = baseline.to_f64() / t.to_f64()
+                out.push("${g.module}\t$build\t$width\t${c.checked}\t${c.roots}\t$n\t$baseline\t$t\t${times[n/10]}\t${times[n*9/10]}\t$ratio\t$rss\t$peak\t${median(retired)}\n")
+            }
+        }
+    }
+    ensure(samples.next_elem()?.is_none(), "study_extras")?
+    out.trim()
+}
+
+priv fn check_stdio(exe: str, tmp: str, reply: str)
+    needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, Failure } {
+    let cmd = std.sys.command(exe)
+    cmd.args = ["mcp-scope", tmp.clone(), STORE, "Chain", "Budget"]
+    let opts = std.sys.SpawnOptions { stdin:.Pipe, stdout:.Capture, stderr:.Inherit, own_group:true, reset_sigpipe:true }
+    let child = std.sys.spawn_io(cmd, opts)?
+    let output = std.bytes.Bytes.new()
+    try {
+        child.write_all("$INIT\n$READY\n$SET_CALL\n")?
+        child.close_stdin()
+        while child.read_stdout_within(mut output, 10_000_000_000)? != 0 {}
+    } catch {
+        e => { child.abort(); fail e }
+    }
+    let answer = tool_result("1", reply.trim(), false)
+    ensure(child.wait()? == .Code { code:0 } && output.to_str()?.ends_with("\n$answer\n"), "study_stdio")?
+}
+
+priv fn cli_keys() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    [file_key(BIN)?, file_key("$PACK_TOOLS/blood-lean")?, file_key("$PACK_TOOLS/blood-lean-10")?]
+}
+
+pub fn packed_study(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, leaner.KernelError, Failure } {
+    if args.len() == 4 && args[0] == "visit" { return recheck_visit(args[1], std.num.parse_u64(args[2]) ?? 0, args[3])? }
+    if args.len() == 2 && args[0] == "table" {
+        let data = std.sys.Fs.read_regular_bounded_nofollow(args[1], 262144)?
+        return support_table(std.json.decode<SupportStudy>(std.text.from_utf8_lossy(data.view_of()))?)?
+    }
+    ensure(args.len() == 2 && args[0] == "run", "study_args")?
+    let result = SupportStudy {
+        base_sha256:source_key()?, harness_sha256:harness_key()?,
+        native_sha256:file_key("$PACK_TOOLS/native")?, packed_sha256:file_key("$PACK_TOOLS/variant")?,
+        lean_sha256:file_key(REF)?, cli_sha256:cli_keys()?, blood:invoke(".tools/blood/blood", ["--version"], 0)?.trim(),
+        lean:invoke("lean", ["--version"], 0)?.trim(), cpu:invoke("sysctl", ["-n","machdep.cpu.brand_string"], 0)?.trim(),
+        os:invoke("sw_vers", ["-productVersion"], 0)?.trim(), groups:[]
+    }
+    for m in ["Chain","Budget"] { result.groups.push(run_group(m, args[1])?) }
+    for b in [BIN, "$PACK_TOOLS/blood-lean", "$PACK_TOOLS/blood-lean-10"] {
+        let reply = invoke(b, ["compare-scope", args[1].clone(), STORE, "Chain", "Budget"], 0)?
+        field_is(reply, "status", "verified")?
+        let cursor = std.json.Cursor.new(reply)
+        ensure(cursor.field("pairs")?.as_u64()? == 2 && cursor.field("roots")?.as_u64()? == result.groups[0].roots + result.groups[1].roots, "study_scope")?
+        result.cli_checks += 1
+        check_stdio(b, args[1], reply)?
+        result.mcp_checks += 1
+    }
+    ensure(result.cli_sha256 == cli_keys()?, "study_changed")?
+    ensure(result.native_sha256 == file_key("$PACK_TOOLS/native")? && result.packed_sha256 == file_key("$PACK_TOOLS/variant")? &&
+        result.lean_sha256 == file_key(REF)?, "study_build")?
+    let _ = support_table(result)?
+    std.json.encode(result)
+}

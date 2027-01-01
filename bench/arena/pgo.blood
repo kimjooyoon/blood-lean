@@ -72,11 +72,11 @@ priv fn summarize_profile(mut row: ProfileCost) fails { Failure } {
     }
 }
 
-priv fn profile_pair(file: str, task: ArenaCase) -> ProfilePair
+priv fn profile_pair(file: str, task: ArenaCase, packed: bool) -> ProfilePair
     needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, Failure } {
     let native = new_profile(arena_exe("blood-lean")?, "blood-lean")?
-    let trained = new_profile(PGO_EXE, "blood-lean-pgo")?
-    ensure(native.sha256 != trained.sha256 && task.sha256 != file_key(PGO_TRAIN)?, "profile_inputs")?
+    let trained = if packed { new_profile(PACK_EXE, "blood-lean-packed")? } else { new_profile(PGO_EXE, "blood-lean-pgo")? }
+    ensure(native.sha256 != trained.sha256 && (packed || task.sha256 != file_key(PGO_TRAIN)?), "profile_inputs")?
     for i in 0..ARENA_ROUNDS {
         if i % 2 == 0 {
             profile_round(mut native, file)?
@@ -98,35 +98,40 @@ pub fn arena_pgo_table(file: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, 65536)?
     let study = std.json.decode<ProfileReplay>(std.text.from_utf8_lossy(bytes.view_of()))?
+    ensure(!study.official && study.training == PGO_TRAIN && study.training_sha256.len() == 64, "profile_training")?
+    render_pairs(study.replay, study.trials, study.training_sha256, "pgo", PGO_EXE)?
+}
+
+priv fn render_pairs(replay: MergedReplay, trials: Vec<ProfilePair>, key: str, label: str, exe: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let saved = std.json.decode<MergedReplay>(std.sys.Fs.read_text("bench/arena/replay-merged.json")?)?
     let baseline = saved.base.local_binary_sha256.clone()
-    let trained = study.replay.base.local_binary_sha256
-    ensure(!study.official && !saved.official && saved.local_correct == saved.labeled && saved.labeled == 505 &&
+    let trained = replay.base.local_binary_sha256
+    ensure(!replay.official && !saved.official && saved.local_correct == saved.labeled && saved.labeled == 505 &&
         saved.processes == 2 * saved.labeled && saved.base.local_source_sha256 == source_key()? &&
-        trained.len() == 64 && baseline.len() == 64 && trained != baseline &&
-        study.training == PGO_TRAIN && study.training_sha256.len() == 64, "profile_source")?
-    saved.base.scope = "replay-pgo"
+        trained.len() == 64 && baseline.len() == 64 && trained != baseline, "profile_source")?
+    saved.base.scope = "replay-$label"
     saved.base.local_binary_sha256 = trained.clone()
-    ensure(std.json.encode(study.replay) == std.json.encode(saved), "profile_replay")?
+    ensure(std.json.encode(replay) == std.json.encode(saved), "profile_replay")?
     let board = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
-    let out = "suite\tnative_retired\tpgo_retired\tnative_ns\tpgo_ns\tnative_rss\tpgo_rss\tnative_peak\tpgo_peak\n"
+    let out = "suite\tnative_retired\t${label}_retired\tnative_ns\t${label}_ns\tnative_rss\t${label}_rss\tnative_peak\t${label}_peak\n"
     let n = 0u64
     for t in board.missing {
         if t.size <= 1_000_000_000 { continue }
-        ensure(n < study.trials.len(), "profile_missing")?
-        let p = study.trials[n]
+        ensure(n < trials.len(), "profile_missing")?
+        let p = trials[n]
         let a = p.native.clone()
         let b = p.trained.clone()
         summarize_profile(mut a)?
         summarize_profile(mut b)?
-        ensure(p.input == t.name && p.sha256 == t.sha256 && p.sha256 != study.training_sha256 &&
-            a.sha256 == baseline && b.sha256 == trained && a.exe == arena_exe("blood-lean")? && b.exe == PGO_EXE &&
-            a.samples.checker == "blood-lean" && b.samples.checker == "blood-lean-pgo" &&
+        ensure(p.input == t.name && p.sha256 == t.sha256 && p.sha256 != key &&
+            a.sha256 == baseline && b.sha256 == trained && a.exe == arena_exe("blood-lean")? && b.exe == exe &&
+            a.samples.checker == "blood-lean" && b.samples.checker == "blood-lean-$label" &&
             p.retired_ratio == a.retired.to_f64()/b.retired.to_f64() && p.wall_ratio == a.wall_ns.to_f64()/b.wall_ns.to_f64() &&
             std.json.encode(a) == std.json.encode(p.native) && std.json.encode(b) == std.json.encode(p.trained), "profile_pair")?
         out.push("${p.input}\t${a.retired}\t${b.retired}\t${a.wall_ns}\t${b.wall_ns}\t${a.max_rss_bytes}\t${b.max_rss_bytes}\t${a.peak_bytes}\t${b.peak_bytes}\n")
         n += 1
     }
-    ensure(n == study.trials.len() && n > 0, "profile_count")?
+    ensure(n == trials.len() && n > 0, "profile_count")?
     out
 }
