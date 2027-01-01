@@ -10,6 +10,7 @@ struct CiInput {
     instructions: u64 = 0,
     rss: u64 = 0,
     wall_ns: u64 = 0,
+    cpu_ns: u64 = 0,
 }
 
 struct CiRun {
@@ -62,7 +63,7 @@ struct CiDelta {
     cases: Vec<CiMatch> = [],
 }
 
-priv fn ci_load(file: str, rev: str, run: str, head: str) -> CiRun
+priv fn ci_load(file: str, rev: str, run: str, head: str, full: bool = false) -> CiRun
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow(file, 67108864)?
     let cursor = std.json.Cursor.new(bytes.view_of())
@@ -87,7 +88,7 @@ priv fn ci_load(file: str, rev: str, run: str, head: str) -> CiRun
         let .Some(item) = tests.next_elem()? else { break }
         let name = item.field("name")?.as_str()?
         let label = item.field("outcome")?.as_str()?
-        ensure(!name.is_empty() && name != "mathlib" && !data.by_name.contains(name) &&
+        ensure(!name.is_empty() && (full || name != "mathlib") && !data.by_name.contains(name) &&
             (label == "accept" || label == "reject" || label == "either"), "ci_test")?
         let flag = if item.get_field("compare-perf")? is .Some(x) { x.as_bool()? } else { false }
         let compare = flag && label != "either"
@@ -116,6 +117,11 @@ priv fn ci_load(file: str, rev: str, run: str, head: str) -> CiRun
             if data.rows[i].compare {
                 data.rows[i].instructions = item.field("instructions")?.as_u64()?
                 data.rows[i].rss = item.field("max_rss")?.as_u64()?
+                if full {
+                    let cpu = item.field("cpu_time")?.as_f64()?
+                    ensure(cpu > 0.0 && cpu < 86400.0, "ci_cpu")?
+                    data.rows[i].cpu_ns = (cpu * 1000000000.0 + 0.5).to_u64()
+                }
                 let wall = item.field("wall_time")?.as_f64()?
                 ensure(wall > 0.0 && wall < 86400.0, "ci_time")?
                 data.rows[i].wall_ns = (wall * 1000000000.0 + 0.5).to_u64()
@@ -138,7 +144,7 @@ priv fn ci_totals(mut d: CiDelta) fails { Failure } {
     d.old_peak_rss = 0
     d.new_peak_rss = 0
     for p in d.cases {
-        ensure(seen.insert(p.name.clone()) && !p.name.is_empty() && p.name != "mathlib" && round_sha(p.sha256) &&
+        ensure(seen.insert(p.name.clone()) && !p.name.is_empty() && (d.mathlib || p.name != "mathlib") && round_sha(p.sha256) &&
             (p.expected == "accept" || p.expected == "reject") && p.before > 0 && p.after > 0 &&
             p.before < 10_000_000_000_000 && p.after < 10_000_000_000_000 &&
             p.old_ns > 0 && p.old_ns < 86_400_000_000_000 && p.new_ns > 0 && p.new_ns < 86_400_000_000_000 &&
@@ -161,7 +167,12 @@ pub fn ci_compare(left: str, right: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
     let a = ci_load(left, PR691_REV, "53131220544", "8d0b497a98d91b40ba71fb0e98c228df25f7feee")?
     let b = ci_load(right, PR695_REV, "53209666777", "7e34c3bcf0b3941dbc5e5cbfb520c96dc46b3ce5")?
-    let delta = CiDelta { runs:["53131220544","53209666777"],
+    ci_pairs(a, b, "53131220544", "53209666777", false)?
+}
+
+priv fn ci_pairs(a: CiRun, b: CiRun, first: str, second: str, full: bool) -> str fails { Failure } {
+    let delta = CiDelta { runs:[first.clone(),second.clone()], mathlib:full,
+        stage:if full { "push" } else { "pull_request" },
         results_sha256:[a.digest.clone(), b.digest.clone()], labeled:[a.labeled, b.labeled],
         correct:[a.correct, b.correct], declined:[a.declined, b.declined], perf:[a.perf, b.perf] }
     for row in a.rows {
@@ -176,25 +187,124 @@ pub fn ci_compare(left: str, right: str) -> str
             old_rss:row.rss, new_rss:right_row.rss })
     }
     ci_totals(mut delta)?
+    if full {
+        ensure(delta.same_input == a.perf && a.perf == b.perf && a.perf == 60, "ci_merged_inputs")?
+        let has_mathlib = false
+        for row in delta.cases { if row.name == "mathlib" { has_mathlib = true } }
+        ensure(has_mathlib, "ci_mathlib")?
+    }
     "${std.json.encode(delta)}\n"
 }
 
-pub fn ci_table(file: str) -> str
+pub fn ci_table(file: str, full: bool = false, key: str = "") -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
     let raw = std.sys.Fs.read_regular_bounded_nofollow(file, 131072)?
     let d = std.json.decode<CiDelta>(std.text.from_utf8_lossy(raw.view_of()))?
-    ensure(d.baseline == PR691_REV && d.candidate == PR695_REV && !d.mathlib && d.stage == "pull_request" &&
-        d.runs.len() == 2 && d.runs[0] == "53131220544" && d.runs[1] == "53209666777" &&
+    let kind = if full { "push" } else { "pull_request" }
+    let a = if full { FIRST_SITE } else { "53131220544" }
+    let b = if full { SECOND_SITE } else { "53209666777" }
+    ensure(d.baseline == PR691_REV && d.candidate == PR695_REV && d.mathlib == full && d.stage == kind &&
+        d.runs.len() == 2 && d.runs[0] == a && d.runs[1] == b &&
         d.results_sha256.len() == 2 && d.labeled.len() == 2 && d.correct.len() == 2 &&
         d.declined.len() == 2 && d.perf.len() == 2 && d.matched > 0 && d.matched <= d.same_input, "ci_scope")?
     for i in 0..2 {
         ensure(round_sha(d.results_sha256[i]) && d.correct[i] <= d.labeled[i] &&
             d.declined[i] <= d.labeled[i] - d.correct[i] && d.same_input <= d.perf[i] && d.perf[i] <= d.labeled[i], "ci_counts")?
     }
+    if full {
+        let lib = false
+        for row in d.cases { if row.name == "mathlib" { lib = true } }
+        ensure(lib && d.perf[0] == 60 && d.perf[1] == 60 && d.same_input == 60 &&
+            d.labeled[0] == 505 && d.labeled[1] == 505 && d.results_sha256[0] == FIRST_SITE_SHA &&
+            d.results_sha256[1] == SECOND_SITE_SHA && d.matched == 60,
+            "ci_publication")?
+    }
     ci_totals(mut d)?
     ensure("${std.json.encode(d)}\n" == std.text.from_utf8_lossy(raw.view_of()), "ci_summary")?
+    if !key.is_empty() {
+        for p in d.cases {
+            if p.name != key { continue }
+            let speed = p.old_ns.to_f64() / p.new_ns.to_f64()
+            let work = p.before.to_f64() / p.after.to_f64()
+            let mem = p.new_rss.to_f64() / p.old_rss.to_f64()
+            let row = "case\told_ns\tnew_ns\twall_x\told_instructions\tnew_instructions\tinst_x\told_rss\tnew_rss\trss_ratio\n"
+            row.push("$key\t${p.old_ns}\t${p.new_ns}\t$speed\t${p.before}\t${p.after}\t$work\t${p.old_rss}\t${p.new_rss}\t$mem\n")
+            return row
+        }
+        fail Failure { label:"ci_key" }
+    }
     let out = "pr\tlabeled\tcorrect\tdeclined\tmatched\tinstructions\twall_ns\tpeak_rss_bytes\tinstructions_x\twall_x\trss_new_over_old\n"
     out.push("691\t${d.labeled[0]}\t${d.correct[0]}\t${d.declined[0]}\t${d.matched}\t${d.old_instructions}\t${d.old_wall_ns}\t${d.old_peak_rss}\t1\t1\t1\n")
     out.push("695\t${d.labeled[1]}\t${d.correct[1]}\t${d.declined[1]}\t${d.matched}\t${d.new_instructions}\t${d.new_wall_ns}\t${d.new_peak_rss}\t${d.instructions_x}\t${d.wall_x}\t${d.rss_new_over_old}\n")
+    move out
+}
+
+const SECOND_SITE_SHA: str = "031d7ac522f91fbb2166808b449f55f468dceb4210bd21064b5db648a9fc489f"
+const FIRST_SITE_SHA: str = "acaaedf0b1f82862354e4713ed33e43f35bcd92cc2b12670b6b526d64e76cfae"
+const FIRST_SITE: str = "53167043392"
+const SECOND_SITE: str = "53213064416"
+
+priv fn ci_initial(file: str) -> CiRun
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let result = ci_load(file,PR691_REV,FIRST_SITE,"c6685e8bb0e1c6d368d36708b14fcda440ec6b01",true)?
+    ensure(result.digest == FIRST_SITE_SHA &&
+        result.labeled == 505 && result.correct == 504 && result.declined == 1 && result.perf == 60, "ci_initial")?
+    move result
+}
+
+pub fn ci_site(left: str, right: str, cpu: bool = false) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let a = ci_initial(left)?
+    let b = ci_load(right,PR695_REV,SECOND_SITE,"77a2c2e208878e467a8708dfec2bdbb45a063dec",true)?
+    ensure(b.digest == SECOND_SITE_SHA && b.labeled == a.labeled && b.rows.len() == a.rows.len(), "ci_merged_scope")?
+    for x in a.rows {
+        let .Some(i) = b.by_name.lookup(x.name) else { fail Failure { label:"ci_merged_gap" } }
+        ensure(x.expected == b.rows[i].expected && x.sha256 == b.rows[i].sha256, "ci_merged_digest")?
+    }
+    let comparison = ci_pairs(a,b,FIRST_SITE,SECOND_SITE,true)?
+    if cpu { return site_clock(a,b,std.json.decode<CiDelta>(comparison)?)? }
+    move comparison
+}
+
+pub fn ci_site_control(file: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let a = ci_initial(file)?
+    let identity = std.json.decode<CiDelta>(ci_pairs(a,a,FIRST_SITE,FIRST_SITE,true)?)?
+    ensure(identity.matched == 60 && identity.wins == 0 && identity.instructions_x == 1.0 &&
+        identity.wall_x == 1.0 && identity.rss_new_over_old == 1.0, "ci_self")?
+    "${identity.matched}\t${identity.old_instructions}\t${identity.old_wall_ns}\t${identity.old_peak_rss}\n"
+}
+
+priv fn site_clock(a: CiRun, b: CiRun, d: CiDelta) -> str fails { Failure } {
+    let out = "scope\tmatched\twall_wins\tinstruction_wins\trss_wins\told_cpu_ns\tnew_cpu_ns\told_inst_per_ns\tnew_inst_per_ns\told_cpu_over_wall\tnew_cpu_over_wall\n"
+    for scope in ["mathlib","all"] {
+        let matched = 0u64
+        let elapsed = 0u64
+        let work = 0u64
+        let rss = 0u64
+        let cpu = [0u64,0u64]
+        let retired = [0u64,0u64]
+        let wall = [0u64,0u64]
+        for row in d.cases {
+            if scope != "all" && row.name != scope { continue }
+            let .Some(i) = a.by_name.lookup(row.name) else { fail Failure { label:"ci_old_test" } }
+            let .Some(j) = b.by_name.lookup(row.name) else { fail Failure { label:"ci_new_test" } }
+            cpu[0] += a.rows[i].cpu_ns
+            cpu[1] += b.rows[j].cpu_ns
+            retired[0] += row.before
+            retired[1] += row.after
+            wall[0] += row.old_ns
+            wall[1] += row.new_ns
+            if row.new_ns < row.old_ns { elapsed += 1 }
+            if row.after < row.before { work += 1 }
+            if row.new_rss < row.old_rss { rss += 1 }
+            matched += 1
+        }
+        ensure(matched == (if scope == "all" { 60u64 } else { 1u64 }) && cpu[0] > 0 && cpu[1] > 0, "ci_batch")?
+        out.push("$scope\t$matched\t$elapsed\t$work\t$rss\t${cpu[0]}\t${cpu[1]}")
+        for n in 0..2 { out.push("\t${retired[n].to_f64()/cpu[n].to_f64()}") }
+        for n in 0..2 { out.push("\t${cpu[n].to_f64()/wall[n].to_f64()}") }
+        out.push("\n")
+    }
     move out
 }

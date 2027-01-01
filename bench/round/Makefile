@@ -51,3 +51,34 @@ verify-round-ci: $(RB)/compare
 	    rc=0; $(RB)/compare ci-table "$$tmp/bad" > "$$tmp/out" 2> "$$tmp/err" || rc=$$?; \
 	    test "$$rc" = 1; test ! -s "$$tmp/out"; grep -Eq '^ci_' "$$tmp/err"; \
 	done
+
+.PHONY: round-merged round-merged-table
+round-merged: $(RB)/compare
+	@sh $(RD)/merged.sh
+
+round-merged-table: $(RB)/compare
+	@$(RB)/compare merged-table "$${FILE:-$(RD)/merged.json}"
+
+.PHONY: round-merged-node round-merged-cpu verify-round-merged
+export KEY
+round-merged-node: $(RB)/compare
+	@$(RB)/compare merged-node "$${FILE:-$(RD)/merged.json}" "$${KEY:-mathlib}"
+
+round-merged-cpu: $(RB)/compare
+	@sh $(RD)/merged.sh merged-cpu
+
+verify-round-merged: $(RB)/compare
+	@set -eu; tmp=$$(mktemp -d $(RB)/site.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(RB)/compare merged-table $(RD)/merged.json > "$$tmp/rows"; cmp "$$tmp/rows" $(RD)/merged.tsv; \
+	$(RB)/compare merged-node $(RD)/merged.json mathlib > "$$tmp/math"; cmp "$$tmp/math" $(RD)/mathlib.tsv; \
+	if test -f $(RB)/site-53167043392.json && test -f $(RB)/site-53213064416.json; then \
+	    sh $(RD)/merged.sh > "$$tmp/replay"; cmp "$$tmp/replay" $(RD)/merged.json; \
+	    sh $(RD)/merged.sh merged-cpu > "$$tmp/speeds"; cmp "$$tmp/speeds" $(RD)/cpu.tsv; \
+	fi; \
+	for mutation in '.mathlib=false' '.stage="pull_request"' '.same_input=59' '.runs[0]=.runs[1]' \
+	        '.cases[0].new_ns+=1' '.cases[0].after=0' '.results_sha256[0]=.results_sha256[1]' \
+	        '(.cases[]|select(.name=="mathlib")|.name)="other"' '.correct[0]=9999' '.new_peak_rss=1'; do \
+	    jq -c "$$mutation" $(RD)/merged.json > "$$tmp/bad"; \
+	    rc=0; $(RB)/compare merged-table "$$tmp/bad" > "$$tmp/out" 2> "$$tmp/err" || rc=$$?; \
+	    test "$$rc" = 1; test ! -s "$$tmp/out"; grep -Eq '^ci_' "$$tmp/err"; \
+	done
