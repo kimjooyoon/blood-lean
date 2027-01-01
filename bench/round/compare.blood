@@ -1,0 +1,102 @@
+namespace blood_lean
+
+const ROUND_BASE: str = ".build/round/previous"
+const ROUND_TARGET: str = ".build/round/arena"
+
+priv fn round_digest(board: ArenaBoard, name: str) -> str fails { Failure } {
+    for t in board.missing {
+        if t.name == name { return t.sha256.clone() }
+    }
+    fail Failure { label:"unknown_input" }
+}
+
+priv fn round_trial(name: str, file: str, digest: str) -> ProfilePair
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
+    ensure(file_key(file)? == digest, "round_input")?
+    let native = new_profile(ROUND_BASE, "7dcca38378cc")?
+    let trained = new_profile(ROUND_TARGET, "pgo")?
+    ensure(native.sha256 != trained.sha256, "round_binary")?
+    for i in 0..ARENA_ROUNDS {
+        if i % 2 == 0 {
+            profile_round(mut native, file)?
+            profile_round(mut trained, file)?
+        } else {
+            profile_round(mut trained, file)?
+            profile_round(mut native, file)?
+        }
+    }
+    profile_summary(mut native)?
+    profile_summary(mut trained)?
+    ensure(file_key(file)? == digest, "round_changed")?
+    let retired_ratio = native.retired.to_f64() / trained.retired.to_f64()
+    let wall_ratio = native.wall_ns.to_f64() / trained.wall_ns.to_f64()
+    ProfilePair { input:name.clone(), sha256:digest.clone(), native:move native, trained:move trained, retired_ratio, wall_ratio }
+}
+
+priv fn round_sha(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..64 {
+        let b = s.byte(i)
+        if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') { return false }
+    }
+    true
+}
+
+priv fn round_row(mut p: ProfilePair, board: ArenaBoard, old: str, new_sha: str) -> str fails { Failure } {
+    ensure(p.sha256 == round_digest(board, p.input)? && p.native.exe == ROUND_BASE && p.trained.exe == ROUND_TARGET &&
+        p.native.sha256 == old && p.trained.sha256 == new_sha && old != new_sha && round_sha(old) && round_sha(new_sha),
+        "round_pin")?
+    ensure(p.native.samples.checker == "7dcca38378cc" && p.trained.samples.checker == "pgo", "round_checker")?
+    let before = std.json.encode(p)
+    summarize_profile(mut p.native)?
+    summarize_profile(mut p.trained)?
+    p.retired_ratio = p.native.retired.to_f64() / p.trained.retired.to_f64()
+    p.wall_ratio = p.native.wall_ns.to_f64() / p.trained.wall_ns.to_f64()
+    ensure(before == std.json.encode(p), "round_summary")?
+    "${p.input}\t${p.native.wall_ns}\t${p.trained.wall_ns}\t${p.wall_ratio}\t${p.native.retired}\t${p.trained.retired}\t${p.retired_ratio}\t${p.native.max_rss_bytes}\t${p.trained.max_rss_bytes}\t${p.native.peak_bytes}\t${p.trained.peak_bytes}\n"
+}
+
+pub fn round_cli(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let board = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
+    if args.len() == 3 && args[0] == "sample" {
+        let row = round_trial(args[1], args[2], round_digest(board, args[1])?)?
+        return "${std.json.encode(row)}\n"
+    }
+    ensure(args.len() == 2 && args[0] == "table", "round_args")?
+    let out = "input\told_ns\tnew_ns\twall_x\told_instructions\tnew_instructions\tinstruction_x\told_rss\tnew_rss\told_peak\tnew_peak\n"
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(args[1], 65536)?
+    let rows = std.json.decode<Vec<ProfilePair>>(std.text.from_utf8_lossy(raw.view_of()))?
+    let names: Vec<str> = ["cslib","navier-stokes-euler","cedar","con-leche"]
+    ensure(rows.len() == names.len(), "round_length")?
+    let a = rows[0].native.sha256.clone()
+    let b = rows[0].trained.sha256.clone()
+    let old_ns = 0u64
+    let new_ns = 0u64
+    let old_work = 0u64
+    let new_work = 0u64
+    let old_rss = 0u64
+    let new_rss = 0u64
+    let old_peak = 0u64
+    let new_peak = 0u64
+    for i in 0..names.len() {
+        ensure(rows[i].input == names[i], "round_order")?
+        out.push(round_row(mut rows[i], board, a, b)?)
+        let l = rows[i].native
+        let r = rows[i].trained
+        ensure(l.wall_ns < 180_000_000_000 && r.wall_ns < 180_000_000_000 &&
+               l.retired < 10_000_000_000_000 && r.retired < 10_000_000_000_000, "round_bounds")?
+        old_ns += l.wall_ns
+        new_ns += r.wall_ns
+        old_work += l.retired
+        new_work += r.retired
+        old_rss = std.num.max(old_rss, l.max_rss_bytes)
+        new_rss = std.num.max(new_rss, r.max_rss_bytes)
+        old_peak = std.num.max(old_peak, l.peak_bytes)
+        new_peak = std.num.max(new_peak, r.peak_bytes)
+    }
+    let wall_x = old_ns.to_f64() / new_ns.to_f64()
+    let work_x = old_work.to_f64() / new_work.to_f64()
+    out.push("combined\t$old_ns\t$new_ns\t$wall_x\t$old_work\t$new_work\t$work_x\t$old_rss\t$new_rss\t$old_peak\t$new_peak\n")
+    move out
+}
