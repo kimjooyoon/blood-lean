@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "revision": "c2e6b5f5de9ea27424591f2b6e894c73b0738aa9",
-  "src_sha256": "14749350b17af08f76ba30cf34bbb0cd1233545e213b0d53e9fa7c4721adcd34",
+  "revision": "97ee19d694df1290fd618dc9e6523fe9d5cc5216",
+  "src_sha256": "683c00af7c2ab51e8d86586bc67d41fec3bb704b12c107f44ade8d8cba8fad60",
   "lean": "4.34.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
   "cpu": "Apple M4",
@@ -27,38 +27,38 @@
   "samples": {
     "steps": {
       "wall_s": [0.18,0.18,0.18,0.18,0.18],
-      "peak_rss_bytes": [56754176,56279040,55443456,56180736,56164352],
+      "peak_rss_bytes": [56164352,55787520,55656448,56344576,57393152],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Steps.lean steps",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 4.87,
-        "peak_rss_bytes": 903905280
+        "wall_s": 6.55,
+        "peak_rss_bytes": 902692864
       }
     },
     "golden": {
-      "wall_s": [0.12,0.12,0.12,0.13,0.12],
-      "peak_rss_bytes": [52494336,52592640,52494336,53723136,52674560],
+      "wall_s": [0.11,0.11,0.11,0.11,0.12],
+      "peak_rss_bytes": [52396032,52363264,52543488,52396032,52363264],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Golden.lean golden",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 6.06,
-        "peak_rss_bytes": 1600749568
+        "wall_s": 6.19,
+        "peak_rss_bytes": 1600733184
       }
     },
     "surface": {
-      "wall_s": [0.45,0.45,0.46,0.46,0.45],
-      "peak_rss_bytes": [64438272,65273856,67223552,69337088,65437696],
+      "wall_s": [0.45,0.45,0.45,0.45,0.45],
+      "peak_rss_bytes": [66879488,67960832,64421888,65011712,64520192],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Surface.lean surface",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 11.98,
-        "peak_rss_bytes": 1360035840
+        "wall_s": 12.07,
+        "peak_rss_bytes": 1359233024
       }
     }
   },
@@ -146,6 +146,10 @@
       "https://github.com/querygraph/blean/blob/bccef604228d471ac95bc7340c908374f130a11d/kernel/check.blood",
       "https://github.com/junhoyeo/loeb/blob/73ab577d5982d5a8474b0d9732b187a49398bfa4/kernel/check.blood",
       "https://github.com/CarterT27/leaner-public/blob/7b656ced26a41915cd0eadff3c23afc8c1c6c947/src/check.blood"
+    ],
+    "recursor": [
+      "https://github.com/leanprover/lean4/blob/v4.34.1/src/Lean/Replay.lean",
+      "https://github.com/leanprover/lean4/blob/v4.34.1/src/kernel/inductive.cpp"
     ]
   },
   "table_comparison": {
@@ -156,12 +160,12 @@
     "scope": "same input and fresh process, byte-identical JSON checks, no make overhead",
     "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
     "default": {
-      "wall_s": [0.54,0.53,0.55,0.53,0.52],
-      "peak_rss_bytes": [110723072,112590848,119177216,109527040,111673344]
+      "wall_s": [0.53,0.52,0.52,0.51,0.52],
+      "peak_rss_bytes": [113704960,110477312,109576192,110903296,109969408]
     },
     "compact": {
-      "wall_s": [0.39,0.38,0.38,0.39,0.38],
-      "peak_rss_bytes": [68337664,66355200,67928064,68190208,67502080]
+      "wall_s": [0.38,0.38,0.38,0.39,0.39],
+      "peak_rss_bytes": [65126400,64536576,67387392,67911680,64159744]
     }
   },
   "memo_comparison": {
@@ -411,13 +415,13 @@
       "cache": "Lean data prepared once, fresh Blood comparison of pinned ordered kinds and parents with inventory and irredundancy checks",
       "rounds": 5,
       "wall_s": [0.01,0.01,0.01,0.01,0.01],
-      "peak_rss_bytes": [2965504,2965504,2965504,2965504,2965504],
+      "peak_rss_bytes": [2998272,2998272,2998272,2998272,2998272],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/fixtures/categories.ndjson categories",
         "rounds": 1,
         "same_digests": true,
-        "wall_s": 0.27,
-        "peak_rss_bytes": 399540224
+        "wall_s": 2.99,
+        "peak_rss_bytes": 395034624
       }
     },
     "by_category": [
@@ -671,9 +675,11 @@
         "category-list": 320,
         "wtn": 517,
         "steps": 607,
-        "semantics": 678,
+        "semantics": 687,
         "contexts": 549,
-        "implementations": 574
+        "implementations": 574,
+        "blocks": 616,
+        "arena": 581
       },
       "disagreements": 0
     },
@@ -691,22 +697,135 @@
     "samples": {
       "semantics": {
         "data": "bench/semantics.json (first three samples)",
-        "wall_s": [1.4,1.39,1.45],
-        "peak_rss_bytes": [72515584,72548352,72548352],
+        "wall_s": [1.35,1.33,1.4],
+        "peak_rss_bytes": [72417280,72417280,79364096],
         "identical_runs": 3
       },
       "semantics-wtn": {
         "data": "bench/semantics.json",
-        "wall_s": [2.68,2.9,2.81],
-        "peak_rss_bytes": [74776576,78430208,74268672],
+        "wall_s": [2.72,2.6,2.52],
+        "peak_rss_bytes": [75104256,74235904,74268672],
         "identical_runs": 3
       },
       "contexts": {
         "data": "bench/contexts.json",
-        "wall_s": [5.87,5.57,5.4],
-        "peak_rss_bytes": [137052160,139444224,131645440],
+        "wall_s": [5.25,5.29,5.15],
+        "peak_rss_bytes": [127172608,130252800,126255104],
         "identical_runs": 3
       }
+    }
+  },
+  "inductive_rechecks": {
+    "reference": "Lean 4.34.1 addDeclCore plus generated inductive, constructor and recursor records",
+    "inputs": "tests/fixtures/blocks.json",
+    "evidence": [
+      "bench/conformance.json#blocks",
+      "bench/blocks.json"
+    ],
+    "counting": "once per module and trial key. Shared mini suite counted once. Dependency prefixes overlap across modules.",
+    "counts": {
+      "groups": 680,
+      "trials": 16845,
+      "matched": 16845,
+      "accepted": 1373,
+      "alpha": 693,
+      "rejected": 15472,
+      "kernel": 1561,
+      "derived": 13911,
+      "parser": 879,
+      "order": 128
+    },
+    "subsets": {
+      "accepted": [
+        "alpha"
+      ],
+      "derived": [
+        "parser",
+        "order"
+      ],
+      "rejected": [
+        "kernel",
+        "derived"
+      ]
+    },
+    "timing": "/usr/bin/time -l make -s {target}, fresh oracle and fresh parser per trial, cached exports, macOS",
+    "timings": {
+      "blocks": {
+        "wall_s": [0.17,0.17,0.16],
+        "peak_rss_bytes": [39583744,39600128,39583744],
+        "identical_runs": 3
+      },
+      "blocks-wtn": {
+        "wall_s": [6.71,6.82,6.6],
+        "peak_rss_bytes": [130301952,132562944,131055616],
+        "identical_runs": 3
+      }
+    },
+    "regression": {
+      "change": "Reject permutations of recursor equations even when the unordered equations match. Match rule i directly to constructor i after checking both counts.",
+      "control": "instrumented Blood opt 1, same ordered oracle rows, one fresh check for each, every difference was a reversed rule list accepted by the older checker",
+      "baseline": "d8427a895591362c2cfdaeca0ba46370e4c71bfc",
+      "baseline_vendor_sha256": "69f68afa1a78b19636129337b2c2ad109448c4c4aa5867beaeda2b05c8f95d5f",
+      "samples": [
+        {
+          "module": "blocks",
+          "trials": 387,
+          "before_mismatches": 9,
+          "after_mismatches": 0,
+          "before_verdict_sha256": "7c0b49de62836c4a8d08fd7b27df6379cb0da7b99214e395611646c06f87fa13",
+          "after_verdict_sha256": "cb505d448d8461e0d448a80c7ca2ada8716df475bde5bb03a498c7e2847f11ab"
+        },
+        {
+          "module": "golden",
+          "trials": 3091,
+          "before_mismatches": 22,
+          "after_mismatches": 0,
+          "before_verdict_sha256": "29760d1d91bcae5d93b8d537e4d8a26968ff055c0e6ef5802fa9b7a6422be688",
+          "after_verdict_sha256": "dcca55ab5b7601b0180f4859cf9165e20b614c836ee00e1789296b5a129ae4a7"
+        },
+        {
+          "module": "surface",
+          "trials": 5608,
+          "before_mismatches": 37,
+          "after_mismatches": 0,
+          "before_verdict_sha256": "a2a540937a53bd0008249ddc985ee9db70d24bd18ffbb0ab6044a23d6cbcb200",
+          "after_verdict_sha256": "bb57f021c1f4040e2a40561da28440adcce1fb9523a5eb5966c218afa09f6771"
+        },
+        {
+          "module": "step-tests",
+          "trials": 3791,
+          "before_mismatches": 26,
+          "after_mismatches": 0,
+          "before_verdict_sha256": "3a0dd1be53f1290581a4996f15f07c944abf629e60c22947da84dba1315ac79e",
+          "after_verdict_sha256": "20b652f7ae8f074af853ed128f45430ab12bb6ecf3bad3ef78b0593e17e180a9"
+        },
+        {
+          "module": "Chain",
+          "trials": 2120,
+          "before_mismatches": 19,
+          "after_mismatches": 0,
+          "before_verdict_sha256": "0062783d120afad81f47314b82f4c9f497db310325be27162aa03307cf255b38",
+          "after_verdict_sha256": "c98b0e4734490531260f01574ae9ba5392fffa11b0c36fd6685cc470df3375b4"
+        },
+        {
+          "module": "Budget",
+          "trials": 1848,
+          "before_mismatches": 15,
+          "after_mismatches": 0,
+          "before_verdict_sha256": "44fc75549c77f84f6b10aa521b435e938ec7d540b00e0b8fb7d2eafcb6d2e4cc",
+          "after_verdict_sha256": "f3b80cad441fa807395c7f08ab7111ae6d287555952a21a7c45e8c360858bb1e"
+        }
+      ]
+    },
+    "universal_equivalence": "unproved",
+    "agent": {
+      "argv": "make -s block-list OFFSET={offset}",
+      "unit": "make -s block QUERY={id}",
+      "ids": 387,
+      "pages": 65,
+      "order": "same as the pinned oracle",
+      "max_page_bytes_excluding_lf": 247,
+      "trials_per_page": 6
     }
   }
 }

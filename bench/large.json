@@ -1,0 +1,94 @@
+{
+  "v": 1,
+  "src_sha256": "683c00af7c2ab51e8d86586bc67d41fec3bb704b12c107f44ade8d8cba8fad60",
+  "cpu": "Apple M4",
+  "macos": "27.3.1",
+  "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
+  "ram_bytes": 17179869184,
+  "before": "d8427a895591362c2cfdaeca0ba46370e4c71bfc",
+  "after": "97ee19d694df1290fd618dc9e6523fe9d5cc5216",
+  "command": "/usr/bin/time -l .build/blood-lean-lab library FILE.ndjson SUMMARY.roots",
+  "generate": "env -u LEAN_PATH .lake/build/bin/blood-lean-export --library MODULE SUMMARY > FILE.ndjson",
+  "scope": "macOS, process startup, parsing, whole kernel, index and all root lookups, process teardown, warm filesystem, fresh checker process, no proof cache",
+  "unit": "peak resident bytes and local retired instructions per process. Excludes export. Separate from WTN kernel ratio and Arena.",
+  "statistic": "median over six rounds per build, before first in odd rounds, after first in even rounds",
+  "changes": [
+    "above 128 MiB use streaming reads of at most 4 MiB with 7/8 initial estimate",
+    "initial parallel tables sized for at most 1048576 expressions per environment with normal growth",
+    "ordered recursor rules"
+  ],
+  "samples": [
+    {
+      "module": "Init",
+      "bytes": 345120421,
+      "export_sha256": "5d4c4fd8bd5eb70d37de60733dda89261fa0644864e0d9b76fe6fde756df318b",
+      "names_sha256": "817a67177271cd4d25bc7a914925a86acef744f02cb0b9abb3fe2fc4b97bd12d",
+      "checked": 56787,
+      "roots": 45589,
+      "all_replies_equal": true,
+      "before": {
+        "wall_s": [1.3,1,0.91,1.25,1.14,1],
+        "rss_bytes": [1609793536,1770979328,1765605376,1765097472,1760935936,1760722944],
+        "retired_instructions": [13305523453,12713267514,12620264466,12854418596,12845859114,12834308046]
+      },
+      "after": {
+        "wall_s": [0.85,0.93,0.85,0.86,0.99,0.92],
+        "rss_bytes": [966524928,939032576,948961280,954810368,952958976,969293824],
+        "retired_instructions": [12477344040,12493019952,12510939578,12534618672,12629478002,12589851508]
+      },
+      "median_reduction_pct": {
+        "rss": 45.89,
+        "retired_instructions": 2.47,
+        "wall": 16.82
+      }
+    },
+    {
+      "module": "Std",
+      "bytes": 329065616,
+      "export_sha256": "4bd423f00ba905a0c67fb080bf47e05424f010d4b007c65394ed08618a737b4b",
+      "names_sha256": "5b7d5be6fe34152f9f22f0aebbc46648616eab163c6bd9986cf91fb7a09edc2d",
+      "checked": 55981,
+      "roots": 34804,
+      "all_replies_equal": true,
+      "before": {
+        "wall_s": [0.87,0.8,0.75,0.81,0.73,0.73],
+        "rss_bytes": [1599799296,1596735488,1595228160,1380139008,1601994752,1595293696],
+        "retired_instructions": [10106895621,10128101938,9931684175,10183719672,9955328132,9904958541]
+      },
+      "after": {
+        "wall_s": [0.73,0.7,0.83,0.72,0.7,0.7],
+        "rss_bytes": [901447680,895549440,887619584,895172608,910950400,899006464],
+        "retired_instructions": [9870670331,9856250284,9875691665,9851297674,9886221415,9860852425]
+      },
+      "median_reduction_pct": {
+        "rss": 43.78,
+        "retired_instructions": 1.65,
+        "wall": 8.39
+      }
+    },
+    {
+      "module": "Lean",
+      "bytes": 144933805,
+      "export_sha256": "28739ebcdc1f39b9508c55a48f037c75dd9517063c4e54728f7ef5309f991076",
+      "names_sha256": "16199bf932206245d0fd3b3f73e06cdb4e558c6e8f046808555699aa60616c6f",
+      "checked": 44487,
+      "roots": 9416,
+      "all_replies_equal": true,
+      "before": {
+        "wall_s": [0.52,0.52,0.52,0.51,0.51,0.5],
+        "rss_bytes": [801865728,802848768,804716544,802996224,798998528,799326208],
+        "retired_instructions": [7055276210,7082086519,7085184669,7037752049,7041790548,7062544706]
+      },
+      "after": {
+        "wall_s": [0.5,0.53,0.51,0.54,0.51,0.48],
+        "rss_bytes": [437714944,441221120,435650560,434356224,439386112,438222848],
+        "retired_instructions": [6890138037,6906895955,6891307156,6903326099,6901081678,6880632426]
+      },
+      "median_reduction_pct": {
+        "rss": 45.41,
+        "retired_instructions": 2.31,
+        "wall": 0.97
+      }
+    }
+  ]
+}
