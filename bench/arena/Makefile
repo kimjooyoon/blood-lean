@@ -97,7 +97,17 @@ corpus: local-inputs peers $(STANDINGS)
 	    file="$$stage/results.json"; \
 	    curl -fsSL --retry 2 --max-time 90 --max-filesize 67108864 'https://arena.lean-lang.org/results.json' -o "$$file"; \
 	fi; \
-	$(STANDINGS) --corpus "$$file" "$${CORPUS_DIR:-.build/arena-extended}" "$$stage"; \
+	input=$${CORPUS_DIR:-.build/arena-extended}; \
+	if test -f "$$input/good/init.ndjson.gz"; then \
+	    mkdir -p "$$stage/inputs/good/perf"; \
+	    for module in init std perf/grind-ring-5 perf/unit-like-eta-fail; do \
+	        name="good/$$module.ndjson"; \
+	        gzip -dc "$$input/$$name.gz" > "$$stage/inputs/$$name"; \
+	        printf '%s\n' "$$name" >> "$$stage/inputs/list"; \
+	    done; \
+	    cmp "$$input/list" "$$stage/inputs/list"; input="$$stage/inputs"; \
+	fi; \
+	$(STANDINGS) --corpus "$$file" "$$input" "$$stage"; \
 	mv "$$stage"/corpus* $(OUT)/
 
 coverage: $(STANDINGS)

@@ -43,6 +43,7 @@ emit() (
     "$bin/lake" build Test >&2
     LEAN_ABORT_ON_PANIC=1 "$bin/lake" env "$bin/leanexport" Test "$@" > "$file"
     verify "$expected" "$file"
+    gzip -1 -n "$file"
     printf 'good/%s.ndjson\n' "$key" >>"$work/data/list"
 )
 emit init init_module 89512109e4dcd6d67cf85d24d91591ba2f07bbea42cea6886322f25e54ce71e7
