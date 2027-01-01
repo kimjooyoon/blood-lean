@@ -24,7 +24,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: schedule schedule-all schedule-case arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category frames memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: elimination schedule schedule-all schedule-case arena-local block block-list blocks blocks-public blocks-wtn contexts semantics semantics-wtn transfer corpus-checks links steps step categories category frames memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -116,6 +116,9 @@ categories: $(FAST) $(CATEGORIES)
 category: $(FAST) $(EXPORT)
 	$(FAST) category "$${QUERY}"
 
+elimination: $(LAB) $(EXPORT) $(REF)
+	$(LAB) elimination
+
 frames: $(FAST)
 	$(FAST) frames
 
@@ -192,7 +195,7 @@ endif
 syntax: $(FAST) $(GOLD) $(CATEGORIES)
 	$(FAST) syntax "$${CATEGORY}" "$${OFFSET}" "$${ROUTE}" "$${VIEW}"
 
-conformance: $(LAB) $(CATEGORIES) corpus-checks $(TUTORIAL) .build/arena-2026-09/sha256
+conformance: $(LAB) $(EXPORT) $(REF) $(CATEGORIES) corpus-checks $(TUTORIAL) .build/arena-2026-09/sha256
 	$(LAB) semantics public > .build/semantics-public.json
 	$(LAB) conformance > .build/conformance.json
 	cp .build/conformance.json bench/conformance.json
@@ -220,6 +223,7 @@ test: smoke $(CATEGORIES) corpus-checks $(TUTORIAL) export $(REF)
 	$(LAB) surface
 	$(LAB) steps
 	$(LAB) test
+	$(LAB) elimination
 	$(BIN) verify tests/Laws.lean BL.eliminate BL.round BL.negate
 	$(BIN) verify tests/Golden.lean Golden.branch.node 'Golden.«branch.node»' 'Golden.«증명 이름»' 'Golden.«123»'
 

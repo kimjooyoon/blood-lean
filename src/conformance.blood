@@ -197,6 +197,7 @@ priv fn conformance(tmp: str) -> str
     fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
     let memo = std.json.encode(leaner.audit_memo()?)
     let frames = std.json.encode(leaner.audit_frames()?)
+    let reductions = elimination(tmp)?
     let categories = check_categories(true)?
     let small = golden(true)?
     let snap = open_snapshot(ID_FILE)?
@@ -225,7 +226,7 @@ priv fn conformance(tmp: str) -> str
     for batch in batches { roots += batch.inventory.roots }
     let sources = check_sources(tmp, roots)?
     let head = r#"{"v":1,"library_source":"Lean 4.34.1 import Init, Std, Lean grouped by module owner including generated and private theorems","overlap":"dependency closures overlap, roots disjoint","reference":"ordered Kernel.Environment.addDeclCore, all declarations","arena_scope":"archived downloadable good/bad only, allow typed axioms, no sum across rounds","controls":["deep application type mismatch","restricted deployment axioms","typed name components","universe position","opaque boundary","CLI and MCP conversion","surface compact and default checks agree"],"pairs":"Lean addDeclCore with transplanted proof vs Blood definitional equality, directed, same snapshot, distinct arities excluded""#
-    "$head,\"src_sha256\":\"${source_key()?}\",\"blocks\":$blocks,\"memo\":$memo,\"frames\":$frames,\"categories\":${std.json.encode(categories)},\"category_links\":$links,\"golden\":$small,\"surface\":$extension,\"bv_check\":$cert,\"steps\":$steps,\"grind_bv_check\":$grind,\"source_witnesses\":$sources,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
+    "$head,\"src_sha256\":\"${source_key()?}\",\"blocks\":$blocks,\"memo\":$memo,\"frames\":$frames,\"elimination\":$reductions,\"categories\":${std.json.encode(categories)},\"category_links\":$links,\"golden\":$small,\"surface\":$extension,\"bv_check\":$cert,\"steps\":$steps,\"grind_bv_check\":$grind,\"source_witnesses\":$sources,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
 }
 
 @derive(std.Json)

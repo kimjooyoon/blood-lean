@@ -2,7 +2,7 @@ namespace blood_lean
 
 priv fn source_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let files: Vec<str> = ["ExportRoots.lean","KernelRef.lean","Makefile","lean-toolchain","package.blood",
-                           "tests/Blocks.lean",BLOCK_PINS,SCHEDULE_PINS,"tests/Golden.lean","tests/Surface.lean","tests/Steps.lean","tests/fixtures/steps.sha256","tests/fixtures/step_controls.ndjson",SEMANTIC_PINS,SURFACE_SPEC,CATEGORY_SPEC,DIAGNOSTICS,PARSER_SPEC,CERTIFICATE,"tests/fixtures/syntax.json",WITNESSES,"tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
+                           "tests/fixtures/Elimination.lean","tests/fixtures/Branches.lean","tests/Blocks.lean",BLOCK_PINS,SCHEDULE_PINS,"tests/Golden.lean","tests/Surface.lean","tests/Steps.lean","tests/fixtures/steps.sha256","tests/fixtures/step_controls.ndjson",SEMANTIC_PINS,SURFACE_SPEC,CATEGORY_SPEC,DIAGNOSTICS,PARSER_SPEC,CERTIFICATE,"tests/fixtures/syntax.json",WITNESSES,"tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
     for dir in ["src", "scripts"] {
         for entry in std.sys.Fs.list(dir)? {
             if !entry.hidden { files.push("$dir/${entry.name}") }
@@ -120,6 +120,9 @@ priv fn check_branches(branches: leaner.BranchAudit, decls: u64) -> bool {
     branches.declarations == decls && branches.eager.nodes > 0 && branches.lazy.nodes > 0
         && branches.eager.fallback == 0 && branches.lazy.fallback == 0 && shadow.fallback == 0
         && shadow.fired == shadow.compared && shadow.fired > 0 && shadow.skipped > 0
+        && shadow.projected == shadow.confirmed && shadow.projected > 0
+        && shadow.extended > 0 && shadow.extended <= shadow.fired && shadow.max_extra > 0 && shadow.max_extra <= 14
+        && shadow.inlined > 0 && shadow.inlined <= shadow.fired && shadow.ignored > 0
 }
 
 priv fn semantic_report(data: str, hash: str) -> str

@@ -1,0 +1,49 @@
+namespace blood_lean
+
+priv fn elimination(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, Failure, std.json.Bad, leaner.KernelError } {
+    let groups: Vec<Vec<str>> = [
+        ["Elim.left","Elim.falseTwo","Elim.falseCapture","Elim.passLink","Elim.stepOne","Elim.linkFst","Elim.treeFst","Elim.smallFirst","Elim.longFirst"],
+        ["Elim.middle","Elim.trueTwo","Elim.trueCapture","Elim.nilView","Elim.stepZero","Elim.stepBig","Elim.linkSnd","Elim.smallLast","Elim.longLast"],
+        ["Elim.right","Elim.nilAcc","Elim.linkView","Elim.nested","Elim.nilTail","Elim.treeSnd"],
+    ]
+    let file = "$tmp/Elimination.ndjson"
+    let manifest = "$tmp/Elimination.json"
+    let pack: Vec<str> = ["pack","tests/fixtures/Elimination.lean",file.clone()]
+    let roots = Vec.new<str>()
+    let labels = Vec.new<u64>()
+    for k in 0..groups.len() {
+        for root in groups[k] {
+            roots.push(root.clone())
+            pack.push(root.clone())
+            labels.push(k)
+        }
+    }
+    field_is(invoke(BIN, pack, 0)?, "status", "verified")?
+    std.sys.write_text(manifest, "{\"roots\":${std.json.encode(roots)}}")?
+    let raw = invoke(REF, ["--transfers",file.clone(),manifest], 0)?
+    let oracle = std.json.decode<PairOracle>(raw)?
+    let n = roots.len()
+    ensure(n == 24 && oracle.roots.len() == n && oracle.rows.len() == n, "elim_size")?
+    let sha = std.crypto.Sha256.new()
+    for i in 0..n {
+        ensure(roots[i] == oracle.roots[i] && oracle.rows[i].len() == n, "elim_order")?
+        for j in 0..n {
+            let expected = if labels[i] == labels[j] { '1' } else { '0' }
+            ensure(oracle.rows[i].byte(j) == expected, "elim_partition $i $j")?
+        }
+        sha.update("${oracle.rows[i]}\n")
+    }
+    let pin = TransferPin { module: "elimination", roots: n, accept: 198, reject: 378,
+        export_sha256: file_key(file)?, oracle_sha256: hex32(std.crypto.sha256(raw)), rows_sha256: hex32(sha.finish()) }
+    let snap = open_snapshot(file)?
+    let verdict = transfer_matrix(snap, pin, oracle, "", "")?
+    let score = std.json.Cursor.new(verdict).field("score")?
+    ensure(score.field("fast_attempted")?.as_u64()? == n*n && score.field("fast_accepted")?.as_u64()? == pin.accept, "elim_fast")?
+    let branches = leaner.audit_branches(snap.env, policy(1))?
+    ensure(check_branches(branches, snap.count) && branches.eager.nodes > branches.lazy.nodes
+           && branches.shadow.max_extra == 11 && branches.shadow.extended == 14
+           && branches.shadow.inlined == 14 && branches.shadow.projected == 3, "elim_coverage")?
+    "{\"transfers\":$verdict,\"branches\":${std.json.encode(branches)}}"
+}

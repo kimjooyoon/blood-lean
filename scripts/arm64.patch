@@ -489,49 +489,55 @@
 @@ -2990 +2957 @@
 -    let slot = hc_slot(key) & 8191
 +    let slot = hc_slot(key) & (MEMO_SLOTS - 1)
-@@ -3618 +3585 @@
+@@ -3608,0 +3576,2 @@
++    let field = h.rec_field(env, n.c, n)?
++    if field != HC_NO { return field }
+@@ -3618 +3587 @@
 -        let u = h.unfold(env, s)?
 +        let u = h.unfold(env, s, true)?
-@@ -4144 +4111 @@
+@@ -3619,0 +3589,2 @@
++        let direct = h.rec_field(env, u, n)?
++        if direct != HC_NO { return direct }
+@@ -4144 +4115 @@
 -fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn, force: bool) -> u32 needs { Pages } fails { HcStop } {
-@@ -4171 +4138,2 @@
+@@ -4171 +4142,2 @@
 -    let out = h.eval(env, body, fr_make(lv, h.sp, off - h.sp))?
 +    let frame = fr_make(lv, h.sp, off - h.sp)
 +    let out = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4194 +4162 @@
+@@ -4194 +4166 @@
 -fn Hc.unfold(mut h: Hc, env: Env, v: u32) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.unfold(mut h: Hc, env: Env, v: u32, force: bool = false) -> u32 needs { Pages } fails { HcStop } {
-@@ -4220 +4188 @@
+@@ -4220 +4192 @@
 -                r = h.cases_step(env, n, d, hd.b, f)?
 +                r = h.cases_step(env, n, d, hd.b, f, force)?
-@@ -4251 +4219,2 @@
+@@ -4251 +4223,2 @@
 -        r = h.eval(env, body, fr_make(lv, h.sp, sb - h.sp))?
 +        let frame = fr_make(lv, h.sp, sb - h.sp)
 +        r = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4279 +4248 @@
+@@ -4279 +4252 @@
 -        let r = h.unfold(env, v)?
 +        let r = h.unfold(env, v, true)?
-@@ -4614 +4583 @@
+@@ -4614 +4587 @@
 -        h.stk[fr_at(f)] = l
 +        h.stk[0][fr_at(f)] = l
-@@ -5668 +5637 @@
+@@ -5668 +5641 @@
 -        h.stk[fr_at(f)] = x
 +        h.stk[0][fr_at(f)] = x
-@@ -5782 +5751 @@
+@@ -5782 +5755 @@
 -        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + 55 - i), back)
 +        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + 55 - i), back)
-@@ -6335,0 +6305 @@
+@@ -6335,0 +6309 @@
 +    h.ensure_projections()
-@@ -6619,0 +6590 @@
+@@ -6619,0 +6594 @@
 +    h.ensure_projections()
-@@ -6827 +6798 @@
+@@ -6827 +6802 @@
 -fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 49 }
 +fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> (64 - MEMO_BITS) }
-@@ -6855 +6826 @@
+@@ -6855 +6830 @@
 -        h.stk[(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
 +        h.stk[0][(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
-@@ -7019 +6990 @@
+@@ -7019 +6994 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 +    h.projs = []
 --- a/src/regions.blood

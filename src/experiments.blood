@@ -254,6 +254,7 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     ensure(args.len() == 1, "arguments")?
     if args[0] == "wtn" || args[0] == "kernel" { return wtn(tmp, args[0] == "kernel")? }
     if args[0] == "bench" { return nat_bench(tmp)? }
+    if args[0] == "elimination" { return elimination(tmp)? }
     if args[0] == "frames" { return std.json.encode(leaner.audit_frames()?) }
     if args[0] == "memo" { return std.json.encode(leaner.audit_memo()?) }
     if args[0] == "test" { return differential(tmp)? }

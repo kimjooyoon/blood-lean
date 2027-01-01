@@ -6,6 +6,12 @@ struct BranchMeter {
     fired: u64 = 0,
     compared: u64 = 0,
     skipped: u64 = 0,
+    extended: u64 = 0,
+    max_extra: u64 = 0,
+    inlined: u64 = 0,
+    ignored: u64 = 0,
+    projected: u64 = 0,
+    confirmed: u64 = 0,
     dropped: u64 = 0,
 }
 
@@ -30,7 +36,8 @@ fn Hc.try_branch(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 needs { Pages } fa
     let c = h.cases_fn_of[in_table(d.to_u64(), h.cases_fn_of.len())]
     if c < 2 || env.decls[d.to_u64()].kind != DECL_DEF { return HC_NO }
     let f = h.cases_fns[(c - 2).to_u64()]
-    if f.k.to_u64() != n || f.i >= f.k { return HC_NO }
+    let arity = f.k.to_u64()
+    if arity > n || f.i >= f.k { return HC_NO }
     let r = env.rec_infos[f.rec_info.to_u64()]
     if r.rules_len <= 1 { return HC_NO }
 
@@ -52,34 +59,48 @@ fn Hc.try_branch(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 needs { Pages } fa
     let ihs = h.arms[(f.off + 2 * j + 1).to_u64()].to_u64()
     let fv = env.base_exprs[expr_index(body.to_u64())].info
     let shift = nf.to_u64() + ihs
-    if shift + n > 61 || (fv >> (shift + n)) != 0 || (fv & ((1u64 << ihs) - 1)) != 0 {
+    if shift + arity > 61 || (fv >> (shift + arity)) != 0 || (fv & ((1u64 << ihs) - 1)) != 0 {
         return HC_NO
     }
     let head = h.eval_other(env, term.c, fr)?
     let hd = h.nodes[node_index(head.to_u64())]
     if hd.tag != V_CONST || hd.c != d { return HC_NO }
-    let lv = h.decl_lv(env, d, hd.b)?
-    let off = h.sp
-    let mask = fv >> shift
-    for i in 0..n {
-        let k = n - 1 - i
-        let value = if ((mask >> k) & 1) == 0 { 0u32 } else if k == at { arg } else { h.eval(env, args[k], fr)? }
-        h.push_stk(value)
+    let extra = n - arity
+    let mask = (fv >> shift) << extra
+    let out = h.apply_arm(env, fr, args, n, extra, body, mn, params, shift, ihs)?
+    if out == HC_NO {
+        let lv = h.decl_lv(env, d, hd.b)?
+        let off = h.sp
+        for i in 0..arity {
+            let k = n - 1 - i
+            let value = if ((mask >> k) & 1) == 0 { 0u32 } else if k == at { arg } else { h.eval(env, args[k], fr)? }
+            h.push_stk(value)
+        }
+        if mn.tag != V_NAT {
+            if nf != 0 { h.push_args((mn.b + params).to_u64(), nf.to_u64()) }
+        } else if nf != 0 {
+            h.push_stk(if ((fv >> ihs) & 1) != 0 { h.nat_pred(mn) } else { 0 })
+        }
+        for k in 0..ihs { h.push_stk(0) }
+        out = h.eval(env, body, fr_make(lv, h.sp, off - h.sp))?
+        h.sp = off
+        if extra != 0 {
+            let vb = h.vlen
+            for i in 0..extra {
+                let a = h.eval(env, args[extra - i - 1], fr)?
+                h.push_arg(a)
+            }
+            out = h.apply(env, out, vb)?
+        }
     }
-    if mn.tag != V_NAT {
-        if nf != 0 { h.push_args((mn.b + params).to_u64(), nf.to_u64()) }
-    } else if nf != 0 {
-        h.push_stk(if ((fv >> ihs) & 1) != 0 { h.nat_pred(mn) } else { 0 })
-    }
-    for k in 0..ihs { h.push_stk(0) }
-    let out = h.eval(env, body, fr_make(lv, h.sp, off - h.sp))?
-    h.sp = off
     if h.branches.audit {
         h.branches.fired += 1
-        h.branches.skipped += n - std.u64.popcount(mask | (1u64 << at))
+        if extra != 0 { h.branches.extended += 1 }
+        if extra > h.branches.max_extra { h.branches.max_extra = extra }
+        h.branches.skipped += arity - std.u64.popcount(mask | (1u64 << at))
         let full = h.eval_other(env, e, fr)?
         let app = h.nodes[node_index(full.to_u64())]
-        if app.tag == V_APP && app.a == head && app.c == f.k && h.cases_step(env, app, d, hd.b, f, false)? == out {
+        if app.tag == V_APP && app.a == head && app.c.to_u64() == n && h.cases_step(env, app, d, hd.b, f, false)? == out {
             h.branches.compared += 1
         }
     }
@@ -100,6 +121,12 @@ pub struct BranchChecks {
     fired: u64 = 0,
     compared: u64 = 0,
     skipped: u64 = 0,
+    extended: u64 = 0,
+    max_extra: u64 = 0,
+    inlined: u64 = 0,
+    ignored: u64 = 0,
+    projected: u64 = 0,
+    confirmed: u64 = 0,
 }
 
 @derive(std.Json)
@@ -129,13 +156,16 @@ fn branch_pass(env: Env, cfg: CheckConfig, enabled: bool, audit: bool) -> (Branc
             report.max_decl = i
         }
         total = after
-        if engine.hc[0].branches.compared != engine.hc[0].branches.fired {
+        if engine.hc[0].branches.projected != engine.hc[0].branches.confirmed || engine.hc[0].branches.compared != engine.hc[0].branches.fired {
             fail KernelError.make("BranchMismatch", env.name_to_str(env.decls[i].name))
         }
     }
     report.fallback = engine.hc[0].gave_up
     let checks = BranchChecks { fallback: report.fallback, fired: engine.hc[0].branches.fired,
-                                compared: engine.hc[0].branches.compared, skipped: engine.hc[0].branches.skipped }
+                                compared: engine.hc[0].branches.compared, skipped: engine.hc[0].branches.skipped,
+                                extended: engine.hc[0].branches.extended, max_extra: engine.hc[0].branches.max_extra,
+                                inlined: engine.hc[0].branches.inlined, ignored: engine.hc[0].branches.ignored,
+                                projected: engine.hc[0].branches.projected, confirmed: engine.hc[0].branches.confirmed }
     (move report, move checks)
 }
 
@@ -148,4 +178,129 @@ pub fn audit_branches(env: Env, cfg: CheckConfig) -> BranchAudit
     let (lazy, _) = branch_pass(env, cfg, true, false)?
     let (_, shadow) = branch_pass(env, cfg, true, true)?
     BranchAudit { declarations: env.decls.len(), eager: move eager, lazy: move lazy, shadow: move shadow }
+}
+
+@inline(never)
+fn Hc.apply_arm(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, extra: u64, body: u32,
+                mn: VNode, params: u32, shift: u64, ihs: u64) -> u32 needs { Pages } fails { HcStop } {
+    let app = env.base_exprs[expr_index(body.to_u64())]
+    let argc = if app.tag == EXPR_APP { (app.flags >> 4).to_u64() } else { 0u64 }
+    if app.tag == EXPR_APP && (argc == 0 || (app.flags & FLAG_CONST_HEAD) != 0) { return HC_NO }
+    let count = argc + extra
+    if count == 0 || count > 15 { return HC_NO }
+    let head = if argc == 0 { app } else { env.base_exprs[expr_index(app.c.to_u64())] }
+    if head.tag != EXPR_BVAR || head.a.to_u64() < shift { return HC_NO }
+    let idx = extra + head.a.to_u64() - shift
+    if idx >= n { return HC_NO }
+    let rhs = args[idx]
+    for i in 0..count {
+        let lam = env.base_exprs[expr_index(rhs.to_u64())]
+        if lam.tag != EXPR_LAM { return HC_NO }
+        rhs = lam.c
+    }
+    let need = env.base_exprs[expr_index(rhs.to_u64())].info
+    if (need & FV_OVER) != 0 { return HC_NO }
+    let selectors: [u32; 16] = [0; 16]
+    let cur = body
+    for i in extra..count {
+        let q = env.base_exprs[expr_index(cur.to_u64())]
+        if ((need >> i) & 1) != 0 {
+            let v = q.arg.to_u64()
+            if v <= ihs || v > shift + n - extra { return HC_NO }
+            selectors[i] = (v - 1).to_u32()
+        }
+        cur = q.a
+    }
+    if h.branches.audit {
+        h.branches.inlined += 1
+        h.branches.ignored += count - std.u64.popcount(need & ((1u64 << count) - 1))
+    }
+    let base = h.sp
+    let outer = if fr_at(fr) == base { fr } else { h.copy_frame(fr, need >> count) }
+    for i in 0..count {
+        let j = count - 1 - i
+        let v = 0u32
+        if ((need >> j) & 1) != 0 {
+            let a = selectors[j].to_u64()
+            if j < extra { v = h.eval(env, args[j], fr)? }
+            else if a >= shift { v = h.eval(env, args[extra + a - shift], fr)? }
+            else if mn.tag == V_NAT { v = h.nat_pred(mn) }
+            else { v = h.args[mn.b.to_u64() + params.to_u64() + shift - 1 - a] }
+        }
+        h.push_stk(v)
+    }
+    let value = h.eval(env, rhs, fr_more(outer, count))?
+    h.sp = base
+    value
+}
+
+@inline(never)
+fn Hc.rec_field(mut h: Hc, env: Env, v: u32, target: VNode) -> u32 needs { Pages } fails { HcStop } {
+    let app = h.nodes[node_index(v.to_u64())]
+    if app.tag != V_APP || app.core != 0 || app.wh != 0 || h.window.on || !h.branches.enabled { return HC_NO }
+    let f = h.nodes[node_index(app.a.to_u64())]
+    if f.tag != V_CONST { return HC_NO }
+    let d = h.node_decl(f)?
+    let decl = env.decls[d.to_u64()]
+    if decl.kind != DECL_REC { return HC_NO }
+    let r = env.rec_infos[decl.aux_idx.to_u64()]
+    let prefix = r.num_params + r.num_motives + r.num_minors
+    if r.num_indices != 0 || r.rules_len <= 1 || app.c != prefix + 1 || prefix > 45 { return HC_NO }
+    h.enter()?
+    let major = h.whnf(env, h.args[(app.b + prefix).to_u64()])?
+    h.leave()
+    let mn = h.nodes[node_index(major.to_u64())]
+    if mn.tag != V_APP { return HC_NO }
+    let (j, params, nf) = h.rule_for(env, r, major, mn)?
+    if j == HC_NO || nf == 0 || nf > 15 { return HC_NO }
+    let rule = env.rec_rules[(r.rules_off + j).to_u64()]
+    let rhs = h.closed_rule(env, r.rules_off + j)?
+    let (at, ihs) = rule_shape(env, r, rule, rhs)
+    if at == HC_NO || ihs != 1 { return HC_NO }
+    let lam = h.nodes[node_index(h.args[(app.b + at).to_u64()].to_u64())]
+    if lam.tag != V_LAM { return HC_NO }
+    let mask = env.base_exprs[expr_index(lam.b.to_u64())].info
+    if mask & FV_OVER != 0 { return HC_NO }
+    let ctor = env.base_exprs[expr_index(lam.b.to_u64())]
+    for i in 0..nf {
+        if ctor.tag != EXPR_LAM { return HC_NO }
+        ctor = env.base_exprs[expr_index(ctor.c.to_u64())]
+    }
+    if ctor.tag != EXPR_APP || (ctor.flags & FLAG_CONST_HEAD) == 0 || (ctor.flags >> 4) == 0 { return HC_NO }
+    let name = env.base_exprs[expr_index(ctor.c.to_u64())]
+    let cd = env.decls[h.decl_id(env, name.a)?.to_u64()]
+    if cd.kind != DECL_CTOR { return HC_NO }
+    let c = env.ctor_infos[cd.aux_idx.to_u64()]
+    if c.induct != target.a || target.b >= c.num_fields || c.num_fields + c.num_params != (ctor.flags >> 4).to_u32() { return HC_NO }
+    for i in 0..(c.num_fields - target.b - 1) { ctor = env.base_exprs[expr_index(ctor.a.to_u64())] }
+    let field = ctor.b
+    let used = env.base_exprs[expr_index(field.to_u64())].info
+    if (used & FV_OVER) != 0 { return HC_NO }
+    let off = h.sp
+    let rec = 0u32
+    if (used & 1) != 0 {
+        let e = rhs
+        for i in 0..(prefix + nf) { e = env.base_exprs[expr_index(e.to_u64())].c }
+        let arg = env.base_exprs[expr_index(e.to_u64())].b
+        let lv = h.decl_lv(env, d, f.b)?
+        h.push_args(app.b.to_u64(), prefix.to_u64())
+        h.push_args((mn.b + params).to_u64(), nf.to_u64())
+        rec = h.eval(env, arg, fr_make(lv, h.sp, off - h.sp))?
+        h.sp = off
+    }
+    let fr = h.load((mask & FV_REST) >> 1, lam.c)
+    h.push_args((mn.b + params).to_u64(), nf.to_u64())
+    h.push_stk(rec)
+    let out = h.eval(env, field, fr_more(fr, nf.to_u64() + 1))?
+    h.sp = off
+    if h.branches.audit {
+        h.branches.projected += 1
+        let full = h.whnf_core(env, v)?
+        let node = h.nodes[node_index(full.to_u64())]
+        if node.tag == V_APP && node.c == c.num_params+c.num_fields && h.ctor_name(full) == name.a
+            && h.args[(node.b + c.num_params + target.b).to_u64()] == out {
+            h.branches.confirmed += 1
+        }
+    }
+    out
 }
