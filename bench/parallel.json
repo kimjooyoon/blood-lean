@@ -1,9 +1,9 @@
 {
   "v": 1,
-  "src_sha256": "e7307210278027d4fa7d294efc2ca840fa80341442b967b34319347289e75962",
-  "baseline": "44a1484096226b27b58753d6f79d01ae5ac7b25b",
-  "baseline_src_sha256": "140192da135a1ebf00f363c6d7f1e8c552adf6ec089e438fc5b340e0d3e77d02",
-  "revision": "dc43cdd672773946844d16391703a44a0aa9330e",
+  "src_sha256": "bcbb0f20e23fac8f8842fa17f646c95488aaaba610ad1726b260b7f489aa5160",
+  "baseline": "60b6ba3681518114ab3d041774683ef4d855e3b4",
+  "baseline_src_sha256": "e7307210278027d4fa7d294efc2ca840fa80341442b967b34319347289e75962",
+  "revision": "094050eac13637cbf3271c4721e3187072759ebb",
   "cpu": "Apple M4",
   "macos": "27.3.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
@@ -52,18 +52,19 @@
   "scheduling": "bench/scheduling.json",
   "method": [
     "scripts/arm64.patch",
-    "scripts/lanes.blood"
+    "scripts/lanes.blood",
+    "scripts/branches.blood"
   ],
   "table_audit": "bench/maps.json",
   "frame_audit": "bench/frames.json",
   "change": [
-    "restore 8 words for short closure masks",
-    "pack and spread without extra mask table",
-    "scale field and universe memo capacity to worker share, use zero fill for unused entries"
+    "reduce case arms with extra arguments",
+    "specialize applied lambda arms by demanded de Bruijn indices",
+    "project from constructor-building recursors before evaluating other fields"
   ],
   "related_work": [
-    "https://arxiv.org/abs/1111.0085",
-    "https://arena.lean-lang.org/checker/blean/",
+    "https://www.cs.columbia.edu/~sedwards/papers/townsend2019compiling.pdf#page=155",
+    "https://ghc.gitlab.haskell.org/ghc/doc/libraries/ghc-9.15-inplace/src/GHC.Core.SimpleOpt.html",
     "https://lean-lang.org/doc/reference/latest/External-Kernels/"
   ],
   "samples": [
@@ -76,85 +77,85 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 2771896.5,
-          "batch_median_ns": [2706875,2813625,2573291,2769084,2826500,2729416,2795083,2860291]
+          "median_ns": 2357167,
+          "batch_median_ns": [2382167,2458625,2522250,2292792,2540333,2276708,2303084,2312625]
         },
         "candidate": {
-          "median_ns": 2760312.5,
-          "batch_median_ns": [3323333,2813250,2670042,3046125,2674583,2715792,2676500,2669292]
+          "median_ns": 2302312.5,
+          "batch_median_ns": [2323125,2269458,2387959,2276542,2323125,2265834,2250166,2282292]
         },
-        "speedup": 1.0042,
-        "paired_ratio_median": 1.0026,
-        "faster_batches": 5,
-        "omit_pair_ratio": [0.9946,1.0149]
+        "speedup": 1.0238,
+        "paired_ratio_median": 1.0245,
+        "faster_batches": 8,
+        "omit_pair_ratio": [1.0174,1.027]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 93421568,
-          "max": 96272384
+          "median": 89415680,
+          "max": 93208576
         },
         "candidate": {
-          "median": 90849280,
-          "max": 94650368
+          "median": 91406336,
+          "max": 92995584
         },
-        "delta": -0.02753
+        "delta": 0.02226
       },
       "ready": {
         "baseline": {
-          "median_ns": 386729,
-          "batch_median_ns": [358292,375541,376708,415875,382250,420083,372542,416791]
+          "median_ns": 333229.5,
+          "batch_median_ns": [352667,354292,342333,328750,341167,331625,333875,316166]
         },
         "candidate": {
-          "median_ns": 368187.5,
-          "batch_median_ns": [1070958,370334,345458,412375,341500,338333,349125,362542]
+          "median_ns": 329937.5,
+          "batch_median_ns": [306459,336542,331250,340166,353750,312209,322792,326833]
         },
-        "speedup": 1.0504,
-        "paired_ratio_median": 1.0788,
-        "faster_batches": 7
+        "speedup": 1.01,
+        "paired_ratio_median": 1.0339,
+        "faster_batches": 5
       },
       "slowest_decl": {
         "baseline": {
-          "median_ns": 723125,
-          "batch_median_ns": [684042,730375,720209,751333,767542,887917,699708,768625]
+          "median_ns": 698166.5,
+          "batch_median_ns": [692709,702208,830709,666042,701125,675209,659917,654750]
         },
         "candidate": {
-          "median_ns": 717583.5,
-          "batch_median_ns": [1756291,720000,703166,720541,698666,682125,695708,727042]
+          "median_ns": 661417,
+          "batch_median_ns": [677416,704792,674666,647417,645708,627250,643916,711167]
         },
-        "speedup": 1.0077,
-        "paired_ratio_median": 1.0335,
-        "faster_batches": 7
+        "speedup": 1.0556,
+        "paired_ratio_median": 1.0268,
+        "faster_batches": 6
       },
       "max_frequency": {
-        "baseline": [33,21,1,1],
-        "candidate": [29,23,1,1,1,1]
+        "baseline": [34,21,1],
+        "candidate": [50,6]
       },
       "focus": {
-        "hits": 32,
+        "hits": 39,
         "probes": 56,
         "reps": 201,
-        "p10_ns": 286458,
-        "median_ns": 289959,
-        "p90_ns": 308791,
-        "sampled_reps": 27593,
-        "frames": 2659,
+        "p10_ns": 145541,
+        "median_ns": 146500,
+        "p90_ns": 154042,
+        "sampled_reps": 54609,
+        "frames": 2772,
         "self": {
-          "Hc.eval_app": 641,
-          "Hc.branch_value": 199,
-          "Hc.unfold": 176,
-          "Hc.look_far": 131,
-          "Hc.infer_app": 124,
-          "Hc.eval_beta": 123,
-          "Hc.eval_other": 100,
-          "Hc.eval_binder": 97,
-          "Hc.project_short": 90,
-          "Hc.whnf": 83
+          "Hc.eval_app": 909,
+          "Hc.infer_app": 764,
+          "Hc.look_far": 170,
+          "Hc.branch_value": 105,
+          "Hc.eval_binder": 96,
+          "Hc.unfold": 90,
+          "Hc.eval_other": 63,
+          "Hc.whnf_core": 63,
+          "Hc.inst_new": 53,
+          "Hc.whnf": 50
         },
         "same_selection_as_paired_mode": true,
-        "whole_target_ratio": 1.521
+        "whole_target_ratio": 0.8124
       },
-      "target_ns": 190638.584,
-      "slowest_decl_over_target": 3.7641
+      "target_ns": 180327.958,
+      "slowest_decl_over_target": 3.6679
     },
     {
       "module": "Budget",
@@ -165,85 +166,85 @@
       "weighted": true,
       "fresh": {
         "baseline": {
-          "median_ns": 2746021.5,
-          "batch_median_ns": [2992333,2778291,2637959,2781125,2657958,2704291,2634167,2878583]
+          "median_ns": 2329062.5,
+          "batch_median_ns": [2288792,2302708,2386125,2319292,2406083,2291334,2296875,2348459]
         },
         "candidate": {
-          "median_ns": 2657271,
-          "batch_median_ns": [2895833,2618209,2518792,2928667,2577000,2638834,2671625,2749708]
+          "median_ns": 2302541.5,
+          "batch_median_ns": [2300791,2362375,2376166,2230792,2246292,2285583,2602250,2228416]
         },
-        "speedup": 1.0334,
-        "paired_ratio_median": 1.0324,
-        "faster_batches": 6,
-        "omit_pair_ratio": [1.0261,1.0486]
+        "speedup": 1.0115,
+        "paired_ratio_median": 1.0034,
+        "faster_batches": 5,
+        "omit_pair_ratio": [0.9998,1.0203]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 60366848,
-          "max": 61161472
+          "median": 55672832,
+          "max": 56737792
         },
         "candidate": {
-          "median": 57147392,
-          "max": 61014016
+          "median": 55443456,
+          "max": 57688064
         },
-        "delta": -0.05333
+        "delta": -0.00412
       },
       "ready": {
         "baseline": {
-          "median_ns": 384500,
-          "batch_median_ns": [354208,357292,358500,346958,348583,411917,360375,448625]
+          "median_ns": 317146,
+          "batch_median_ns": [325125,315084,314500,317250,309833,293875,326542,317042]
         },
         "candidate": {
-          "median_ns": 357208,
-          "batch_median_ns": [735916,357916,364542,348791,339416,339667,342041,377209]
+          "median_ns": 313729.5,
+          "batch_median_ns": [313834,318208,295084,281542,330833,303708,310792,324041]
         },
-        "speedup": 1.0764,
-        "paired_ratio_median": 1.0126,
+        "speedup": 1.0109,
+        "paired_ratio_median": 1.0131,
         "faster_batches": 4
       },
       "slowest_decl": {
         "baseline": {
-          "median_ns": 1427542,
-          "batch_median_ns": [1506042,1425750,1396958,1383416,1439875,1641083,1391375,1420625]
+          "median_ns": 1358417,
+          "batch_median_ns": [1350125,1368917,1335125,1406541,1314542,1286709,1392584,1398292]
         },
         "candidate": {
-          "median_ns": 1423687.5,
-          "batch_median_ns": [2977583,1411958,1381542,1376292,1373875,1378750,1415500,2203208]
+          "median_ns": 1205312,
+          "batch_median_ns": [1192542,1187083,1206041,1218084,1190708,1186083,1204583,1228333]
         },
-        "speedup": 1.0027,
-        "paired_ratio_median": 1.0075,
-        "faster_batches": 5
+        "speedup": 1.127,
+        "paired_ratio_median": 1.1353,
+        "faster_batches": 8
       },
       "max_frequency": {
-        "baseline": [48,7,1],
-        "candidate": [43,11,1,1]
+        "baseline": [48,5,2,1],
+        "candidate": [53,3]
       },
       "focus": {
-        "hits": 51,
+        "hits": 52,
         "probes": 56,
         "reps": 201,
-        "p10_ns": 768916,
-        "median_ns": 796666,
-        "p90_ns": 909875,
-        "sampled_reps": 10043,
-        "frames": 2812,
+        "p10_ns": 669792,
+        "median_ns": 681834,
+        "p90_ns": 740041,
+        "sampled_reps": 11735,
+        "frames": 3132,
         "self": {
-          "Hc.eval_app": 803,
-          "Hc.infer_app": 289,
-          "Hc.branch_value": 197,
-          "Hc.look_far": 167,
-          "Hc.unfold": 129,
-          "Hc.eval_binder": 125,
-          "Hc.project_short": 119,
-          "Hc.eval_beta": 91,
-          "Hc.eval_other": 88,
-          "Hc.whnf_core": 72
+          "Hc.eval_app": 839,
+          "Hc.infer_app": 282,
+          "Hc.branch_value": 234,
+          "Hc.look_far": 165,
+          "Hc.unfold": 149,
+          "Hc.eval_binder": 117,
+          "Hc.project_short": 110,
+          "Hc.eval_other": 97,
+          "Hc.rec_field": 97,
+          "Hc.eval_beta": 82
         },
         "same_selection_as_paired_mode": true,
-        "whole_target_ratio": 4.4365
+        "whole_target_ratio": 3.9564
       },
-      "target_ns": 179571.416,
-      "slowest_decl_over_target": 7.9283
+      "target_ns": 172335.041,
+      "slowest_decl_over_target": 6.994
     },
     {
       "module": "golden",
@@ -254,28 +255,28 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 3084104.5,
-          "batch_median_ns": [3363917,2980583,3055042,2929583,3081541,3083625,3462791,3117792]
+          "median_ns": 2672062.5,
+          "batch_median_ns": [2721917,2623834,2699000,2618042,2715375,2685250,2627625,2684500]
         },
         "candidate": {
-          "median_ns": 3041604,
-          "batch_median_ns": [3323542,3339458,2968542,2911542,2933166,2983625,3298958,3023833]
+          "median_ns": 2655000,
+          "batch_median_ns": [2693666,2629083,2624792,2653083,2667750,2607583,2661375,2661458]
         },
-        "speedup": 1.014,
-        "paired_ratio_median": 1.0301,
-        "faster_batches": 7,
-        "omit_pair_ratio": [1.0036,1.0262]
+        "speedup": 1.0064,
+        "paired_ratio_median": 1.0096,
+        "faster_batches": 5,
+        "omit_pair_ratio": [1.0029,1.0105]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 110362624,
-          "max": 114540544
+          "median": 105627648,
+          "max": 106184704
         },
         "candidate": {
-          "median": 106692608,
-          "max": 110297088
+          "median": 105586688,
+          "max": 106266624
         },
-        "delta": -0.03325
+        "delta": -0.00039
       }
     },
     {
@@ -287,28 +288,28 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 8966292,
-          "batch_median_ns": [8689291,8312375,8874667,8597750,9223834,9177334,9299000,8967625]
+          "median_ns": 7850979.5,
+          "batch_median_ns": [7624208,8092792,8149125,7729875,7721208,7850292,7849084,7776334]
         },
         "candidate": {
-          "median_ns": 8738395.5,
-          "batch_median_ns": [7903167,8036625,8701125,8701250,8857875,8774208,8899417,8839875]
+          "median_ns": 7641708,
+          "batch_median_ns": [7679125,7514000,7752625,7680417,7565459,7740459,7527209,7740750]
         },
-        "speedup": 1.0261,
-        "paired_ratio_median": 1.0378,
+        "speedup": 1.0274,
+        "paired_ratio_median": 1.0174,
         "faster_batches": 7,
-        "omit_pair_ratio": [1.024,1.0313]
+        "omit_pair_ratio": [1.0196,1.0332]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 162504704,
-          "max": 170983424
+          "median": 154894336,
+          "max": 159105024
         },
         "candidate": {
-          "median": 153673728,
-          "max": 164724736
+          "median": 152526848,
+          "max": 165052416
         },
-        "delta": -0.05434
+        "delta": -0.01528
       }
     },
     {
@@ -320,31 +321,247 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 5350666.5,
-          "batch_median_ns": [5066042,5351208,5398458,5113459,5458833,5305041,5351667,5381666]
+          "median_ns": 4793771,
+          "batch_median_ns": [4642875,5048792,5070292,4796125,4787541,4710083,4757416,4770041]
         },
         "candidate": {
-          "median_ns": 5341146,
-          "batch_median_ns": [5409791,5333625,5349625,5015125,5338625,5491000,5292625,5357000]
+          "median_ns": 4730542,
+          "batch_median_ns": [4701208,4854583,4853583,4875125,4752916,4576958,4581542,4648583]
         },
-        "speedup": 1.0018,
-        "paired_ratio_median": 1.0069,
+        "speedup": 1.0134,
+        "paired_ratio_median": 1.0276,
         "faster_batches": 6,
-        "omit_pair_ratio": [0.9996,1.0091]
+        "omit_pair_ratio": [1.007,1.018]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 154075136,
-          "max": 158613504
+          "median": 150667264,
+          "max": 153747456
         },
         "candidate": {
-          "median": 150290432,
-          "max": 154861568
+          "median": 150847488,
+          "max": 154959872
         },
-        "delta": -0.02456
+        "delta": 0.0012
       }
     }
   ],
+  "elimination": {
+    "graph": "blood-lean graph elimination",
+    "sources": {
+      "bench/elimination/Indirect.lean": "73922b16c24d60e849555e3edfbb800050185dacb1cbb94c829d433bff382dfe",
+      "bench/elimination/Makefile": "ec3b99ce3839bcd012da18b0e2cf1a43e68d5e6684f781ee4c3401ab893591d0",
+      "tests/fixtures/Elimination.lean": "bb0d832bc498d9813f47c94214a151e432bd99ce70756da971f9f23d743b0d92",
+      "src/elimination.blood": "fa12e10b37ebc046a7a745251fd277a92fda260286a6ed0875021cb7bc365e10",
+      "scripts/branches.blood": "1aa6cf8b0d015ad55edfe784b3ecef3ca2066027264613fe9b5c4d1c5addee93"
+    },
+    "conformance": "bench/conformance.json#elimination",
+    "controls": {
+      "local": [
+        "make -s elimination",
+        "make -s -f bench/elimination/Makefile indirect",
+        "make -s -f bench/elimination/Makefile faults"
+      ],
+      "indirect": {
+        "lean": {
+          "checked": 70,
+          "mutants": 7,
+          "theorems": 9
+        },
+        "blood": {
+          "declarations": 70,
+          "eager": {
+            "nodes": 879,
+            "max_nodes": 123,
+            "max_decl": 58,
+            "fallback": 0
+          },
+          "lazy": {
+            "nodes": 847,
+            "max_nodes": 113,
+            "max_decl": 58,
+            "fallback": 0
+          },
+          "shadow": {
+            "fallback": 0,
+            "fired": 20,
+            "compared": 20,
+            "skipped": 40,
+            "extended": 10,
+            "max_extra": 2,
+            "inlined": 4,
+            "ignored": 2,
+            "projected": 1,
+            "confirmed": 1
+          }
+        },
+        "indirect_min": 6
+      },
+      "indirect_min": "lower bound for extra arguments handled without inlining, extended minus all inlined",
+      "faults": {
+        "controls": 3,
+        "branch_mismatch": 3,
+        "healthy_unchanged": true,
+        "injected": [
+          "reverse extra argument order",
+          "reverse projection field order",
+          "remove de Bruijn adjustment for extra arguments"
+        ]
+      }
+    },
+    "replay": [
+      ".build/blood-lean-lab",
+      "branches",
+      "FILE.ndjson",
+      "[--serial]"
+    ],
+    "scope": "Three serial passes per revision and loader. Counts for one loader. Both loaders agree. Each pass rechecks all declarations. No timings here.",
+    "measures": {
+      "eager": "value nodes with branch shortcuts off, identical across revisions",
+      "baseline": "value nodes with earlier saturated branch rule",
+      "candidate": "value nodes including applied arms and direct field extraction",
+      "shadow": "separate candidate audit replay comparing every result to ordinary cases_step or whnf_core and projection by value ID",
+      "counters": "extended and inlined can overlap, confirmed is compared to projected separately"
+    },
+    "nodes": [
+      {
+        "module": "Chain",
+        "declarations": 1931,
+        "eager": 63186,
+        "baseline": 61603,
+        "candidate": 59824,
+        "shadow": {
+          "fallback": 0,
+          "fired": 1570,
+          "compared": 1570,
+          "skipped": 3827,
+          "extended": 622,
+          "max_extra": 1,
+          "inlined": 943,
+          "ignored": 704,
+          "projected": 428,
+          "confirmed": 428
+        }
+      },
+      {
+        "module": "Budget",
+        "declarations": 1594,
+        "eager": 68590,
+        "baseline": 65581,
+        "candidate": 63674,
+        "shadow": {
+          "fallback": 0,
+          "fired": 2527,
+          "compared": 2527,
+          "skipped": 5733,
+          "extended": 1072,
+          "max_extra": 1,
+          "inlined": 1335,
+          "ignored": 954,
+          "projected": 643,
+          "confirmed": 643
+        }
+      },
+      {
+        "module": "golden",
+        "declarations": 2330,
+        "eager": 68295,
+        "baseline": 67159,
+        "candidate": 65095,
+        "shadow": {
+          "fallback": 0,
+          "fired": 1240,
+          "compared": 1240,
+          "skipped": 2870,
+          "extended": 625,
+          "max_extra": 1,
+          "inlined": 764,
+          "ignored": 648,
+          "projected": 388,
+          "confirmed": 388
+        }
+      },
+      {
+        "module": "surface",
+        "declarations": 4926,
+        "eager": 191565,
+        "baseline": 186242,
+        "candidate": 179075,
+        "shadow": {
+          "fallback": 0,
+          "fired": 5149,
+          "compared": 5149,
+          "skipped": 12162,
+          "extended": 2579,
+          "max_extra": 2,
+          "inlined": 2999,
+          "ignored": 2492,
+          "projected": 1632,
+          "confirmed": 1632
+        }
+      },
+      {
+        "module": "step-tests",
+        "declarations": 3297,
+        "eager": 121769,
+        "baseline": 119205,
+        "candidate": 115735,
+        "shadow": {
+          "fallback": 0,
+          "fired": 2610,
+          "compared": 2610,
+          "skipped": 6190,
+          "extended": 1116,
+          "max_extra": 1,
+          "inlined": 1594,
+          "ignored": 1305,
+          "projected": 649,
+          "confirmed": 649
+        }
+      }
+    ],
+    "total": {
+      "declarations": 14078,
+      "eager": 513405,
+      "baseline": 499790,
+      "candidate": 483403,
+      "counters": {
+        "fired": 13096,
+        "compared": 13096,
+        "skipped": 30782,
+        "extended": 6014,
+        "inlined": 7635,
+        "ignored": 6103,
+        "projected": 3740,
+        "confirmed": 3740
+      }
+    },
+    "preflight": {
+      "scope": "exploratory medians in temporary probe builds. Selection used these data, only the deployed release is evaluated in fresh. No contribution to reported speedup.",
+      "columns": [
+        "baseline",
+        "applied branches including substitution",
+        "applied branches and field extraction"
+      ],
+      "rounds": 10,
+      "isolated_trials": 81,
+      "validation_trials": 31,
+      "single": "fresh type checker, time one check_single_decl after setup on the same selected declaration",
+      "validation": "8 workers, run_env on parsed input, all declarations, no root index or identity",
+      "samples": [
+        {
+          "module": "Chain",
+          "single_median_ns": [293708,280145.5,261729],
+          "validation_median_ns": [2192395.5,2141666.5,2116021]
+        },
+        {
+          "module": "Budget",
+          "single_median_ns": [793750.5,761041.5,698875],
+          "validation_median_ns": [2127916.5,2108020.5,2073500]
+        }
+      ]
+    }
+  },
   "sensitivity": {
     "ratio": "baseline divided by candidate. Median of pooled trials, then remove one matched round at a time from both builds and recompute. Range over eight omissions. Descriptive only",
     "rss": "median of eight process peaks each, delta is candidate divided by baseline minus one",
@@ -558,6 +775,99 @@
         3297,
         5082792
       ]
+    ]
+  },
+  "budget": {
+    "unit": "ns",
+    "fresh": "component medians over 248 runs per revision. Indexing and root attestation together. Marginal medians need not add up to the total.",
+    "trace": "56 separate instrumented runs per revision. Validation barrier includes initialization. Primitive checks, worker creation and inductive batches can overlap within it.",
+    "interval": "validated_ns + maximum lane.slowest_ns, per probe. Lower bound on elapsed run_env for that trace only. Checked against kernel_ns on every probe. Includes instrument overhead and contention. Not a limit on other algorithms.",
+    "threshold": "reference nine-run median / 1000. Component ratios use candidate medians. Excluded from speedup.",
+    "samples": [
+      {
+        "module": "Chain",
+        "preflight_and_release_focus_same": false,
+        "baseline": {
+          "fresh": {
+            "kernel": 2326499.5,
+            "roots": 31146
+          },
+          "trace": {
+            "validated": 316458.5,
+            "primitives": 260417,
+            "inductive_batch": 114270.5,
+            "init_max": 227000,
+            "slowest": 698166.5,
+            "interval": 1013062.5,
+            "measured": 2383291
+          }
+        },
+        "candidate": {
+          "fresh": {
+            "kernel": 2272500,
+            "roots": 30916.5
+          },
+          "trace": {
+            "validated": 313396,
+            "primitives": 265771,
+            "inductive_batch": 120459,
+            "init_max": 224375,
+            "slowest": 661417,
+            "interval": 977812,
+            "measured": 2304479
+          }
+        },
+        "whole_target_ns": 180327.958,
+        "over_target": {
+          "kernel": 12.602,
+          "roots": 0.171,
+          "validation": 1.738,
+          "slowest": 3.668,
+          "observed_interval": 5.422
+        }
+      },
+      {
+        "module": "Budget",
+        "preflight_and_release_focus_same": true,
+        "baseline": {
+          "fresh": {
+            "kernel": 2302187.5,
+            "roots": 25625
+          },
+          "trace": {
+            "validated": 299187.5,
+            "primitives": 260458.5,
+            "inductive_batch": 94208.5,
+            "init_max": 224145.5,
+            "slowest": 1358417,
+            "interval": 1649500.5,
+            "measured": 2384562.5
+          }
+        },
+        "candidate": {
+          "fresh": {
+            "kernel": 2279312.5,
+            "roots": 25250
+          },
+          "trace": {
+            "validated": 296959,
+            "primitives": 255146,
+            "inductive_batch": 86875.5,
+            "init_max": 218521,
+            "slowest": 1205312,
+            "interval": 1496083.5,
+            "measured": 2274916.5
+          }
+        },
+        "whole_target_ns": 172335.041,
+        "over_target": {
+          "kernel": 13.226,
+          "roots": 0.147,
+          "validation": 1.723,
+          "slowest": 6.994,
+          "observed_interval": 8.681
+        }
+      }
     ]
   }
 }
