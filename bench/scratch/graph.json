@@ -1,0 +1,149 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/scratch/Makefile",
+    "scratch-node"
+  ],
+  "nodes": {
+    "root": {
+      "scope": "arena_pr_intersection_on_mac",
+      "keys": [
+        "accepted",
+        "rejected",
+        "total",
+        "<case>",
+        "all"
+      ],
+      "inputs": "bench/round/ci.json",
+      "samples": "ci.json",
+      "generate": "scratch-run",
+      "next": [
+        "wtn",
+        "kernel",
+        "layout",
+        "checks",
+        "process",
+        "context"
+      ]
+    },
+    "wtn": {
+      "scope": "whole_export_process",
+      "samples": "wtn.json",
+      "generate": "scratch-local",
+      "next": [
+        "kernel"
+      ]
+    },
+    "process": {
+      "order": "alternate_case_and_round",
+      "wall_ns": "sum_of_three_run_case_medians_including_time_l",
+      "instructions": "sum_of_three_run_case_medians",
+      "rss": "max_process_bytes",
+      "speed": "base/new",
+      "rss_ratio": "new/base",
+      "control": "695",
+      "new": "trial",
+      "workers": 8
+    },
+    "kernel": {
+      "scope": "kernel_and_roots",
+      "samples": "kernel.json",
+      "generate": "scratch-kernel",
+      "lean": "Lean.Kernel.Environment.addDeclCore",
+      "blood": "leaner.validate_all+index_snapshot+attest",
+      "exclude": [
+        "load",
+        "identity",
+        "process",
+        "cache"
+      ],
+      "workers": 8,
+      "order": "four_rotations_then_reversed",
+      "batches": 8,
+      "runs_per_batch": 7,
+      "ns": "median_of_all_runs",
+      "wins": "paired_batch_medians",
+      "x": "previous_ns/new_ns",
+      "next": [
+        "builds"
+      ]
+    },
+    "builds": {
+      "691": "7dcca38378cc3c7acce8625c9ece306f94be1681",
+      "695": "5bae479db033831b308dda58f6b5b9c97d242f6e",
+      "trial": "695+growth.patch",
+      "target": "Darwin arm64",
+      "flags": [
+        "--release",
+        "--opt",
+        "3",
+        "--lto",
+        "full",
+        "--offline"
+      ],
+      "blood": "0.0.29",
+      "pgo": [
+        "695",
+        "trial"
+      ],
+      "training": "bench/round/training.json",
+      "kernel_entry": "blood_lean.lab.main",
+      "process_entry": "blood_lean.arena.main",
+      "default": false
+    },
+    "layout": {
+      "source": "growth.patch",
+      "expr_ids": "aligned_4",
+      "fingerprint_bits": 32,
+      "collision": "exact_pair",
+      "dedup_load": [
+        [
+          2048,
+          "2/3"
+        ],
+        [
+          262144,
+          "3/4"
+        ]
+      ],
+      "reserve": {
+        "factor": 8,
+        "min": 262144,
+        "max": 2097152
+      },
+      "pool": {
+        "min": 4194304,
+        "target": 33554432
+      },
+      "next": [
+        "checks"
+      ]
+    },
+    "checks": {
+      "quick": "verify-scratch",
+      "local": "scratch-check",
+      "extended": "scratch-large",
+      "proof": "Growth.lean",
+      "collision": "audit.blood",
+      "universal_equivalence": false,
+      "arena": {
+        "archive": 493,
+        "added": 2,
+        "extras": 10,
+        "excluded_either": 12,
+        "reference": "bench/arena/replay-merged.json"
+      },
+      "binders": "bench/binders/results.json"
+    },
+    "context": {
+      "metric": "stdout_utf8_bytes",
+      "scope": "ci",
+      "unit": "per_command",
+      "tokens": false,
+      "generate": "scratch-node KEY=context"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+namespace leaner
+
+pub fn scratch_audit() -> bool fails { KernelError } {
+    let storage = audit_storage()?
+    if storage.scratch_replays != 43008 { return false }
+    let env = Env.new()
+    let es = ExprStore.new(env)
+    if es.base_len != 0 { return false }
+    let a = expr_id(96380)
+    let b = expr_id(29632)
+    let c = expr_id(49908)
+    let d = expr_id(18263)
+    if scratch_app_hash(a,b) != 1668902755 || scratch_app_hash(a,b) != scratch_app_hash(c,d) { return false }
+    for i in 0..100000 {
+        if es.mk_lit_nat_u64(i) != expr_id(i) { return false }
+    }
+    let x = es.mk_app(env,a,b)
+    let y = es.mk_app(env,c,d)
+    if x == y || es.mk_app(env,a,b) != x || es.mk_app(env,c,d) != y { return false }
+    for i in 100002..200001 {
+        if es.mk_lit_nat_u64(i) != expr_id(i) { return false }
+        if i == 196607 && es.dedup_slots.len() != 262144 { return false }
+        if i == 196608 && (es.dedup_slots.len() != 524288 || es.scratch.cap() < 2097152) { return false }
+    }
+    if es.dedup_count != 200001 || es.mk_app(env,c,d) != y || es.mk_app(env,a,b) != x { return false }
+    if es.get(env,x).a != a || es.get(env,x).b != b || es.get(env,y).a != c || es.get(env,y).b != d { return false }
+    for i in 100002..200001 {
+        if es.mk_lit_nat_u64(i) != expr_id(i) { return false }
+    }
+    es.reset()
+    if es.scratch.len() != 0 || es.dedup_count != 0 || es.dedup_base != 0 ||
+        es.dedup_slots.len() != 2048 || es.scratch.cap() != 4096 { return false }
+    let p = es.mk_lit_nat_u64(1)
+    let q = es.mk_lit_nat_u64(2)
+    let r = es.mk_app(env,p,q)
+    es.reset()
+    if es.dedup_base != 3 || es.mk_lit_nat_u64(3) != p || es.mk_lit_nat_u64(4) != q { return false }
+    es.mk_app(env,q,p) == r && es.mk_app(env,p,q) != r && es.get(env,r).a == q && es.get(env,r).b == p
+}

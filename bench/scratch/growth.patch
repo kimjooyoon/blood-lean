@@ -1,0 +1,24 @@
+--- a/src/expr.blood
++++ b/src/expr.blood
+@@ -96,0 +97,4 @@
++    let held = es.scratch.cap()
++    if held >= 262_144 && held <= 2_097_152 && es.scratch.len() > held / 2 {
++        es.scratch.reserve(held * 8 - es.scratch.len())
++    }
+@@ -115 +119,2 @@
+-    if (es.dedup_count + 1) * 3 > cap * 2 {
++    let limit = if cap < 262_144 { (cap * 2) / 3 } else { cap - (cap >> 2) }
++    if es.dedup_count >= limit {
+@@ -228 +233 @@
+-    flat_hash_u64((fn_id.to_u64() << 32) | arg_id.to_u64()) & 4_294_967_295
++    ((fn_id.to_u64() << 30) | arg_id.to_u64()).wrapping_mul(0x9e3779b97f4a7c15) >> 32
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -1280 +1280,3 @@
+-    if n == h.nodes.cap() && nodes_apart(mut h.nodes, 0) == 0 { h.nodes.reserve(n) }
++    if n == h.nodes.cap() && nodes_apart(mut h.nodes, 0) == 0 {
++        h.nodes.reserve(if n >= 262_144 && n <= 2_097_152 { n * 7 } else { n })
++    }
+@@ -1552 +1554 @@
+-    let goal = pool.len() * 2
++    let goal = if pool.len() >= 4_194_304 && pool.len() < 33_554_432 { 33_554_432 } else { pool.len() * 2 }

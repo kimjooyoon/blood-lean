@@ -1,0 +1,10 @@
+namespace blood_lean.growth
+
+pub fn main() -> u8 {
+    try {
+        if leaner.scratch_audit()? { return 0 }
+    } catch {
+        leaner.KernelError { .. } => { return 1 },
+    }
+    1
+}

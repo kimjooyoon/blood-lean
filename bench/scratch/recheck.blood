@@ -1,0 +1,156 @@
+namespace blood_lean
+
+const SK_TOOLS: [str; 4] = [REF,".build/scratch/lab-691",".build/scratch/lab-695",".build/scratch/lab-trial"]
+const SK_REPS: u64 = 7
+const SK_ROUNDS: u64 = 8
+
+@derive(std.Json)
+struct ScratchVisit {
+    module: str,
+    export_sha256: str,
+    tool: u64,
+    checked: u64,
+    roots: u64,
+    workers: u64,
+    ns: Vec<u64>,
+}
+
+@derive(std.Json)
+struct ScratchKernel {
+    v: u64 = 1,
+    official: bool = false,
+    revisions: Vec<str>,
+    source: str,
+    patch: str,
+    binaries: Vec<str> = [],
+    cpu: str,
+    os: str,
+    compiler: str,
+    lean: str,
+    visits: Vec<ScratchVisit> = [],
+}
+
+priv fn scratch_order(r: u64, j: u64) -> u64 {
+    if r < 4 { (r + j) % 4 } else { (r + 3 - j) % 4 }
+}
+
+priv fn scratch_visit(pin: CiMatch, roots: Vec<str>, tool: u64) -> ScratchVisit
+    needs { std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let file = "$STORE/${pin.name}.ndjson"
+    let args: Vec<str> = []
+    if tool != 0 { args.push("profile") }
+    args.push(file.clone())
+    args.push("$SK_REPS")
+    if tool != 0 { args.push("8") }
+    for root in roots { args.push(root.clone()) }
+    let raw = try { invoke(SK_TOOLS[tool], args, 0)? } catch {
+        _ => { fail Failure { label:"scratch_process" } },
+    }
+    let v = ScratchVisit { module:pin.name.clone(), export_sha256:pin.sha256.clone(), tool,
+        checked:0, roots:roots.len(), workers:0, ns:[] }
+    if tool == 0 {
+        let t = std.json.decode<LeanTiming>(raw)?
+        ensure(t.load_ns.len() == SK_REPS && t.replay_ns.len() == SK_REPS, "scratch_reference")?
+        v.checked = t.checked
+        v.ns = move t.kernel_ns
+    } else {
+        let t = std.json.decode<Timing>(raw)?
+        ensure(t.kernel_ns.len() == SK_REPS && t.roots_ns.len() == SK_REPS &&
+            t.load_ns.len() == SK_REPS && t.identity_ns.len() == SK_REPS && t.interface_decls > 0, "scratch_timing")?
+        v.checked = t.checked
+        v.workers = t.workers
+        for i in 0..SK_REPS {
+            ensure(t.kernel_ns[i] > 0 && t.roots_ns[i] > 0, "scratch_clock")?
+            v.ns.push(t.kernel_ns[i] + t.roots_ns[i])
+        }
+    }
+    v
+}
+
+priv fn scratch_kernel_run() -> ScratchKernel
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure, leaner.KernelError } {
+    let run = ScratchKernel { revisions:[PR691_REV,PR695_REV], source:source_key()?,
+        patch:file_key("bench/scratch/growth.patch")?,
+        cpu:invoke("/usr/sbin/sysctl", ["-n","machdep.cpu.brand_string"],0)?.trim(),
+        os:invoke("/usr/bin/sw_vers", ["-productVersion"],0)?.trim(),
+        compiler:invoke(".tools/blood/blood",["--version"],0)?.trim(),
+        lean:invoke("lean",["--version"],0)?.trim() }
+    for exe in SK_TOOLS { run.binaries.push(file_key(exe)?) }
+    for pin in scratch_inputs("wtn")? {
+        let file = "$STORE/${pin.name}.ndjson"
+        ensure(file_key(file)? == pin.sha256, "scratch_digest")?
+        let snapshot = open_snapshot(file)?
+        let roots = scope_roots(snapshot, snapshot, pin.name)?
+        for r in 0..SK_ROUNDS {
+            for j in 0..4 { run.visits.push(scratch_visit(pin,roots,scratch_order(r,j))?) }
+        }
+        ensure(file_key(file)? == pin.sha256, "scratch_digest")?
+    }
+    for i in 0..4 { ensure(run.binaries[i] == file_key(SK_TOOLS[i])?, "scratch_tool")? }
+    run
+}
+
+priv fn scratch_mid(xs: Vec<u64>) -> u64 {
+    let copy = xs.clone()
+    copy.sort()
+    let mid = copy.len() / 2
+    (copy[mid-1] + copy[mid]) / 2
+}
+
+priv fn scratch_kernel_table(run: ScratchKernel) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(run.v == 1 && !run.official && run.source == source_key()? && run.patch == file_key("bench/scratch/growth.patch")? &&
+        run.revisions.len() == 2 && run.revisions[0] == PR691_REV && run.revisions[1] == PR695_REV &&
+        run.binaries.len() == 4 && run.visits.len() == SK_ROUNDS * 8 && !run.cpu.is_empty() && !run.os.is_empty() &&
+        !run.lean.is_empty() && !run.compiler.is_empty(), "scratch_kernel")?
+    let seen = Set.new<str>()
+    for exe in run.binaries { ensure(round_sha(exe) && seen.insert(exe.clone()), "scratch_exe")? }
+    let out = "module\tdecls\troots\truns\tlean_ns\tpr691_ns\tpr695_ns\ttrial_ns\tpr695_over_pr691_x\ttrial_over_pr695_x\ttrial_over_lean_x\twins_695_691\twins_trial_695\n"
+    let at = 0u64
+    let items = scratch_inputs("wtn")?
+    for pin in items {
+        let checked = if pin.name == "Chain" { 1931u64 } else { 1594u64 }
+        let roots = if pin.name == "Chain" { 17u64 } else { 7u64 }
+        let series: Vec<Vec<u64>> = [[],[],[],[]]
+        let wins = 0u64
+        let next = 0u64
+        for r in 0..SK_ROUNDS {
+            let times = [0u64,0u64,0u64,0u64]
+            for j in 0..4 {
+                let v = run.visits[at]
+                let n = scratch_order(r,j)
+                ensure(v.tool == n && v.module == pin.name && v.export_sha256 == pin.sha256 && v.checked == checked &&
+                    v.roots == roots && v.ns.len() == SK_REPS && v.workers == (if n == 0 { 0u64 } else { 8u64 }),
+                    "scratch_visit")?
+                for x in v.ns {
+                    ensure(x > 0 && x < 180_000_000_000, "scratch_clock")?
+                    series[n].push(x)
+                }
+                times[n] = median(v.ns)
+                at += 1
+            }
+            if times[2] < times[1] { wins += 1 }
+            if times[3] < times[2] { next += 1 }
+        }
+        let a = scratch_mid(series[0])
+        let b = scratch_mid(series[1])
+        let c = scratch_mid(series[2])
+        let d = scratch_mid(series[3])
+        out.push("${pin.name}\t$checked\t$roots\t${series[0].len()}\t$a\t$b\t$c\t$d\t${b.to_f64()/c.to_f64()}\t${c.to_f64()/d.to_f64()}\t${a.to_f64()/d.to_f64()}\t$wins\t$next\n")
+    }
+    out
+}
+
+pub fn scratch_kernel(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure, leaner.KernelError } {
+    if args.len() == 1 {
+        let run = scratch_kernel_run()?
+        let _ = scratch_kernel_table(run)?
+        return "${std.json.encode(run)}\n"
+    }
+    ensure(args.len() == 2, "scratch_arguments")?
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(args[1],262144)?
+    scratch_kernel_table(std.json.decode<ScratchKernel>(std.text.from_utf8_lossy(raw.view_of()))?)?
+}
