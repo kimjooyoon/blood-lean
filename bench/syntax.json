@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "revision": "a5471dde9422e60c036f8c8b8498ffa986279c87",
-  "src_sha256": "02782af226b26eb67c6649a229f111d3138b640853eccd856519a451c70e0fa2",
+  "revision": "1d58a90efe00b50e33f9bd354e04355b901e262d",
+  "src_sha256": "5a0d729a0cc5535ef35a457f586e1f169b9fa33e418d8072f9af160bc7f8aefb",
   "lean": "4.34.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
   "cpu": "Apple M4",
@@ -25,26 +25,26 @@
   "samples": {
     "golden": {
       "wall_s": [
-        0.14,
-        0.14,
-        0.14,
-        0.14,
-        0.14
+        0.11,
+        0.11,
+        0.11,
+        0.11,
+        0.11
       ],
       "peak_rss_bytes": [
-        65421312,
-        65503232,
-        65388544,
-        65388544,
-        65388544
+        54804480,
+        54984704,
+        54804480,
+        54804480,
+        54804480
       ],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Golden.lean golden",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 4.84,
-        "peak_rss_bytes": 1601093632
+        "wall_s": 3.24,
+        "peak_rss_bytes": 1601028096
       }
     },
     "surface": {
@@ -52,23 +52,23 @@
         0.44,
         0.44,
         0.45,
-        0.46,
+        0.44,
         0.44
       ],
       "peak_rss_bytes": [
-        128188416,
-        128368640,
-        126386176,
-        128614400,
-        128139264
+        68665344,
+        69468160,
+        70795264,
+        71024640,
+        71630848
       ],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Surface.lean surface",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 6.54,
-        "peak_rss_bytes": 1165541376
+        "wall_s": 11.71,
+        "peak_rss_bytes": 1359413248
       }
     }
   },
@@ -85,22 +85,114 @@
       "proof",
       "commands",
       "installed",
+      "mapped",
+      "effect",
       "remaining"
     ],
     "offset": "0 then next until null",
-    "pages": 115,
+    "pages": 117,
     "distinct_kinds": 616,
-    "total_bytes_with_lf": 48519,
-    "max_bytes_excluding_lf": 554
+    "total_bytes_with_lf": 51421,
+    "max_bytes_excluding_lf": 563,
+    "by_category": {
+      "command": {
+        "direct": 20,
+        "linked": 0,
+        "proof": 0,
+        "commands": 89,
+        "installed": 0,
+        "mapped": 0,
+        "effect": 3,
+        "remaining": 4
+      },
+      "term": {
+        "direct": 95,
+        "linked": 46,
+        "proof": 78,
+        "commands": 23,
+        "installed": 0,
+        "mapped": 20,
+        "effect": 0,
+        "remaining": 3
+      },
+      "tactic": {
+        "direct": 86,
+        "linked": 28,
+        "proof": 78,
+        "commands": 0,
+        "installed": 26,
+        "mapped": 1,
+        "effect": 0,
+        "remaining": 16
+      }
+    }
   },
   "standalone": {
     "command": "env -i PATH=/empty .build/blood-lean-macos-arm64/blood-lean mcp .build/surface/kernel.ndjson",
     "oracle": ".build/surface/pairs.json",
-    "export_sha256": "3aeb17c4545170593daf73b87aad98b955173e13c1e51dc28b00cee060ac81cd",
+    "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
     "mode": "one checked snapshot, replay each root, defeq each root against all donors in fixture order",
-    "verified_roots": 133,
-    "matrix_cells": 17689,
-    "arity_mismatch": 264,
-    "disagreements": 0
+    "verified_roots": 256,
+    "matrix_cells": 65536,
+    "arity_mismatch": 510,
+    "disagreements": 0,
+    "boundary": {
+      "roots": 257,
+      "append": "Nat.add_zero",
+      "reference": ".lake/build/bin/kernel-ref --pairs .build/surface/kernel.ndjson {extended_manifest}",
+      "donor_chunks": [
+        256,
+        1
+      ],
+      "responses": 514,
+      "disagreements": 0
+    }
+  },
+  "sources": {
+    "selection": "https://www.cs.virginia.edu/~soffa/Soffa_Pubs_all/Journals/Methodology.Harrold.1993.pdf",
+    "mutations": "https://www.isa.us.es/sites/default/files/segura16-tr.pdf",
+    "macros": "https://lean-lang.org/doc/reference/latest/Notations-and-Macros/Macros/",
+    "simproc": "https://lean-lang.org/doc/api/Init/Simproc.html",
+    "reference": "https://lean-lang.org/doc/reference/latest/External-Kernels/"
+  },
+  "table_comparison": {
+    "measure": "/usr/bin/time -l .build/blood-lean-test surface",
+    "baseline": "append --default-tables",
+    "rounds": 5,
+    "order": "alternate, default first in odd rounds",
+    "scope": "same input and fresh process, byte-identical JSON checks, no make overhead",
+    "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
+    "default": {
+      "wall_s": [
+        0.55,
+        0.55,
+        0.55,
+        0.54,
+        0.58
+      ],
+      "peak_rss_bytes": [
+        132038656,
+        129040384,
+        130400256,
+        129499136,
+        132071424
+      ]
+    },
+    "compact": {
+      "wall_s": [
+        0.37,
+        0.37,
+        0.37,
+        0.37,
+        0.38
+      ],
+      "peak_rss_bytes": [
+        70959104,
+        70959104,
+        71778304,
+        71974912,
+        71565312
+      ]
+    }
   }
 }
