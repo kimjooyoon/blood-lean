@@ -1,0 +1,47 @@
+namespace blood_lean
+
+pub fn arena_bottleneck(dir: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let base = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
+    let out = "suite\tworkers\tdecls\texprs\tread_ns\tkernel_ns\tvalidated_ns\tmax_work_ns\tmax_decl_ns\tworker_busy_ppm\n"
+    for name in extra_suites() {
+        let p = "$dir/$name/phases.json"
+        if !std.sys.Fs.exists(p)? { continue }
+        let board = mac_board_read("$dir/$name/corpus.json")?
+        let data = std.sys.Fs.read_regular_bounded_nofollow(p, 131072)?
+        let r = std.json.decode<ArenaPhases>(std.text.from_utf8_lossy(data.view_of()))?
+        ensure(!r.official && r.instrumented && r.source_sha256 == board.source_sha256 &&
+               base.results_sha256 == board.results_sha256 && board.tests == 1 &&
+               board.cases[0].task.file == "good/$name.ndjson" &&
+               board.cases[0].task.sha256 == r.input_sha256, "probe_source")?
+        ensure(r.traces.len() == 3 && r.read_ns.len() == 3 && r.workers == 8 &&
+               r.declarations >= 256 && r.expressions >= 65536 &&
+               r.read_median_ns == median(r.read_ns) &&
+               std.json.encode(worker_profile(r.traces)) == std.json.encode(r.medians), "probe_summary")?
+        let busy = Vec.new<u64>()
+        for i in 0..r.traces.len() {
+            let trace = r.traces[i]
+            ensure(r.read_ns[i] > 0 && trace.lanes.len() == r.workers && trace.kernel_ns < 2_000_000_000_000 &&
+                   trace.validated_ns < trace.kernel_ns && trace.blocks_ns <= trace.validated_ns &&
+                   trace.primitives_ns <= trace.validated_ns, "probe_trace")?
+            let window = trace.kernel_ns - trace.validated_ns
+            let count = 0u64
+            let total = 0u64
+            for a in trace.lanes {
+                ensure(a.entered_ns <= trace.validated_ns && a.init_ns <= trace.validated_ns - a.entered_ns &&
+                       trace.validated_ns <= a.work_start_ns && a.work_start_ns <= trace.kernel_ns &&
+                       a.work_ns <= trace.kernel_ns - a.work_start_ns &&
+                       a.exit_ns <= trace.kernel_ns - a.work_start_ns - a.work_ns &&
+                       a.slowest_id < r.declarations && a.slowest_ns <= a.work_ns &&
+                       a.decls <= r.declarations - count, "probe_worker")?
+                count += a.decls
+                total += a.work_ns
+            }
+            ensure(count == r.declarations, "probe_total")?
+            busy.push(total * 1000000 / (window * r.workers))
+        }
+        let m = r.medians
+        out.push("$name\t${r.workers}\t${r.declarations}\t${r.expressions}\t${r.read_median_ns}\t${m.instrumented_ns}\t${m.validated_ns}\t${m.max_work_ns}\t${m.max_decl_ns}\t${median(busy)}\n")
+    }
+    move out
+}

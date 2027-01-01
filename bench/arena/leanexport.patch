@@ -1,0 +1,61 @@
+--- a/Packed.lean
++++ b/Packed.lean
+@@ -60,0 +61,33 @@
++public structure FlatIndex where
++  slots : Array Nat := #[]
++  keys : Array Expr := #[]
++deriving Inhabited
++
++private def stamp (e : Expr) : Nat :=
++  ((e.hash.toNat % 4294967296) + 1) * 134217728
++
++private def bucket (e : Expr) (mask : Nat) : Nat :=
++  (mixHash e.hash 137).toNat &&& mask
++
++private def FlatIndex.query (m : FlatIndex) (e : Expr) : Option Nat := Id.run do
++  let mask := m.slots.size - 1
++  let tag := stamp e
++  let mut j := bucket e mask
++  for step in [0:m.slots.size] do
++    let word := m.slots[j]!
++    if word == 0 then return none
++    let id := word &&& 134217727
++    if word == tag + id && m.keys[id]! == e then return some id
++    j := (j + step + 1) &&& mask
++  return none
++
++private def FlatIndex.add (m : FlatIndex) (e : Expr) : FlatIndex := Id.run do
++  let mask := m.slots.size - 1
++  let mut j := bucket e mask
++  for step in [0:m.slots.size] do
++    if m.slots[j]! == 0 then
++      let word := stamp e + m.keys.size
++      return { slots := m.slots.set! j word, keys := m.keys.push e }
++    j := (j + step + 1) &&& mask
++  panic! "expression index overflow"
++
+@@ -64 +97 @@
+-  visitedExprs : HashMap Expr Nat := HashMap.emptyWithCapacity 10000000
++  visitedExprs : FlatIndex := {}
+@@ -93 +126,4 @@
+-  let a ← StateT.run' (s := {}) do
++  let bits := ((← IO.getEnv "SLOT_BITS").bind String.toNat?).getD 27
++  if bits < 8 || bits > 27 then throw <| IO.userError "invalid slot bits"
++  let cap := 2^bits
++  let a ← StateT.run' (s := { visitedExprs := { slots := Array.replicate cap 0, keys := Array.emptyWithCapacity cap } }) do
+@@ -139,0 +176,9 @@
++def getExprIndex (e : Expr) (rec : M σ) (write : Nat → σ → ByteArray → ByteArray) : M Nat := do
++  if let some idx := (← get).visitedExprs.query e then return idx
++  let result ← rec
++  let idx := (← get).visitedExprs.keys.size
++  if idx ≥ (← get).visitedExprs.slots.size then throw <| IO.userError "expression index full"
++  emit (write idx result)
++  modify fun st => { st with visitedExprs := st.visitedExprs.add e }
++  return idx
++
+@@ -197 +242 @@
+-    getIdx e (·.visitedExprs) ({ · with visitedExprs := · })
++    getExprIndex e
+@@ -201 +246 @@
+-  getIdx e (·.visitedExprs) ({ · with visitedExprs := · })
++  getExprIndex e

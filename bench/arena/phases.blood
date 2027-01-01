@@ -1,0 +1,51 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct ArenaPhases {
+    official: bool = false,
+    instrumented: bool = true,
+    source_sha256: str,
+    input_sha256: str,
+    workers: u64,
+    declarations: u64,
+    expressions: u64,
+    read_median_ns: u64,
+    read_ns: Vec<u64>,
+    medians: WorkerProfile,
+    traces: Vec<leaner.Schedule>,
+}
+
+pub fn arena_phases(file: str, digest: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure } {
+    ensure(file_key(file)? == digest, "input_changed")?
+    let parse = Vec.new<u64>()
+    let traces = Vec.new<leaner.Schedule>()
+    let workers = 0u64
+    let declarations = 0u64
+    let expressions = 0u64
+    for i in 0..3 {
+        let t = std.perf.now_ns()
+        let env = read_env(file)?
+        parse.push(std.perf.now_ns() - t)
+        let n = worker_count(env)
+        if i == 0 {
+            workers = n
+            declarations = env.decls.len()
+            expressions = env.base_exprs.len()
+        }
+        ensure(n == workers && declarations == env.decls.len() && expressions == env.base_exprs.len(), "probe_scope")?
+        let cfg = policy(n)
+        cfg.permit_all_axioms = true
+        let trace = leaner.time_workers(env, move cfg)?
+        let checked = 0u64
+        for lane in trace.lanes { checked += lane.decls }
+        ensure(checked == declarations && trace.lanes.len() == n && trace.validated_ns <= trace.kernel_ns, "probe_count")?
+        traces.push(move trace)
+    }
+    ensure(file_key(file)? == digest, "input_changed")?
+    let report = ArenaPhases { source_sha256: source_key()?, input_sha256:digest.clone(),
+        workers, declarations, expressions, read_median_ns:median(parse), read_ns:move parse,
+        medians:worker_profile(traces), traces:move traces }
+    std.json.encode(report)
+}

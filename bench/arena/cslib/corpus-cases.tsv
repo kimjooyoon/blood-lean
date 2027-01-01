@@ -1,0 +1,4 @@
+file	expected_exit	checker	correct	wall_ms	instructions	peak_MiB	wall_over_blood_lean	instructions_over_blood_lean	rss_over_blood_lean	sha256	status	exit_codes
+good/cslib.ndjson	0	blood-lean	true	4536.595	57634987635	2872.969	1.000	1.000	1.000	03c6643aae0ba149177f915b34af6e0b2acfbd8c2e0df77b2259b10a56f889ce	correct	[0,0,0]
+good/cslib.ndjson	0	leaner	false							03c6643aae0ba149177f915b34af6e0b2acfbd8c2e0df77b2259b10a56f889ce	error	[101,101,101]
+good/cslib.ndjson	0	blean	true	2156.926	80617792142	1750.906	0.475	1.399	0.609	03c6643aae0ba149177f915b34af6e0b2acfbd8c2e0df77b2259b10a56f889ce	correct	[0,0,0]

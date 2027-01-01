@@ -59,6 +59,7 @@ verify: $(STANDINGS) controls
 	fi; $(STANDINGS) --verify
 	@$(STANDINGS) --coverage bench/arena | cmp - bench/arena/coverage.json
 	@$(STANDINGS) --local-table bench/arena | cmp - bench/arena/local.tsv
+	@$(STANDINGS) --bottleneck bench/arena | cmp - bench/arena/bottleneck.tsv
 
 controls: $(STANDINGS)
 	@$(STANDINGS) --controls
@@ -99,8 +100,11 @@ entry:
 	@sh bench/arena/entry.sh
 
 export CORPUS_DIR LEAN_ARENA_BIN
-LIBRARIES := cedar con-leche
-.PHONY: corpus coverage local-table export-corpus reachability $(LIBRARIES)
+LIBRARIES := cedar con-leche cslib mathlib
+.PHONY: prepare-math
+prepare-math:
+	@sh bench/arena/library.sh --prepare cslib mathlib
+.PHONY: corpus coverage local-table bottleneck export-corpus reachability $(LIBRARIES)
 export-corpus:
 	@sh bench/arena/export.sh
 
@@ -130,7 +134,7 @@ corpus reachability $(LIBRARIES): local-inputs peers $(STANDINGS)
 	$(STANDINGS) --corpus "$$file" "$$input" "$$stage"; \
 	mkdir -p "$$dest"; mv "$$stage"/corpus* "$$dest"/
 
-coverage local-table: $(STANDINGS)
+coverage local-table bottleneck: $(STANDINGS)
 	@$(STANDINGS) --$@ "$${CORPUS_DIR:-bench/arena}"
 
 .PHONY: submission
@@ -148,3 +152,20 @@ copy-check: $(GOLD)
 endif
 copy-check: .build/copy-check/sha256
 	@sh bench/arena/copy.sh
+
+PHASES := .build/blood-lean-phases
+$(PHASES): $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/Makefile bench/arena/phases.blood bench/arena/trace.blood
+	@set -eu; root=$$PWD; mkdir -p .build; temp=$$(mktemp -d .build/phases.XXXXXXXX); \
+	trap 'rm -rf "$$temp"' EXIT; \
+	cp -R src vendor package.blood package.lock workspace.blood "$$temp/"; \
+	cp bench/arena/phases.blood bench/arena/trace.blood "$$temp/src/"; \
+	(cd "$$temp" && "$$root/$(BLOOD)" build blood_lean.phases.main $(FLAGS) -o "$$root/$@") >&2
+
+.PHONY: phases
+export SUITE
+phases: $(PHASES)
+	@set -eu; stage=$$(mktemp -d .build/arena-phases.XXXXXXXX); trap 'rm -rf "$$stage"' EXIT; \
+	suite=$${SUITE:-cslib}; \
+	sha=$$(jq -er --arg n "$$suite" '.missing[] | select(.name == $$n) | .sha256' bench/standings.json); \
+	sh bench/arena/library.sh "$$suite" "$$stage" >&2; \
+	$(PHASES) "$$stage/good/$$suite.ndjson" "$$sha"
