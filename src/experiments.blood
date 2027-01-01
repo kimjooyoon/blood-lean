@@ -211,10 +211,12 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     ensure(args.len() == 1, "arguments")?
     if args[0] == "wtn" || args[0] == "kernel" { return wtn(tmp, args[0] == "kernel")? }
     if args[0] == "bench" { return nat_bench(tmp)? }
+    if args[0] == "memo" { return std.json.encode(leaner.audit_memo()?) }
     if args[0] == "test" { return differential(tmp)? }
     if args[0] == "smoke" {
         smoke(tmp)?
-        return r#"{"smoke":"ok","masks":65536,"spread_masks":65536,"sparse_masks":4096,"frames":2,"branch_check":1}"#
+        let memo = std.json.encode(leaner.audit_memo()?)
+        return "{\"smoke\":\"ok\",\"masks\":65536,\"spread_masks\":65536,\"sparse_masks\":4096,\"frames\":2,\"branch_check\":1,\"memo\":$memo}"
     }
     fail Failure { label: "command" }
 }

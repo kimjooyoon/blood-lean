@@ -41,41 +41,95 @@ fn hc_packs() -> [u32; 6144] {
     t
 }
 
-@inline(always)
-fn sparse_key(id: u64, bits: u64) -> u64 { id | 1 | (bits << 32) }
-
-@inline(always)
-fn sparse_words(packs: [u32; 6144], stk: [u32; 65800], from: u64, bits: u64) -> Words {
-    let lo = std.simd.u32x8.load_slice(stk[0..65800u64], from) & std.simd.u32x8.load_slice(packs[0..6144u64], (bits & 255) * 24 + 8)
-    if bits < 256 { return Words { lo, hi: std.simd.u32x8.splat(0) } }
-    let hi = std.simd.u32x8.load_slice(stk[0..65800u64], from + 8) & std.simd.u32x8.load_slice(packs[0..6144u64], (bits >> 8) * 24 + 8)
-    Words { lo, hi }
+@derive(std.Json)
+pub struct MemoAudit {
+    entry_bytes: u64,
+    frames: u64 = 0,
+    masks: u64 = 0,
+    inline_rows: u64 = 0,
+    interned_rows: u64 = 0,
+    changed_values: u64 = 0,
+    rehashed_nodes: u64 = 0,
 }
 
-fn audit_sparse(p: [u32; 6144]) -> bool {
-    let stack: [u32; 65800] = [0; 65800]
-    if ID_STEP != 4 { return false }
-    for base in [1u64, 65536u64] {
-        for i in 0u64..32 {
-            stack[base + i] = if base > 1 && i % 3 == 0 { 0 } else { (base + i).to_u32() }
+fn probe_support(mut h: Hc, mut out: MemoAudit, fr: u64, mask: u64) -> bool {
+    let n = std.u64.popcount(mask)
+    let params = (mask & 2) != 0
+    let id = 4 + mask.to_u32() % 16384 * 4
+    let from = fr_at(fr) + 1
+    let hit = h.find_read(id, mask, params, fr)
+    if hit.key.a != hc_key(if params { fr_lv(fr) } else { 0 }, id) || hit.many != (n <= 4) { return false }
+    let cells = std.simd.u32x4.to_array(hit.vals)
+    let at = hit.key.b
+    if hit.many {
+        if at != 0 { return false }
+        for j in n..4 { if cells[j] != 0 { return false } }
+        out.inline_rows += 1
+    } else {
+        if at == 0 || h.lpool[at].to_u64() != n + 1 || h.lpool[at+1] != 0 { return false }
+        out.interned_rows += 1
+    }
+    let pos = 0u64
+    let last = 0u64
+    for i in 0u64..62 {
+        if (mask & (1u64 << i)) == 0 { continue }
+        let v = if hit.many { cells[pos] } else { h.lpool[at + 2 + pos] }
+        if v != h.stk[0][from + i] { return false }
+        pos += 1
+        last = i
+    }
+    if pos != n { return false }
+    h.keep_read(hit, 40, 0)
+    h.keep_type(hit, 24)
+    let same = h.find_read(id, mask, params, fr)
+    if same.val != 40 || same.ty != 24 { return false }
+    let changed = h.find_read(id, mask, params, fr_make(fr_lv(fr) + 4, fr_at(fr), 62))
+    if params {
+        if changed.val != 0 || changed.ty != 0 { return false }
+    } else if changed.val != 40 || changed.ty != 24 { return false }
+    if n > 0 {
+        let index = from + last
+        h.stk[0][index] ^= 0x80000000
+        let wrong = h.find_read(id, mask, params, fr)
+        h.stk[0][index] ^= 0x80000000
+        if wrong.val != 0 || wrong.ty != 0 { return false }
+        out.changed_values += 1
+    }
+    out.masks += 1
+    true
+}
+
+pub fn audit_memo() -> MemoAudit fails { KernelError } {
+    let h = Hc.for_region(Env.new(), .None, Window.none())
+    let out = MemoAudit { entry_bytes: std.mem.size_of<ManyEnt>() }
+    if out.entry_bytes != 32 || !audit_lookup() { fail KernelError.make("MemoLayout", "") }
+    for base in [1u64, 65472u64] {
+        let fr = fr_make(16, base - 1, 62)
+        for j in 0u64..64 { h.stk[0][base + j] = if base > 1 && j % 3 == 0 { 0 } else { (base + j).to_u32() * 4 } }
+        for m in 0u64..4096 {
+            if !probe_support(mut h, mut out, fr, m) { fail KernelError.make("MemoMask", "$base/$m") }
         }
-        for mask in 0u64..4096 {
-            let skip = std.u64.trailing_zeros(mask) & 63
-            let bits = mask >> skip
-            let a = sparse_key(12, bits)
-            if (a & 3) != 1 || (a & 0xfffffffc) != 12 || (a >> 32) != bits { return false }
-            let w = sparse_words(p, stack, base + skip, bits)
-            let lo = std.simd.u32x8.to_array(w.lo)
-            let hi = std.simd.u32x8.to_array(w.hi)
-            for i in 0u64..16 {
-                let actual = if i < 8 { lo[i] } else { hi[i - 8] }
-                let j = skip + i
-                let expected = if (mask & (1u64 << j)) == 0 { 0u32 } else { stack[base + j] }
-                if actual != expected { return false }
+        for width in 13u64..63 {
+            let last = 1u64 << (width - 1)
+            for bits in [(last << 1) - 1, last | 21, last | 85, last | (last >> 2)] {
+                if !probe_support(mut h, mut out, fr, bits) { fail KernelError.make("MemoSpan", "$base/$bits") }
             }
         }
+        out.frames += 1
     }
-    true
+    let cap = h.tab.len()
+    let count = node_limit(cap) - h.nodes.len() + 1
+    let start = h.nodes.len()
+    for i in 0..count {
+        if h.tab.len() != cap { fail KernelError.make("EarlyGrowth", "$i") }
+        let _ = h.mk_nat(i)
+    }
+    if h.tab.len() != cap * 2 { fail KernelError.make("LateGrowth", "") }
+    for i in 0..count {
+        if node_index(h.mk_nat(i).to_u64()) != start + i { fail KernelError.make("LostNode", "$i") }
+    }
+    out.rehashed_nodes = count
+    out
 }
 
 fn audit_sharing() -> bool {
@@ -140,7 +194,7 @@ pub fn audit_lanes() -> bool {
         }
         for i in rank..16 { if packed[i] != 0 { return false } }
     }
-    audit_sparse(p) && audit_lookup()
+    audit_lookup()
 }
 
 pub fn inspect_decl_times(env: Env, cfg: CheckConfig) -> Vec<u64>
@@ -348,16 +402,14 @@ fn run_prepared(mut buf: Ready, env: Env, cfg: CheckConfig, wid: u64, regions: V
 }
 
 fn audit_lookup() -> bool {
-    let v = Words { lo: std.simd.u32x8.from_array([4,8,12,16,20,24,28,32]),
-                    hi: std.simd.u32x8.from_array([36,40,44,48,0,0,0,0]) }
-    let slot = ManyEnt { vals: v.lo, more: [0; 4], a: 0, val: 0, ty: 0 }
+    let v = std.simd.u32x4.from_array([4,8,12,16])
+    let slot = ManyEnt { vals: v, a: 0, val: 0, ty: 0 }
     put_wide(mut slot, v, 9, 40, 24)
     if !same_wide(slot, v) { return false }
-    for i in 0u64..12 {
-        let left = std.simd.u32x8.to_array(v.lo)
-        let right = std.simd.u32x8.to_array(v.hi)
-        if i < 8 { left[i] = 0 } else { right[i - 8] = 0 }
-        let altered = Words { lo: std.simd.u32x8.from_array(left), hi: std.simd.u32x8.from_array(right) }
+    for i in 0u64..4 {
+        let left = std.simd.u32x4.to_array(v)
+        left[i] = 0
+        let altered = std.simd.u32x4.from_array(left)
         if i >= 2 && hash_wide(v, 9) != hash_wide(altered, 9) { return false }
         if same_wide(slot, altered) { return false }
     }

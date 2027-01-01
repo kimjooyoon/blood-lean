@@ -273,6 +273,26 @@ priv fn parallel_test(tmp: str) -> u64
             replay.push(name.clone())
         }
     }
+    for width in [4u64,5,9,13,17] {
+        let ty = "Nat"
+        let vars = ""
+        let args = ""
+        for j in 0..(width - 1) {
+            ty.push(" → Nat")
+            vars.push(" _a$j")
+            args.push(" _a$j")
+        }
+        let terms = ["_f$args", "_g$args", "_f${args.replace("_a0", "_other")}"]
+        for i in 0..3 {
+            let name = "bl_support${width}_$i"
+            let term = terms[i]
+            laws.push("\ntheorem $name (_other : Nat) (_g _f : $ty) ($vars : Nat) : $term = $term := rfl\n")
+            names.push(name.clone())
+            pack.push(name.clone())
+            ref_args.push(name.clone())
+            replay.push(name.clone())
+        }
+    }
     std.sys.write_text(src, laws)?
     field_is(invoke(BIN, pack, 0)?, "status", "verified")?
     let lab = ".build/blood-lean-lab"
@@ -304,6 +324,9 @@ priv fn parallel_test(tmp: str) -> u64
         let reply = invoke(BIN, replay, 1)?
         field_is(reply, "code", "TypeMismatch")?
         ensure(reply.contains(names[i]), "mismatch_target")?
+        let one = invoke(lab, ["env",file.clone(),"--serial"], 0)?
+        field_is(one, "decision", "reject")?
+        field_is(one, "code", "TypeMismatch")?
         let _ = invoke(REF, ref_args, 1)?
     }
     prelude_test(file, text)?

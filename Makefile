@@ -18,7 +18,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: memo surface discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -49,6 +49,9 @@ $(SURFACE): scripts/surface.sh tests/Surface.lean tests/fixtures/surface.json te
 
 .build/arena-%/sha256: scripts/arena.sh
 	sh scripts/arena.sh "$*"
+
+memo: $(FAST)
+	$(FAST) memo
 
 golden: $(FAST) $(GOLD) $(TUTORIAL)
 	cd .build/golden && shasum -a 256 -c -s sha256
