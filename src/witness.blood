@@ -1,0 +1,208 @@
+namespace blood_lean
+
+const WITNESSES: str = "tests/fixtures/witnesses.json"
+
+@derive(std.Json)
+struct SourceCase {
+    root: str,
+    mod: str,
+    line: u64,
+    bytes: u64,
+    kinds: Vec<str>,
+}
+
+@derive(std.Json)
+struct LinkStats {
+    direct: u64,
+    extra: u64,
+    registered: u64,
+    ranged: u64,
+    linked: u64,
+    seen: u64,
+    patterns: u64,
+    parser: u64,
+    range: u64,
+    form: u64,
+    id: u64,
+    name: u64,
+}
+
+@derive(std.Json)
+struct SourceScan {
+    stats: LinkStats,
+    cases: Vec<SourceCase>,
+}
+
+@derive(std.Json)
+struct SourcePlan {
+    roots: u64,
+    stats: LinkStats,
+    cover: Minimum,
+    selected: Vec<SourceCase>,
+}
+
+priv fn compact(scan: SourceScan, roots: u64) -> SourcePlan fails { Failure } {
+    let stats = scan.stats
+    ensure(stats.ranged <= roots && stats.linked + stats.parser + stats.range + stats.form + stats.id + stats.name == stats.ranged, "ranges")?
+    ensure(stats.patterns == scan.cases.len() && stats.extra <= stats.seen && stats.seen <= stats.direct + stats.extra
+        && stats.direct + stats.extra <= stats.registered, "patterns")?
+    let terms = Vec.new<str>()
+    let rows = Vec.new<Incidence>()
+    for c in scan.cases {
+        let ids = Vec.new<u64>()
+        for kind in c.kinds {
+            let i = 0u64
+            while i < terms.len() && terms[i] != kind { i += 1 }
+            if i == terms.len() { terms.push(kind.clone()) }
+            ensure(!ids.contains(i), "duplicate_kind")?
+            ids.push(i)
+        }
+        rows.push(Incidence { index: rows.len(), set: move ids })
+    }
+    ensure(terms.len() == stats.extra, "union")?
+    let indices = Vec.new<u64>()
+    let result = minimum_cover(rows, terms.len(), mut indices)?
+    let selected = Vec.new<SourceCase>()
+    let all = Set.new<str>()
+    for i in indices {
+        let c = scan.cases[i]
+        for k in c.kinds { let _ = all.insert(k.clone()) }
+        selected.push(c.clone())
+    }
+    ensure(all.len() == terms.len(), "cover_incomplete")?
+    SourcePlan { roots, stats: stats.clone(), cover: result, selected: move selected }
+}
+
+priv fn discover(tmp: str) -> SourcePlan needs { std.sys.Process }
+    fails { std.sys.IoError, Failure, std.json.Bad } {
+    let path = "$tmp/ranges"
+    let n = invoke("/usr/bin/env", ["-u","LEAN_PATH",EXPORTER,"--ranges",path.clone()], 0)?
+    let roots = std.json.decode<u64>(n)?
+    let raw = invoke("/usr/bin/env", ["-u","LEAN_PATH",EXPORTER,"--scan",path], 0)?
+    compact(std.json.decode<SourceScan>(raw)?, roots)?
+}
+
+@derive(std.Json)
+struct CheckedCases {
+    export_sha256: str,
+    lean: NativeCount,
+    blood: NativeCount,
+    cache_hit: bool,
+}
+
+priv fn stream_witness(file: str, digest: str) -> leaner.Env
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure, leaner.KernelError } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let input = leaner.StreamParser.new(std.sys.Fs.size(fd)?)
+    let hash = std.crypto.Sha256.new()
+    let chunk = std.bytes.Bytes.with_capacity(262144)
+    loop {
+        chunk.clear()
+        if std.sys.Fs.read_some(fd, mut chunk)? == 0 { break }
+        hash.update(chunk.view_of())
+        input.feed_chunk(chunk.view_of())?
+    }
+    ensure(hex32(hash.finish()) == digest, "witness_digest")?
+    leaner.StreamParser.finish(move input)?
+}
+
+@derive(std.Json)
+struct CaseStamp {
+    key: str,
+    digest: str,
+    oracle: NativeCount,
+}
+
+priv fn cached_case(file: str, stamp: str, key: str) -> Option<CaseStamp> needs { std.sys.Fs } {
+    try {
+        let raw = std.sys.Fs.read_regular_bounded_nofollow(stamp, 512)?
+        let old = std.json.decode<CaseStamp>(raw.to_str()?)?
+        if old.key == key && file_key(file)? == old.digest { return .Some(move old) }
+    } catch {
+        std.sys.IoError { .. } => { return .None },
+        std.Malformed { .. } => { return .None },
+        std.json.Bad { .. } => { return .None },
+    }
+    .None
+}
+
+priv fn check_cases(file: str, digest: str, roots: Vec<str>, oracle: NativeCount) -> NativeCount
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, Failure, leaner.KernelError } {
+    let snap = fixture_snapshot(stream_witness(file, digest)?, false)?
+    let result = attest(snap, roots)
+    ensure(result.status == "verified", "witness_roots ${result.detail}")?
+    let theorems = 0u64
+    for d in snap.env.decls { if d.kind == leaner.DECL_THM { theorems += 1 } }
+    let ids = Vec.new<u64>()
+    for root in roots {
+        let .Some(i) = lookup(snap, root) else { fail Failure { label: "root_index" } }
+        ids.push(i)
+    }
+    let rejected = negative_cases(mut snap.env, ids)?
+    ensure(snap.count == oracle.checked && theorems == oracle.theorems && rejected == oracle.mutants
+        && rejected == roots.len(), "witness_oracle")?
+    NativeCount { checked: snap.count, theorems, mutants: rejected }
+}
+
+priv fn verify_cases(tmp: str, selected: Vec<SourceCase>, cache: bool) -> CheckedCases
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, Failure, std.json.Bad, leaner.KernelError } {
+    let spec = "$tmp/cases.json"
+    let file = "$tmp/cases.ndjson"
+    let data = "{\"selected\":${std.json.encode(selected)}}"
+    let stash = ".build/witness.ndjson"
+    let stamp = ".build/witness.json"
+    let key = if cache { hex32(std.crypto.sha256("$data ${file_key(EXPORTER)?} ${file_key(REF)?} ${file_key("lean-toolchain")?}")) } else { "" }
+    let roots = Vec.new<str>()
+    for c in selected { roots.push(c.root.clone()) }
+    ensure(!roots.is_empty() && (!cache || roots.len() == 1), "witness_scope")?
+    if cache {
+        if cached_case(stash, stamp, key) is .Some(old) {
+            let blood = check_cases(stash, old.digest, roots, old.oracle)?
+            return CheckedCases { export_sha256: old.digest.clone(), lean: old.oracle, cache_hit: true, blood }
+        }
+    }
+    std.sys.write_text(spec, data)?
+    let cmd = std.sys.command("/usr/bin/env")
+    cmd.args = ["-u","LEAN_PATH",EXPORTER,"--witnesses",spec]
+    cmd.stdout = .File { path: file.clone() }
+    if run_tool(mut cmd, "witness") is .Some(err) { fail Failure { label: err.detail } }
+    let digest = file_key(file)?
+    let args: Vec<str> = ["--witnesses",file.clone()]
+    for root in roots { args.push(root.clone()) }
+    let oracle = std.json.decode<NativeCount>(invoke(REF, args, 0)?)?
+    let blood = check_cases(file, digest, roots, oracle)?
+    if cache {
+        let info = CaseStamp { key, digest: digest.clone(), oracle }
+        std.sys.Fs.write_atomic(stash, std.sys.Fs.read(file)?)?
+        std.sys.Fs.write_atomic(stamp, std.json.encode(info))?
+    }
+    CheckedCases { export_sha256: digest, lean: oracle, cache_hit: false, blood }
+}
+
+priv fn witness_unit(tmp: str, query: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let plan = std.json.decode<SourcePlan>(std.sys.Fs.read_text(WITNESSES)?)?
+    for c in plan.selected {
+        if c.root != query && !c.kinds.contains(query) { continue }
+        let checked = verify_cases(tmp, [c.clone()], true)?
+        return "{\"case\":${std.json.encode(c)},\"checks\":${std.json.encode(checked)}}"
+    }
+    fail Failure { label: "no_witness" }
+}
+
+priv fn check_sources(tmp: str, roots: u64) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let plan = discover(tmp)?
+    ensure(std.json.encode(plan) == std.sys.Fs.read_text(WITNESSES)?.trim(), "witness_drift")?
+    let index = std.json.decode<GoldIndex>(std.sys.Fs.read_text("$GOLD/index.json")?)?
+    let stats = plan.stats
+    ensure(plan.roots == roots && stats.registered == index.grammar.registered && stats.direct == index.grammar.seen, "witness_inventory")?
+    let checked = verify_cases(tmp, plan.selected, false)?
+    let scope = "Init parser on exact source and name spans, theorem declarations only, rechecked compiled proofs"
+    "{\"scope\":\"$scope\",\"manifest_sha256\":\"${file_key(WITNESSES)?}\",\"roots\":$roots,\"stats\":${std.json.encode(stats)},\"union\":${stats.direct + stats.extra},\"cover\":${std.json.encode(plan.cover)},\"checks\":${std.json.encode(checked)}}"
+}

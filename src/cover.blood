@@ -1,0 +1,112 @@
+namespace blood_lean
+
+struct Incidence {
+    index: u64,
+    set: Vec<u64>,
+}
+
+priv fn included(a: Vec<u64>, b: Vec<u64>) -> bool {
+    for x in a { if !b.contains(x) { return false } }
+    true
+}
+
+priv fn maximal(rows: Vec<Incidence>, keep_large: bool) -> Vec<Incidence> {
+    let out = Vec.new<Incidence>()
+    for i in 0..rows.len() {
+        let drop = for j in 0..rows.len() {
+            let small = if keep_large { i } else { j }
+            let large = if keep_large { j } else { i }
+            let a = rows[small].set
+            let b = rows[large].set
+            if a.len() > b.len() || a.len() == b.len() && i <= j { continue }
+            if included(a, b) { break true }
+        } else { false }
+        if !drop { out.push(rows[i].clone()) }
+    }
+    out
+}
+
+@derive(Copy, std.Json)
+struct Minimum {
+    reduced: u64,
+    residual_kinds: u64,
+    residual_rows: u64,
+    states: u64,
+    minimum: u64,
+}
+
+priv fn finish_cover(rows: Vec<Incidence>, active: Vec<u64>, mut chosen: Vec<u64>) -> Minimum fails { Failure } {
+    ensure(active.len() <= 20, "cover_state_limit")?
+    let bits = Vec.new<u64>()
+    for row in rows {
+        let mask = 0u64
+        for i in 0..active.len() {
+            if row.set.contains(active[i]) { mask |= 1u64 << i }
+        }
+        bits.push(mask)
+    }
+    let states = 1u64 << active.len()
+    let cost = Vec.filled<u8>(states, 255)
+    let parent = Vec.filled<u32>(states, 0)
+    let pick = Vec.filled<u32>(states, 0)
+    cost[0] = 0
+    for s in 0..states {
+        if cost[s] == 255 { continue }
+        let step = cost[s] + 1
+        for i in 0..bits.len() {
+            let next = s | bits[i]
+            if cost[next] <= step { continue }
+            cost[next] = step
+            parent[next] = s.to_u32()
+            pick[next] = i.to_u32()
+        }
+    }
+    let forced = chosen.len()
+    let s = states - 1
+    ensure(cost[s] != 255, "uncovered_kind")?
+    let size = forced + cost[s].to_u64()
+    while s > 0 {
+        chosen.push(rows[pick[s].to_u64()].index)
+        s = parent[s].to_u64()
+    }
+    ensure(chosen.len() == size, "cover_size")?
+    chosen.sort()
+    Minimum { reduced: forced, residual_kinds: active.len(), residual_rows: rows.len(), states, minimum: size }
+}
+
+priv fn minimum_cover(input: Vec<Incidence>, width: u64, mut chosen: Vec<u64>) -> Minimum fails { Failure } {
+    let active = Vec.new<u64>()
+    for i in 0..width { active.push(i) }
+    let rows = input.clone()
+    loop {
+        let projected = Vec.new<Incidence>()
+        for row in rows {
+            let set = Vec.new<u64>()
+            for k in row.set { if active.contains(k) { set.push(k) } }
+            if !set.is_empty() { projected.push(Incidence { index: row.index, set: move set }) }
+        }
+        rows = maximal(projected, true)
+        let columns = Vec.new<Incidence>()
+        let covered = Set.new<u64>()
+        for k in active {
+            let hits = Vec.new<u64>()
+            for i in 0..rows.len() {
+                if rows[i].set.contains(k) { hits.push(i) }
+            }
+            ensure(!hits.is_empty(), "uncovered_kind")?
+            if hits.len() == 1 && !covered.contains(k) {
+                let row = rows[hits[0]]
+                chosen.push(row.index)
+                for x in row.set { let _ = covered.insert(x) }
+            }
+            columns.push(Incidence { index: k, set: move hits })
+        }
+        let remaining = Vec.new<u64>()
+        for col in maximal(columns, false) {
+            if !covered.contains(col.index) { remaining.push(col.index) }
+        }
+        if remaining.len() == active.len() { break }
+        active = move remaining
+    }
+    finish_cover(rows, active, mut chosen)?
+}

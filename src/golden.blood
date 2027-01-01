@@ -161,8 +161,8 @@ priv fn cover(rows: Vec<Witness>, mut chosen: Vec<u64>) -> Selection {
     Selection { linked: seen.len(), forced, lower_bound: bound, selected: chosen.len() }
 }
 
-priv fn golden_unit(query: str) -> str
-    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+priv fn golden_unit(tmp: str, query: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError, std.json.Bad } {
     let rows = witnesses()?
     for row in rows {
@@ -172,7 +172,7 @@ priv fn golden_unit(query: str) -> str
         ensure(negative_cases(mut snap.env, [i])? == 1, "unit_mutant")?
         return "{\"root\":${std.json.encode(row.root)},\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}"
     }
-    fail Failure { label: "no_witness" }
+    witness_unit(tmp, query)?
 }
 
 priv fn negative_cases(mut env: leaner.Env, only: Vec<u64>) -> u64
@@ -326,16 +326,24 @@ priv fn syntax_page(category: str, offset: u64, route: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     ensure(category == "command" || category == "term" || category == "tactic", "category")?
     ensure(route == "all" || route == "elab" || route == "macro" || route == "both" || route == "other", "route")?
+    let plan = std.json.decode<SourcePlan>(std.sys.Fs.read_text(WITNESSES)?)?
+    let linked = Set.new<str>()
+    for row in plan.selected {
+        for k in row.kinds { let _ = linked.insert(k.clone()) }
+    }
     let input = std.sys.Fs.read_text("$GOLD/$category.ndjson")?
     let handlers = Vec.new<str>()
-    let skipped = 0u64
+    let direct = 0u64
+    let imported = 0u64
+    let missing = 0u64
     let rows = Vec.new<str>()
     for line in input.lines() {
         let item = std.json.Cursor.new(line)
-        if item.field("seen")?.as_bool()? { continue }
         if route != "all" && item.field("route")?.as_str()? != route { continue }
-        if skipped < offset { skipped += 1; continue }
-        if rows.len() >= (if route == "all" { 6 } else { 4 }) { break }
+        if item.field("seen")?.as_bool()? { direct += 1; continue }
+        if linked.contains(item.field("kind")?.as_str()?) { imported += 1; continue }
+        missing += 1
+        if missing <= offset || rows.len() >= (if route == "all" { 6 } else { 4 }) { continue }
         if route != "all" {
             let entries = item.field("handlers")?
             if entries.next_elem()? is .Some(first) { handlers.push(first.as_str()?) }
@@ -343,5 +351,5 @@ priv fn syntax_page(category: str, offset: u64, route: str) -> str
         }
         rows.push(item.field("kind")?.as_str()?)
     }
-    "{\"category\":\"$category\",\"offset\":$offset,\"route\":\"$route\",\"missing\":${std.json.encode(rows)},\"first_handler\":${std.json.encode(handlers)}}"
+    "{\"category\":\"$category\",\"offset\":$offset,\"route\":\"$route\",\"direct\":$direct,\"linked\":$imported,\"remaining\":$missing,\"missing\":${std.json.encode(rows)},\"first_handler\":${std.json.encode(handlers)}}"
 }

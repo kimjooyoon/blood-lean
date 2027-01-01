@@ -8,10 +8,30 @@ struct EnvResult {
     theorems: u64 = 0,
     workers: u64 = 0,
     deep: bool = false,
+    root_checks: u64 = 0,
+    quoted: u64 = 0,
+    punctuation: u64 = 0,
 }
 
-priv fn judge_env(file: str, arena: bool, serial: bool) -> EnvResult
-    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError } {
+priv fn audit_roots(snap: Snapshot, file: str, mut reply: EnvResult)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Failure } {
+    let text = std.sys.Fs.read_text(file)?
+    ensure(text.ends_with("\n"), "root_list")?
+    let seen = Set.new<u64>()
+    for root in text.lines() {
+        ensure(is_name(root, true), "root_syntax $root")?
+        let .Some(i) = lookup(snap, root) else { fail Failure { label: "root_missing $root" } }
+        let decl = snap.env.decls[i]
+        ensure(decl.kind == leaner.DECL_THM && seen.insert(i), "root_duplicate $root")?
+        ensure(show_name(snap.env, decl.name) == root, "root_roundtrip $root")?
+        if root.contains("«") { reply.quoted += 1 }
+        if root.contains("?") || root.contains("!") { reply.punctuation += 1 }
+    }
+    reply.root_checks = seen.len()
+}
+
+priv fn judge_env(file: str, arena: bool, serial: bool, names: str = "") -> EnvResult
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, std.Malformed, Failure } {
     try {
         let env = if serial { leaner.parse_ndjson(std.sys.Fs.read(file)?)? } else { read_env(file)? }
         let workers = if serial { 1u64 } else { worker_count(env) }
@@ -20,7 +40,12 @@ priv fn judge_env(file: str, arena: bool, serial: bool) -> EnvResult
         let result = leaner.validate_all(move env, move cfg)?
         let stats = move result.stats
         if stats.total_decls != result.env.decls.len() { return EnvResult { decision: "unknown", code: "count" } }
-        EnvResult { decision: "accept", checked: stats.total_decls, theorems: stats.thms_checked, workers: if result.deep { 1 } else { workers }, deep: result.deep }
+        let reply = EnvResult { decision: "accept", checked: stats.total_decls, theorems: stats.thms_checked, workers: if result.deep { 1 } else { workers }, deep: result.deep }
+        if !names.is_empty() {
+            let snapshot = index_snapshot(move result.env, move stats)
+            audit_roots(snapshot, names, mut reply)?
+        }
+        reply
     } catch {
         leaner.KernelError { kind, msg } => {
             let reply = kernel_problem(leaner.KernelError.make(kind, msg))
@@ -46,6 +71,7 @@ struct LibraryMatch {
     kernel: NativeCount,
     blood: EnvResult,
     export_sha256: str,
+    names_sha256: str,
 }
 
 priv fn library_batch(tmp: str, owner: str, roots: u64) -> LibraryMatch
@@ -60,14 +86,17 @@ priv fn library_batch(tmp: str, owner: str, roots: u64) -> LibraryMatch
     let inventory = std.json.decode<LibraryBatch>(std.sys.Fs.read_text(summary)?)?
     ensure(inventory.owner == owner && inventory.roots == roots && inventory.modules > 0, "inventory_$owner")?
     let export_sha256 = file_key(file)?
-    let kernel = std.json.decode<NativeCount>(invoke(REF, ["--environment",file.clone()], 0)?)?
-    let blood = std.json.decode<EnvResult>(invoke(".build/blood-lean-lab", ["env",file.clone()], 0)?)?
-    ensure(file_key(file)? == export_sha256, "changed_$owner")?
+    let names = "$summary.roots"
+    let names_sha256 = file_key(names)?
+    let kernel = std.json.decode<NativeCount>(invoke(REF, ["--library",file.clone(),names.clone()], 0)?)?
+    let blood = std.json.decode<EnvResult>(invoke(".build/blood-lean-lab", ["library",file.clone(),names.clone()], 0)?)?
+    ensure(file_key(file)? == export_sha256 && file_key(names)? == names_sha256, "changed_$owner")?
+    std.sys.Fs.remove(names)?
     std.sys.Fs.remove(file)?
     ensure(blood.decision == "accept" && blood.checked == inventory.checked && kernel.checked == inventory.checked
         && blood.theorems == inventory.theorems && kernel.theorems == inventory.theorems
-        && blood.theorems >= roots, "disagreement_$owner")?
-    LibraryMatch { inventory: move inventory, kernel, blood: move blood, export_sha256 }
+        && blood.theorems >= roots && blood.root_checks == roots, "disagreement_$owner")?
+    LibraryMatch { inventory: move inventory, kernel, blood: move blood, export_sha256, names_sha256 }
 }
 
 priv fn conversion_test() needs { std.sys.Process }
@@ -133,8 +162,11 @@ priv fn conformance(tmp: str) -> str
     batches.push(library_batch(tmp, "Init", 45589)?)
     batches.push(library_batch(tmp, "Std", 34804)?)
     batches.push(library_batch(tmp, "Lean", 9416)?)
+    let roots = 0u64
+    for batch in batches { roots += batch.inventory.roots }
+    let sources = check_sources(tmp, roots)?
     let head = r#"{"v":1,"library_source":"Lean 4.34.1 import Init, Std, Lean grouped by module owner including generated and private theorems","overlap":"dependency closures overlap, roots disjoint","reference":"ordered Kernel.Environment.addDeclCore, all declarations","arena_scope":"archived downloadable good/bad only, allow typed axioms, no sum across rounds","controls":["deep application type mismatch","restricted deployment axioms","typed name components","universe position","opaque boundary","CLI and MCP conversion"],"pairs":"Lean addDeclCore with transplanted proof vs Blood definitional equality, directed, same snapshot, distinct arities excluded""#
-    "$head,\"src_sha256\":\"${source_key()?}\",\"golden\":$small,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
+    "$head,\"src_sha256\":\"${source_key()?}\",\"golden\":$small,\"source_witnesses\":$sources,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
 }
 
 @derive(std.Json)

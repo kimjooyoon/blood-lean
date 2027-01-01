@@ -2,7 +2,7 @@ namespace blood_lean
 
 priv fn source_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let files: Vec<str> = ["ExportRoots.lean","KernelRef.lean","Makefile","lean-toolchain","package.blood",
-                           "tests/Golden.lean","tests/fixtures/syntax.json","tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
+                           "tests/Golden.lean","tests/fixtures/syntax.json",WITNESSES,"tests/fixtures/identity.ndjson","workspace.blood","package.lock","lakefile.toml","lake-manifest.json"]
     for dir in ["src", "scripts"] {
         for entry in std.sys.Fs.list(dir)? {
             if !entry.hidden { files.push("$dir/${entry.name}") }

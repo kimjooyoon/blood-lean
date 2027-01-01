@@ -24,7 +24,7 @@ private def insert (env : Kernel.Environment) (d : Declaration) : IO Kernel.Envi
   | .ok e => return e
   | .error ex => throw <| IO.userError (← ex.toMessageData {} |>.toString)
 
-private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) (mutate : Bool) : IO Kernel.Environment := do
+private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) (mutate : Bool) (targets : List Name := []) : IO Kernel.Environment := do
   let m := data.constMap
   let mut env := start
   for n in data.constOrder do
@@ -34,7 +34,7 @@ private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) (mu
     | .defnInfo x => env ← insert env (.defnDecl x)
     | .opaqueInfo x => env ← insert env (.opaqueDecl x)
     | .thmInfo x =>
-      if mutate then
+      if mutate && (targets.isEmpty || targets.contains n) then
         let bad := Declaration.thmDecl { x with value := x.type }
         match env.addDeclCore 0 0 bad (cancelTk? := none) with
         | .error (.declTypeMismatch ..) => pure ()
@@ -68,7 +68,7 @@ private def check (data : Export.ExportedEnv) (roots : List Name) (direct : Bool
       throw <| IO.userError s!"axiom {k}"
     if let .quotInfo _ := ci then
       unless quotient.contains k do throw <| IO.userError s!"unexpected quotient {k}"
-  let env ← if direct then ordered data clean.toKernelEnv mutate else
+  let env ← if direct then ordered data clean.toKernelEnv mutate roots else
     clean.toKernelEnv.replay (quotient.tail.foldl (fun acc n => acc.erase n) m)
   validate m env roots
   return (← IO.monoNanosNow) - t
@@ -106,18 +106,29 @@ private def pairOracle (path manifest : String) : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   if let ["--pairs", path, manifest] := args then return ← pairOracle path manifest
-  if let [mode, path] := args then
-    unless mode == "--environment" || mode == "--golden" do throw <| IO.userError "mode"
-    let mutate := mode == "--golden"
-    let data ← IO.FS.withFile path .read fun f => Export.parseStream (.ofHandle f)
-    unless data.constMap.size == data.constOrder.size do throw <| IO.userError "duplicate"
-    let _ ← check data [] true mutate
-    let mut theorems := 0
-    for (_, ci) in data.constMap do
-      if ci.isTheorem then theorems := theorems + 1
-    IO.println (Json.mkObj [("checked", toJson data.constMap.size), ("theorems", toJson theorems),
-        ("mutants", toJson (if mutate then theorems else 0))]).compress
-    return
+  if let mode :: path :: names := args then
+    if ["--environment", "--golden", "--witnesses", "--library"].contains mode then
+      let roots ← match mode, names with
+        | "--library", [file] => do
+          let rows := (← IO.FS.readFile file).splitOn "\n" |>.dropLast
+          if rows.isEmpty then throw <| IO.userError "library roots"
+          pure (rows.map String.toName)
+        | "--witnesses", _::_ => do
+          let ns := names.map String.toName
+          unless ns.eraseDups == ns do throw <| IO.userError "duplicate root"
+          pure ns
+        | "--environment", [] | "--golden", [] => pure []
+        | _, _ => throw <| IO.userError "root list"
+      let mutate := mode == "--witnesses" || mode == "--golden"
+      let data ← IO.FS.withFile path .read fun f => Export.parseStream (.ofHandle f)
+      unless data.constMap.size == data.constOrder.size do throw <| IO.userError "duplicate"
+      let _ ← check data roots true mutate
+      let mut theorems := 0
+      for (_, ci) in data.constMap do
+        if ci.isTheorem then theorems := theorems + 1
+      IO.println (Json.mkObj [("checked", toJson data.constMap.size), ("theorems", toJson theorems),
+          ("mutants", toJson (if !mutate then 0 else if roots.isEmpty then theorems else roots.length))]).compress
+      return
   let path :: count :: targets := args | throw <| IO.userError "file iterations roots"
   let some n := count.toNat? | throw <| IO.userError "iterations"
   let roots := targets.map String.toName

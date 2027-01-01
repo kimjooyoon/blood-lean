@@ -33,6 +33,7 @@ test "agent graph" {
     }
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
+    assert seen.contains("minimum") && seen.contains("witnesses")
     assert seen.contains("defeq") && seen.contains("math")
     assert seen.contains("implementation") && seen.contains("preludes")
     assert seen.contains("workers") && seen.contains("memo") && seen.contains("lanes")
@@ -59,6 +60,8 @@ test "closed arithmetic fragment" {
 
 test "typed root segments" {
     assert is_name("Outer.a_b2'")
+    assert is_name("List.infix_iff_getElem?", true) && is_name("Tree.balance!_eq_balanceₘ", true)
+    assert !is_name("List.?get", true) && !is_name("!node", true) && !is_name("module!")
     assert is_name("Golden.α₀", true) && !is_name("Golden.α₀")
     assert is_name("A.«B.C»", true) && !is_name("α..β", true)
     assert is_name("«A.B».«한 글».«123».456", true) && is_name("N.«»", true)
@@ -122,4 +125,39 @@ test "syntax cover bounds" {
     let alt = Vec.new<u64>()
     let d = cover(dup, mut alt)
     assert d.forced == 0 && d.lower_bound == 1 && d.selected == 1
+}
+
+test "minimum witness cover versus all subsets" {
+    for bits in 0..4096 {
+        let rows = Vec.new<Incidence>()
+        for r in 0..4 {
+            let set = Vec.new<u64>()
+            for k in 0..3 { if (bits & (1u64 << (3*r+k))) != 0 { set.push(k) } }
+            rows.push(Incidence { index: r, set: move set })
+        }
+        let optimum = 5u64
+        for mask in 0..16 {
+            let union = 0u64
+            let count = 0u64
+            for i in 0..4 {
+                if (mask & (1u64 << i)) != 0 {
+                    union |= (bits >> (3*i)) & 7
+                    count += 1
+                }
+            }
+            if union == 7 && count < optimum { optimum = count }
+        }
+        let chosen = Vec.new<u64>()
+        let result = try {
+            minimum_cover(rows, 3, mut chosen)?.minimum
+        } catch {
+            Failure { label } => { assert label == "uncovered_kind"; 5u64 },
+        }
+        assert result == optimum
+        if result < 5 {
+            let union = 0u64
+            for i in chosen { union |= (bits >> (3*i)) & 7 }
+            assert union == 7 && chosen.len() == optimum
+        }
+    }
 }

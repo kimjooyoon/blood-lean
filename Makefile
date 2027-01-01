@@ -15,7 +15,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: discover witnesses witness golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -48,9 +48,20 @@ golden: $(FAST) $(GOLD) $(TUTORIAL)
 	cd .build/golden && shasum -a 256 -c -s sha256
 	$(FAST) golden
 
+discover: $(FAST) $(EXPORT)
+	$(FAST) discover > .build/witnesses.json
+	cmp tests/fixtures/witnesses.json .build/witnesses.json
+
+witnesses: $(FAST) $(GOLD)
+	cd .build/golden && shasum -a 256 -c -s sha256
+	$(FAST) witnesses
+
+witness: $(FAST) $(EXPORT) $(REF)
+	$(FAST) witness "${QUERY}"
+
 unit: $(FAST) $(GOLD)
 	cd .build/golden && shasum -a 256 -c -s sha256
-	$(FAST) unit "$(QUERY)"
+	$(FAST) unit "${QUERY}"
 
 case: $(FAST) $(TUTORIAL)
 	$(FAST) case "$(ID)"

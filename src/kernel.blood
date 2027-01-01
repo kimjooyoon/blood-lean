@@ -8,7 +8,7 @@ priv fn plain_name(s: str, unicode: bool) -> bool {
         if b == '.' && !start {
             start = true
         } else if (unicode && b >= 128) || b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
-               || (!start && (b >= '0' && b <= '9' || b == 39)) {
+               || (!start && (b >= '0' && b <= '9' || b == 39 || unicode && (b == '?' || b == '!'))) {
             start = false
         } else {
             return false

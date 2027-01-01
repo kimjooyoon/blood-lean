@@ -32,7 +32,7 @@ priv fn inventory(module: str, source: str, target: str) -> Vec<str> fails { Fai
         let end = 0u64
         while end < rest.len() && rest.byte(end) > 32 { end += 1 }
         let name = "$module.${rest[..end]}"
-        ensure(is_name(name) && names.insert(name.clone()), "root_inventory")?
+        ensure(is_name(name, true) && names.insert(name.clone()), "root_inventory")?
         roots.push(move name)
     }
     ensure(names.contains(target), "target")?

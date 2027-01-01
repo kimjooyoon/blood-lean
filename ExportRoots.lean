@@ -1,6 +1,12 @@
 import Export
 open Lean
 
+private def rootText (n : Name) : IO String := do
+  let s := Name.toStringWithSep "." true n
+  unless s.toName == n && !s.contains '\n' && !s.contains '\r' do
+    throw <| IO.userError s!"name roundtrip {n}"
+  return s
+
 private def library (owner : Name) (report : String) : IO Unit := do
   unless [`Init, `Std, `Lean].contains owner do throw <| IO.userError "library"
   let env ← importModules #[{module := `Init}, {module := `Std}, {module := `Lean}] {}
@@ -14,6 +20,8 @@ private def library (owner : Name) (report : String) : IO Unit := do
       roots := roots.push n
       used := used.insert idx.toNat
   let names := roots.qsort Name.quickLt
+  IO.FS.withFile (report ++ ".roots") .write fun h => do
+    for n in names do h.putStrLn (← rootText n)
   M.run env do
     initState env
     dumpMetadata
@@ -35,6 +43,148 @@ private def library (owner : Name) (report : String) : IO Unit := do
 
 private partial def visitSyntax (s : Syntax) (kinds : NameSet) : NameSet :=
   s.getArgs.foldl (fun ks arg => visitSyntax arg ks) (kinds.insert s.getKind)
+
+private structure WitnessMap where
+  root : String
+  mod : String
+  fromLine : Nat
+  fromCol : Nat
+  toLine : Nat
+  toCol : Nat
+  idLine : Nat
+  idCol : Nat
+  idEndLine : Nat
+  idEndCol : Nat
+  deriving FromJson, ToJson, Inhabited
+
+private def writeRange (h : IO.FS.Handle) (env : Environment) (n : Name) : IO Unit := do
+  let some r := declRangeExt.find? (level := .exported) env n <|> declRangeExt.find? (level := .server) env n | return
+  let some idx := env.getModuleIdxFor? n | throw <| IO.userError "origin"
+  let m := env.header.moduleNames[idx.toNat]!
+  let d : WitnessMap := ⟨← rootText n, m.toString, r.range.pos.line, r.range.pos.column, r.range.endPos.line,
+    r.range.endPos.column, r.selectionRange.pos.line, r.selectionRange.pos.column,
+    r.selectionRange.endPos.line, r.selectionRange.endPos.column⟩
+  h.putStrLn (toJson d).compress
+
+private def dumpRanges (path : String) : IO Unit := do
+  let env ← importModules #[{module := `Init}, {module := `Std}, {module := `Lean}] {}
+  let mut names := #[]
+  for (n,c) in env.constants do
+    if c.isTheorem then names := names.push n
+  IO.println names.size
+  names := names.qsort fun a b =>
+    let x := (env.getModuleIdxFor? a).get!.toNat
+    let y := (env.getModuleIdxFor? b).get!.toNat
+    if x == y then Name.quickLt a b else x < y
+  IO.FS.withFile path .write fun h => do
+    for n in names do writeRange h env n
+
+private structure SourceCase where
+  root : String
+  mod : String
+  line : Nat
+  bytes : Nat
+  kinds : Array String
+  deriving ToJson, FromJson
+
+private def witness (env : Environment) (ctx : Parser.InputContext) (d : WitnessMap) : Except String Syntax := do
+  let pos := ctx.fileMap.ofPosition ⟨d.fromLine, d.fromCol⟩
+  let stop := ctx.fileMap.ofPosition ⟨d.toLine, d.toCol⟩
+  let (cmd, st, log) := Parser.parseCommand ctx { env, options := {} } { pos, hasLeading := false } {}
+  if st.recovering || log.hasErrors then throw "parser"
+  unless cmd.getPos? == some pos && cmd.getTailPos? == some stop do throw "range"
+  unless cmd.isOfKind ``Lean.Parser.Command.declaration && cmd[1].isOfKind ``Lean.Parser.Command.«theorem» do throw "form"
+  let id := cmd[1][1][0]
+  let a := ctx.fileMap.ofPosition ⟨d.idLine, d.idCol⟩
+  let b := ctx.fileMap.ofPosition ⟨d.idEndLine, d.idEndCol⟩
+  unless id.isIdent && id.getPos? == some a && id.getTailPos? == some b do throw "id"
+  let written := id.getId
+  let root := privateToUserName d.root.toName
+  let same := if rootNamespace.isPrefixOf written then
+    written.replacePrefix rootNamespace .anonymous == root
+  else written.isSuffixOf root
+  unless same do throw "name"
+  return cmd
+
+private def scanSources (file : String) : IO Unit := do
+  let sys ← findSysroot
+  unsafe enableInitializersExecution
+  let env ← importModules #[{module := `Init}] {} (loadExts := true)
+  let mut registered : NameSet := {}
+  for cat in [`command, `term, `tactic] do
+    let some spec := Parser.getParserCategory? env cat | throw <| IO.userError "category"
+    registered := spec.kinds.foldl (fun old k _ => old.insert k) registered
+  let baseline ← IO.ofExcept <| Json.parse (← IO.FS.readFile "tests/fixtures/syntax.json")
+  let direct : Array String ← IO.ofExcept <| fromJson? baseline
+  let rows ← IO.FS.Handle.mk file .read
+  let mut current := ""
+  let mut ctx := Parser.mkInputContext "" ""
+  let mut seen : NameSet := {}
+  let mut extra : NameSet := {}
+  let mut counts : Std.HashMap String Nat := {}
+  let mut groups : Std.HashMap (List String) SourceCase := {}
+  let mut total := 0
+  repeat
+    let line ← rows.getLine
+    if line.isEmpty then break
+    total := total + 1
+    let d : WitnessMap ← IO.ofExcept <| (Json.parse line).bind fromJson?
+    if current != d.mod then
+      current := d.mod
+      unless [`Init, `Std, `Lean].contains d.mod.toName.getRoot && !d.mod.contains '/' do
+        throw <| IO.userError "module path"
+      let path := modToFilePath (sys / "src" / "lean") d.mod.toName "lean"
+      ctx := Parser.mkInputContext (← IO.FS.readFile path) path.toString
+    match witness env ctx d with
+    | .error reason => counts := counts.insert reason (counts.getD reason 0 + 1)
+    | .ok cmd =>
+      counts := counts.insert "linked" (counts.getD "linked" 0 + 1)
+      let mut hits := #[]
+      for k in (visitSyntax cmd {}).toList do
+        unless registered.contains k do continue
+        seen := seen.insert k
+        if direct.contains k.toString then continue
+        extra := extra.insert k
+        hits := hits.push k.toString
+      if hits.isEmpty then continue
+      let kinds := hits.qsort (· < ·)
+      let bytes := cmd.getTailPos?.get!.byteIdx - cmd.getPos?.get!.byteIdx
+      if let some old := groups[kinds.toList]? then
+        if old.bytes < bytes || old.bytes == bytes && old.root <= d.root then continue
+      groups := groups.insert kinds.toList ⟨d.root, d.mod, d.fromLine, bytes, kinds⟩
+  let cases := (groups.toArray.map (·.2)).qsort (·.root < ·.root)
+  let stats := ["parser", "range", "form", "id", "name", "linked"].map fun k => (k, toJson (counts.getD k 0))
+  let info := Json.mkObj <| stats ++ [("ranged", toJson total), ("seen", toJson seen.toList.length),
+    ("direct", toJson direct.size), ("extra", toJson extra.toList.length),
+    ("registered", toJson registered.toList.length), ("patterns", toJson cases.size)]
+  IO.println (Json.mkObj [("stats", info), ("cases", toJson cases)]).compress
+
+private def smallExport (env : Environment) (work : M Unit) : IO Unit := do
+  let state : State := {
+    visitedExprs := Std.HashMap.emptyWithCapacity 32768
+    visitedNames := (Std.HashMap.emptyWithCapacity 4096).insert .anonymous 0
+    noMDataExprs := Std.HashMap.emptyWithCapacity 4096 }
+  StateT.run' (ReaderT.run work { env }) state
+
+private def exportCases (file : String) : IO Unit := do
+  let spec ← IO.ofExcept <| Json.parse (← IO.FS.readFile file)
+  let cases : Array SourceCase ← IO.ofExcept <| spec.getObjValAs? _ "selected"
+  if cases.isEmpty then throw <| IO.userError "empty selection"
+  let mods := (cases.toList.map (·.mod.toName)).eraseDups
+  for m in mods do
+    unless [`Init, `Std, `Lean].contains m.getRoot do throw <| IO.userError "module"
+  let env ← importModules (mods.toArray.map fun m => { module := m }) {}
+  smallExport env do
+    initState env
+    dumpMetadata
+    for c in cases do
+      let n := c.root.toName
+      let some r := declRangeExt.find? (level := .exported) env n <|> declRangeExt.find? (level := .server) env n
+        | throw <| IO.userError "missing source"
+      unless (env.find? n).any (·.isTheorem) && r.range.pos.line == c.line &&
+          env.getModuleIdxFor? n == env.getModuleIdx? c.mod.toName do throw <| IO.userError s!"origin {n}"
+      dumpConstant n
+      unless (← get).visitedConstants.contains n do throw <| IO.userError s!"omitted {n}"
 
 private partial def theoremNames (s : Syntax) (ns : Array Name) : Array Name :=
   if s.isOfKind ``Lean.Parser.Command.«theorem» then
@@ -79,6 +229,7 @@ private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePat
   let baseline ← IO.ofExcept <| Json.parse (← IO.FS.readFile "tests/fixtures/syntax.json")
   let required : Array String ← IO.ofExcept <| fromJson? baseline
   let actual := visited.toList.map Name.toString
+  unless required.toList.eraseDups.length == required.size do throw <| IO.userError "duplicate syntax"
   for k in required do
     unless actual.contains k do throw <| IO.userError s!"lost syntax {k}"
   let mut witnesses := #[]
@@ -143,13 +294,16 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
   let report := Json.mkObj [("lean", toJson versionString), ("forms", toJson forms),
     ("grammar", grammar), ("roots", toJson (names.map Name.toString))]
   IO.FS.writeFile (dir / "index.json") (report.compress ++ "\n")
-  M.run env do
+  smallExport env do
     initState env ["--export-mdata"]
     dumpMetadata
     for n in names do dumpConstant n
 
 def main (args : List String) : IO Unit := do
   initSearchPath (← findSysroot)
+  if let ["--ranges", file] := args then return ← dumpRanges file
+  if let ["--scan", file] := args then return ← scanSources file
+  if let ["--witnesses", file] := args then return ← exportCases file
   if let ["--golden", dir] := args then return ← exampleSource "tests/Golden.lean" `Golden (some dir)
   if let ["--usage", mod, path] := args then return ← exampleSource path mod.toName none
   if let ["--library", owner, report] := args then return ← library owner.toName report
@@ -163,7 +317,7 @@ def main (args : List String) : IO Unit := do
     unless env.getModuleIdxFor? n == some idx && (env.find? n).any (·.isTheorem) do
       throw <| IO.userError s!"expected a theorem declared in {mod}: {s}"
     pure n
-  M.run env do
+  smallExport env do
     initState env
     dumpMetadata
     for name in names do
