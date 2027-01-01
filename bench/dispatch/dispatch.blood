@@ -1,0 +1,242 @@
+namespace blood_lean
+
+const DISPATCH_TOOLS: str = ".build/dispatch"
+const DISPATCH_ROUNDS: u64 = 16
+
+@derive(std.Json)
+struct DispatchPair {
+    cycle_first: bool,
+    forward: Visit,
+    cycle: Visit,
+}
+
+@derive(std.Json)
+struct DispatchGroup {
+    module: str,
+    reference_sha256: str,
+    lean: LeanTiming,
+    mutants: u64 = 0,
+    pairs: Vec<DispatchPair> = [],
+}
+
+@derive(std.Json)
+struct DispatchStudy {
+    version: u64 = 1,
+    source_sha256: str,
+    harness_sha256: str,
+    binaries: Vec<str>,
+    cpu: str,
+    blood: str,
+    lean: str,
+    os: str,
+    cli_mcp: u64 = 0,
+    groups: Vec<DispatchGroup> = [],
+}
+
+priv fn dispatch_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = std.crypto.Sha256.new()
+    s.update(harness_key()?)
+    for f in ["dispatch/Makefile", "dispatch/entry.blood", "dispatch/dispatch.blood", "dispatch/cycle.patch",
+              "packed/wtn.json", "semantics.json", "scheduling.json"] {
+        s.update("$f ${file_key("bench/$f")?}\n")
+    }
+    hex32(s.finish())
+}
+
+priv fn dispatch_bins() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let keys = Vec.new<str>()
+    for exe in ["$PACK_TOOLS/variant", "$DISPATCH_TOOLS/variant", "$PACK_TOOLS/blood-lean-10",
+                "$DISPATCH_TOOLS/blood-lean", "$DISPATCH_TOOLS/lab", REF] {
+        keys.push(file_key(exe)?)
+    }
+    keys
+}
+
+priv fn cycle_visit(module: str, workers: u64, alternate: str) -> Visit
+    needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let cmd = std.sys.command("/usr/bin/time")
+    cmd.args = ["-l","$DISPATCH_TOOLS/variant","visit",module.clone(),"$workers",alternate.clone()]
+    std.sys.timeout(mut cmd, 30_000_000_000)
+    let run = std.sys.Process.run_status(cmd)?
+    ensure(run.status == (.Code { code:0 }), "dispatch_visit")?
+    Visit { row:std.json.decode<Rechecks>(run.stdout)?, packed:true,
+        rss_bytes:visit_metric(run.stderr, " maximum resident set size")?,
+        peak_bytes:visit_metric(run.stderr, " peak memory footprint")?,
+        retired:visit_metric(run.stderr, " instructions retired")? }
+}
+
+priv fn dispatch_group(pin: StudyGroup, tmp: str) -> DispatchGroup
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, leaner.KernelError, Failure } {
+    let module = pin.module
+    let file = "$STORE/$module.ndjson"
+    ensure(file_key(file)? == pin.export_sha256, "dispatch_export")?
+    let snapshot = open_snapshot(file)?
+    let roots = scope_roots(snapshot, snapshot, module)?
+    let input = wtn_source(module)
+    let source = std.sys.Fs.read_text(input.file)?
+    ensure(hex32(std.crypto.sha256(source)) == pin.source_sha256, "dispatch_source")?
+    let expected = inventory(module, source, input.target)?
+    let src = "$tmp/$module.lean"
+    let alternate = "$tmp/$module.ndjson"
+    std.sys.write_text(src, source)?
+    let export: Vec<str> = ["-u","LEAN_PATH","BLOOD_LEAN_EXPORT=$EXPORTER",BIN,"pack",src,alternate.clone()]
+    for i in 0..expected.len() { export.push(expected[expected.len()-1-i].clone()) }
+    field_is(invoke("/usr/bin/env", export, 0)?, "status", "verified")?
+    expected.sort()
+    ensure(roots == expected && file_key(alternate)? == pin.reference_sha256, "dispatch_roots")?
+    let oracle: Vec<str> = [file.clone(),"9"]
+    let query: Vec<str> = ["replay",file.clone()]
+    for name in roots { oracle.push(name.clone()); query.push(name.clone()) }
+    let lean = std.json.decode<LeanTiming>(invoke(REF, oracle, 0)?)?
+    let group = DispatchGroup { module:module.clone(), reference_sha256:pin.reference_sha256.clone(), lean:move lean }
+    let tools: Vec<str> = ["$PACK_TOOLS/blood-lean-10","$DISPATCH_TOOLS/blood-lean"]
+    for exe in tools { field_is(invoke(exe, query, 0)?, "status", "verified")? }
+    let bad = "$tmp/bad.ndjson"
+    oracle[0] = bad.clone()
+    oracle[1] = "1"
+    query[1] = bad.clone()
+    for i in 0..3 {
+        mutate(file, bad, i)?
+        let _ = invoke(REF, oracle, 1)?
+        for exe in tools {
+            let response = invoke(exe, query, 1)?
+            field_is(response, "status", "rejected")?
+            field_is(response, "code", "TypeMismatch")?
+        }
+        group.mutants += 1
+    }
+    for i in 0..(DISPATCH_ROUNDS * 2) {
+        let (n, cycle_first) = dispatch_order(i)
+        let (forward, cycle) = if cycle_first {
+            let v = cycle_visit(module, n, alternate)?
+            (visit_worker(module, n, true, alternate)?, move v)
+        } else {
+            let v = visit_worker(module, n, true, alternate)?
+            (move v, cycle_visit(module, n, alternate)?)
+        }
+        group.pairs.push(DispatchPair { cycle_first, forward:move forward, cycle:move cycle })
+    }
+    ensure(file_key(file)? == pin.export_sha256 && file_key(alternate)? == pin.reference_sha256, "dispatch_changed")?
+    group
+}
+
+priv fn dispatch_order(i: u64) -> (u64, bool) {
+    let round = i / 2
+    let ten = (i % 2) != (round % 2)
+    (if ten { 10u64 } else { 8u64 }, ten != ((round % 4 == 1) || (round % 4 == 2)))
+}
+
+struct DispatchCell {
+    times: Vec<u64> = [],
+    retired: Vec<u64> = [],
+    peak: u64 = 0,
+    rss: u64 = 0,
+}
+
+priv fn DispatchCell.add(mut cell: DispatchCell, v: Visit, pin: StudyGroup, workers: u64) -> u64 fails { Failure } {
+    let r = v.row
+    ensure(v.packed && r.module == pin.module && r.workers == workers && r.export_sha256 == pin.export_sha256 &&
+        r.reference_sha256 == pin.reference_sha256 && r.checked == pin.lean.checked && r.roots == pin.roots &&
+        r.interface_decls == pin.visits[0].row.interface_decls && r.recheck_ns.len() == RECHECK_REPS &&
+        r.identity_ns > 0 && r.parse_ns > 0 && v.retired > 0 && v.rss_bytes > 0 && v.peak_bytes > 0, "dispatch_visit")?
+    for t in r.recheck_ns {
+        ensure(t > 0 && t < 30_000_000_000, "dispatch_time")?
+        cell.times.push(t)
+    }
+    cell.retired.push(v.retired)
+    cell.peak = std.num.max(cell.peak, v.peak_bytes)
+    cell.rss = std.num.max(cell.rss, v.rss_bytes)
+    median(r.recheck_ns)
+}
+
+priv fn dispatch_table(study: DispatchStudy, pins: SupportStudy, selected: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure } {
+    ensure(study.version == 1 && study.source_sha256 == pins.base_sha256 && study.harness_sha256 == dispatch_key()? &&
+        study.groups.len() == pins.groups.len() && study.cli_mcp == 2 && study.binaries.len() == 6 &&
+        study.blood == pins.blood && study.lean == pins.lean && !study.os.is_empty() && !study.cpu.is_empty(), "dispatch_inputs")?
+    let unique = Set.new<str>()
+    for key in study.binaries { ensure(key.len() == 64 && unique.insert(key.clone()), "dispatch_builds")? }
+    let out = "module\tworkers\tdecls\troots\tpairs\twins\tpair_ppm\truns\tlean_ns\tforward_ns\tcycle_ns\tforward_p90\tcycle_p90\tlean_x\tforward_rss\tcycle_rss\tforward_peak\tcycle_peak\tforward_retired\tcycle_retired\n"
+    let found = false
+    for j in 0..study.groups.len() {
+        let g = study.groups[j]
+        let pin = pins.groups[j]
+        ensure(g.module == pin.module && g.reference_sha256 == pin.reference_sha256 && g.lean.checked == pin.lean.checked &&
+            g.lean.kernel_ns.len() == 9 && g.lean.replay_ns.len() == 9 && g.lean.load_ns.len() == 9 &&
+            g.mutants == 3 && g.pairs.len() == DISPATCH_ROUNDS * 2, "dispatch_group")?
+        for ns in g.lean.kernel_ns { ensure(ns > 0, "dispatch_oracle")? }
+        let baseline = median(g.lean.kernel_ns)
+        for width in [8u64,10u64] {
+            let a = DispatchCell {}
+            let b = DispatchCell {}
+            let wins = 0u64
+            let ratios = Vec.new<u64>()
+            for i in 0..g.pairs.len() {
+                let (workers, cycle_first) = dispatch_order(i)
+                if width != workers { continue }
+                let p = g.pairs[i]
+                ensure(p.cycle_first == cycle_first, "dispatch_order")?
+                let left = a.add(p.forward, pin, width)?
+                let right = b.add(p.cycle, pin, width)?
+                if right < left { wins += 1 }
+                ratios.push(right * 1_000_000 / left)
+            }
+            let n = a.times.len()
+            ensure(ratios.len() == DISPATCH_ROUNDS && n == b.times.len() && n == DISPATCH_ROUNDS * RECHECK_REPS, "dispatch_trials")?
+            if !selected.is_empty() && g.module != selected { continue }
+            found = true
+            a.times.sort()
+            b.times.sort()
+            let p90 = n * 9 / 10
+            let ratio = baseline.to_f64() / b.times[n/2].to_f64()
+            out.push("${g.module}\t$width\t${g.lean.checked}\t${pin.roots}\t$DISPATCH_ROUNDS\t$wins\t${median(ratios)}\t$n\t$baseline\t${a.times[n/2]}\t${b.times[n/2]}\t${a.times[p90]}\t${b.times[p90]}\t$ratio\t${a.rss}\t${b.rss}\t${a.peak}\t${b.peak}\t${median(a.retired)}\t${median(b.retired)}\n")
+        }
+    }
+    ensure(found, "dispatch_module")?
+    out.trim()
+}
+
+pub fn dispatch_study(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, leaner.KernelError, Failure } {
+    ensure(args.len() == 2, "dispatch_args")?
+    let key = args[1]
+    if args[0] == "node" && key != "Chain" && key != "Budget" {
+        return match key {
+            "root" => r#"{"v":1,"opt_in":true,"makefile":"bench/dispatch/Makefile","next":["dispatch","dispatch-check","dispatch-study","dispatch-table","Chain","Budget"]}"#,
+            "dispatch" => r#"{"binary":".build/dispatch/blood-lean","modes":["cli","mcp"],"max_workers":10,"patch":"bench/dispatch/cycle.patch","base":"packed-10","next":["dispatch-check"]}"#,
+            "dispatch-check" => r#"{"checks":["lane-audit","smoke","schedule all","semantics all"],"next":["dispatch-study"]}"#,
+            "dispatch-study" => r#"{"host":"Darwin arm64","env":["WTN","WTN_ZYME"],"reference":"Lean.Kernel.Environment.addDeclCore","workers":[8,10],"pairs":16,"fresh_checks":11,"comparison":["packed_forward","packed_cycle"],"stdout":"json","next":["dispatch-table"]}"#,
+            "dispatch-table" => r#"{"file":"bench/dispatch/wtn.json","stat":"upper_median","pair_ppm":"cycle/forward","memory":"process_max_bytes","retired":"process_median","ns":["validate_all","index_snapshot","attest"],"excluded_ns":["parse","compare_roots"],"next":["Chain","Budget","verify-dispatch"]}"#,
+            "verify-dispatch" => r#"{"expected":"bench/dispatch/wtn.tsv"}"#,
+            _ => { fail Failure { label:"dispatch_node" } },
+        }
+    }
+    let pins = std.json.decode<SupportStudy>(std.sys.Fs.read_text("bench/packed/wtn.json")?)?
+    let _ = support_table(pins)?
+    if args[0] == "table" || args[0] == "node" {
+        let node = args[0] == "node"
+        let file = if node { "bench/dispatch/wtn.json" } else { key.clone() }
+        let data = std.sys.Fs.read_regular_bounded_nofollow(file, 262144)?
+        let saved = std.json.decode<DispatchStudy>(std.text.from_utf8_lossy(data.view_of()))?
+        return dispatch_table(saved, pins, if node { key.clone() } else { "" })?
+    }
+    ensure(args[0] == "run", "dispatch_command")?
+    let study = DispatchStudy { source_sha256:source_key()?, harness_sha256:dispatch_key()?, binaries:dispatch_bins()?,
+        cpu:invoke("sysctl", ["-n","machdep.cpu.brand_string"], 0)?.trim(), os:invoke("sw_vers", ["-productVersion"], 0)?.trim(),
+        blood:invoke(".tools/blood/blood", ["--version"], 0)?.trim(), lean:invoke("lean", ["--version"], 0)?.trim() }
+    for pin in pins.groups { study.groups.push(dispatch_group(pin, key)?) }
+    for tool in ["$PACK_TOOLS/blood-lean-10","$DISPATCH_TOOLS/blood-lean"] {
+        let reply = invoke(tool, ["compare-scope",key.clone(),STORE,"Chain","Budget"], 0)?
+        field_is(reply, "status", "verified")?
+        let cursor = std.json.Cursor.new(reply)
+        ensure(cursor.field("pairs")?.as_u64()? == 2 && cursor.field("roots")?.as_u64()? ==
+            pins.groups[0].roots + pins.groups[1].roots, "dispatch_scope")?
+        check_stdio(tool, key, reply)?
+        study.cli_mcp += 1
+    }
+    ensure(study.binaries == dispatch_bins()? && source_key()? == study.source_sha256, "dispatch_build_changed")?
+    let _ = dispatch_table(study, pins, "")?
+    std.json.encode(study)
+}

@@ -1,0 +1,11 @@
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -491,5 +491,8 @@
+                 first_failed: std.sync.Atomic<u64>, failure: view std.sync.Mutex<Option<KernelError>>) needs { Pages } {
+     for k in wid..regions.len() {
+         check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, chunk, first_failed, failure)
+     }
++    for k in 0..wid {
++        check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[k].next, regions[k].end, chunk, first_failed, failure)
++    }
+ }
