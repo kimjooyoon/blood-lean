@@ -210,3 +210,17 @@ replay-inputs: $(EXPORT)
 replay: replay-inputs
 replay replay-archive: local-inputs $(STANDINGS)
 	@sh bench/arena/replay.sh "$(STANDINGS)" "$@"
+
+.PHONY: index verify-index index-time
+.build/arena-index/sha256: $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/index.sh bench/arena/index.patch bench/arena/copy_audit.blood
+	@sh bench/arena/index.sh
+
+index-time: $(ARENA_BIN) $(if $(FILE),,$(GOLD))
+index: $(if $(FILE),,.build/arena-2027-01-01/sha256)
+verify-index: .build/arena-2027-01-01/sha256
+index verify-index index-time: .build/arena-index/sha256 $(STANDINGS)
+	@set -eu; dir=$$(mktemp -d .build/arena-audit.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+	(cd .build/arena-index && shasum -a 256 -c -s sha256); \
+	if test "$@" = verify-index; then $(STANDINGS) --index "$$dir" "" | cmp - bench/arena/index.json; \
+	elif test "$@" = index-time; then $(STANDINGS) --index-time "$$dir" "$${FILE:-.build/golden/kernel.ndjson}"; \
+	else $(STANDINGS) --index "$$dir" "$${FILE:-}"; fi

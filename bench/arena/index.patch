@@ -1,0 +1,116 @@
+--- a/src/parser.blood
++++ b/src/parser.blood
+@@ -983,5 +983,2 @@
+-const COPY_ID: u64 = 2
+-const COPY_MORE: u64 = 3
+-const COPY_WORDS: u64 = 4
+-const COPY_PROJ: u32 = 1
+-const COPY_WIDE: u32 = 2
++const COPY_ID: u64 = 1
++const COPY_WORDS: u64 = 2
+@@ -1067 +1064 @@
+-fn entry_slot(c: [u32], last: u64) -> u64 { copy_slot(two_words(c, COPY_KEY), if (c[COPY_ID] & COPY_PROJ) != 0 { c[COPY_MORE] } else { 0 }, last) }
++fn entry_slot(c: [u32], last: u64) -> u64 { index_slot(c[COPY_KEY], last) }
+@@ -1088,5 +1085,4 @@
+-fn copy_slot(key: u64, more: u32, last: u64) -> u64 { (key + more.to_u64() * 4) & last }
+-
+-@overflow(wrap)
+-@inline(always)
+-fn two_words(c: [u32], at: u64) -> u64 { c[at].to_u64() | (c[at + 1].to_u64() << 32) }
++fn index_tag(key: u64, aux: u32) -> u32 {
++    let n = key + aux.to_u64() * 4
++    (((n >> 2) ^ (n >> 32) ^ (n << 29)) & 0xffff_ffff).to_u32()
++}
+@@ -1094,2 +1089,0 @@
+-// Fills a free place.
+-@overflow(wrap)
+@@ -1097,6 +1091 @@
+-fn put_copy(mut c: [u32], key: u64, more: u32, id: u32) {
+-    c[COPY_KEY] = (key & 4_294_967_295).to_u32()
+-    c[COPY_KEY + 1] = (key >> 32).to_u32()
+-    c[COPY_ID] = id
+-    c[COPY_MORE] = more
+-}
++fn index_slot(tag: u32, last: u64) -> u64 { (tag.to_u64() << 1) & last }
+@@ -1105 +1094 @@
+-fn same_wide_copy(xs: [ExprNode], id: u32, left: u64, right: u64) -> bool {
++fn exact_parts(xs: [ExprNode], id: u32, a: u32, b: u32, kind: u32, own: u32, left: u64, right: u64) -> bool {
+@@ -1107,5 +1096,15 @@
+-    let app = e.tag == EXPR_APP
+-    let l = xs[expr_index((if app { e.a } else { e.b }).to_u64())].info & FV_ALL
+-    let r = xs[expr_index((if app { e.b } else { e.c }).to_u64())].info & FV_ALL
+-    if !app { r >>= 1 }
+-    gather_bits(l, l | r) == left && gather_bits(r, l | r) == right
++    let app = kind == 0
++    if e.tag != (if app { EXPR_APP } else if kind == KIND_LAM { EXPR_LAM } else { EXPR_FORALL }) { return false }
++    let x = if app { e.a } else { e.b }
++    let y = if app { e.b } else { e.c }
++    let lhs = xs[expr_index(x.to_u64())]
++    let rhs = xs[expr_index(y.to_u64())]
++    if copy_id(x, lhs) != a || copy_id(y, rhs) != b { return false }
++    let l = lhs.info & FV_ALL
++    let r = rhs.info & FV_ALL
++    if !app {
++        if (r & 1).to_u32() != own { return false }
++        r >>= 1
++    }
++    let m = e.info & FV_ALL
++    gather_bits(l, m) == left && gather_bits(r, m) == right
+@@ -1120,2 +1119,2 @@
+-    let key = copy_key(a ^ kind, b ^ own)
+-    let at = copy_slot(key, 0, last)
++    let tag = index_tag(copy_key(a ^ kind, b ^ own), 0)
++    let at = index_slot(tag, last)
+@@ -1124,3 +1122,0 @@
+-    let wide = if (left | right) > 65_535 { COPY_WIDE } else { 0u32 }
+-    let shape = ((left & 65_535) | ((right & 65_535) << 16)).to_u32()
+-    let first = id
+@@ -1128,2 +1124 @@
+-        let c = copies[at..at + COPY_WORDS]
+-        let old = c[COPY_ID]
++        let old = copies[at + COPY_ID]
+@@ -1131,2 +1126,3 @@
+-            first = find_behind(xs, id, a, b, kind, own, left, right)
+-            put_copy(mut copies[at..at + COPY_WORDS], key, shape, first.to_u32() | wide)
++            let first = find_behind(xs, id, a, b, kind, own, left, right).to_u32()
++            copies[at + COPY_KEY] = tag
++            copies[at + COPY_ID] = first
+@@ -1134 +1130 @@
+-            break
++            return first
+@@ -1136,4 +1132 @@
+-        if two_words(c, COPY_KEY) == key && c[COPY_MORE] == shape && (old & (ID_STEP - 1)) == wide {
+-            let stored = old ^ wide
+-            if wide == 0 || same_wide_copy(xs, stored, left, right) { return stored }
+-        }
++        if copies[at + COPY_KEY] == tag && exact_parts(xs, old, a, b, kind, own, left, right) { return old }
+@@ -1142 +1134,0 @@
+-    first.to_u32()
+@@ -1185,3 +1177,2 @@
+-    let key = copy_key(a ^ KIND_PROJ, 0)
+-    let more = proj_mark(name, field)
+-    let at = copy_slot(key, more, last)
++    let tag = index_tag(copy_key(a ^ KIND_PROJ, 0), proj_mark(name, field))
++    let at = index_slot(tag, last)
+@@ -1189,3 +1180,4 @@
+-        let c = copies[at..at + COPY_WORDS]
+-        if c[COPY_ID] == 0 {
+-            put_copy(mut copies[at..at + COPY_WORDS], key, more, id.to_u32() | COPY_PROJ)
++        let old = copies[at + COPY_ID]
++        if old == 0 {
++            copies[at + COPY_KEY] = tag
++            copies[at + COPY_ID] = id.to_u32()
+@@ -1193 +1185 @@
+-            break
++            return id.to_u32()
+@@ -1195,4 +1187,4 @@
+-        if two_words(c, COPY_KEY) == key && (c[COPY_ID] & COPY_PROJ) != 0 && c[COPY_MORE] == more {
+-            let stored = c[COPY_ID] ^ COPY_PROJ
+-            let e = xs[expr_index(stored.to_u64())]
+-            if e.a == name && e.b == field { return stored }
++        if copies[at + COPY_KEY] == tag {
++            let e = xs[expr_index(old.to_u64())]
++            if e.tag == EXPR_PROJ && e.a == name && e.b == field &&
++               copy_id(e.c, xs[expr_index(e.c.to_u64())]) == a { return old }
+@@ -1202 +1193,0 @@
+-    id.to_u32()

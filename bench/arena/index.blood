@@ -1,0 +1,131 @@
+namespace blood_lean
+
+const PROBE_INDEX: str = ".build/arena-index"
+
+@derive(std.Json)
+struct IndexAudit {
+    official: bool = false,
+    experimental: bool = true,
+    source_sha256: str,
+    patch_sha256: str,
+    input_sha256: str,
+    outcome_sha256: str = "",
+    slot_bytes: Vec<u64> = [16,8],
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    expression_ids: u64 = 0,
+    constant_tag_max_bytes: u64 = 240000,
+    constant_tag_inputs: u64 = 0,
+    constant_tag_ids: u64 = 0,
+}
+
+priv fn index_bytes(file: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    std.sys.Fs.size(fd)?
+}
+
+priv fn index_ids(mut r: IndexAudit, file: str, digest: str, dir: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
+    let original = "$dir/reference.d"
+    let alternate = "$dir/compact.d"
+    let info = invoke("$PROBE_INDEX/reference", [file.clone(),original.clone()], 0)?
+    let count = index_bytes(original)? / 4
+    ensure(count > 0 && index_bytes(original)? == count * 4 && info.trim() == "$count $digest 16", "reference_index")?
+    let collide = index_bytes(file)? <= r.constant_tag_max_bytes
+    for name in ["compact","collide"] {
+        if name == "collide" && !collide { continue }
+        let line = invoke("$PROBE_INDEX/$name", [file.clone(),alternate.clone()], 0)?
+        ensure(line.trim() == "$count $digest 8", "compact_index")?
+        let _ = invoke("/usr/bin/cmp", [original.clone(),alternate.clone()], 0)?
+        std.sys.Fs.remove(alternate)?
+    }
+    std.sys.Fs.remove(original)?
+    r.expression_ids += count
+    r.accepted += 1
+    if collide {
+        r.constant_tag_inputs += 1
+        r.constant_tag_ids += count
+    }
+}
+
+pub fn arena_index_audit(dir: str, input: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let report = IndexAudit { source_sha256:source_key()?, patch_sha256:file_key("bench/arena/index.patch")?, input_sha256:"" }
+    if !input.is_empty() {
+        report.input_sha256 = file_key(input)?
+        index_ids(mut report, input, report.input_sha256.clone(), dir)?
+        let _ = invoke("$PROBE_INDEX/kernel", [input.clone()], 0)?
+    } else {
+        let ref_text = std.sys.Fs.read_text("bench/arena.json")?
+        let baseline = std.json.Cursor.new(ref_text)
+        let inputs = std.crypto.Sha256.new()
+        let decisions = std.crypto.Sha256.new()
+        for key in std.sys.Fs.read_text("$ARENA_ARCHIVE/list")?.lines() {
+            ensure((key.starts_with("good/") || key.starts_with("bad/")) && !key.contains("..") &&
+                   key.ends_with(".ndjson"), "index_key")?
+            let file = "$ARENA_ARCHIVE/$key"
+            let digest = file_key(file)?
+            inputs.update("$digest  $key\n")
+            let expected = if key.starts_with("good/") { 0u8 } else { 1u8 }
+            let _ = invoke("$PROBE_INDEX/kernel", [file.clone()], expected)?
+            decisions.update("$key $expected\n")
+            if expected == 0 { index_ids(mut report, file, digest, dir)? }
+            else { report.rejected += 1 }
+        }
+        report.input_sha256 = hex32(inputs.finish())
+        report.outcome_sha256 = hex32(decisions.finish())
+        ensure(report.source_sha256 == baseline.field("src_sha256")?.as_str()? &&
+               report.input_sha256 == baseline.field("input_sha256")?.as_str()? &&
+               report.outcome_sha256 == baseline.field("outcome_sha256")?.as_str()? &&
+               report.accepted == baseline.field("accepted")?.as_u64()? &&
+               report.rejected == baseline.field("rejected")?.as_u64()? && report.constant_tag_ids > 0, "index_results")?
+    }
+    "${std.json.encode(report)}\n"
+}
+
+@derive(std.Json)
+struct IndexTiming {
+    official: bool = false,
+    experimental: bool = true,
+    order: str = "alternate first process each round",
+    peak_footprint_bytes: Vec<Vec<u64>>,
+    cpu: str,
+    system: str,
+    compiler: str,
+    baseline_sha256: str,
+    candidate_sha256: str,
+    audit: IndexAudit,
+    cost: CostChange,
+    trials: Vec<MacSamples>,
+}
+
+pub fn arena_index_time(dir: str, file: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(!file.is_empty(), "index_input")?
+    let exe = [arena_exe("blood-lean")?, "$PROBE_INDEX/kernel"]
+    let before = file_key(exe[0])?
+    let after = file_key(exe[1])?
+    ensure(before != after, "index_binary")?
+    let audit = std.json.decode<IndexAudit>(arena_index_audit(dir, file)?)?
+    let samples: Vec<MacSamples> = [MacSamples { checker:"reference" }, MacSamples { checker:"compact" }]
+    let peaks: Vec<Vec<u64>> = [[],[]]
+    for round in 0..PAIR_ROUNDS {
+        for j in 0u64..2 {
+            let k = (round + j) % 2
+            let line = measured_run(mut samples[k], file, [exe[k].clone(),file.clone()])?
+            peaks[k].push(read_counter(line, " peak memory footprint")?)
+        }
+    }
+    ensure(before == file_key(exe[0])? && after == file_key(exe[1])? && file_key(file)? == audit.input_sha256 &&
+           source_key()? == audit.source_sha256 && file_key("bench/arena/index.patch")? == audit.patch_sha256, "index_changed")?
+    let a = KernelCosts { wall_ns:0, instructions:0, max_rss:0 }
+    let b = a
+    let cost = costs_delta(audit.input_sha256, pair_cost(samples[0], 0, mut a)?, pair_cost(samples[1], 0, mut b)?)
+    let result = IndexTiming { cpu:invoke("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"], 0)?.trim(),
+        system:invoke("/usr/bin/sw_vers", ["-productVersion"], 0)?.trim(),
+        compiler:invoke(".tools/blood/blood", ["--version"], 0)?.trim(),
+        baseline_sha256:move before, candidate_sha256:move after, peak_footprint_bytes:move peaks,
+        audit:move audit, cost:move cost, trials:move samples }
+    "${std.json.encode(result)}\n"
+}
