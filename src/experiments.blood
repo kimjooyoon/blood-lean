@@ -234,6 +234,16 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
         let env = read_env(args[1])?
         return std.json.encode(leaner.audit_preludes(env)?)
     }
+    if args.len() == 3 && args[0] == "tables" {
+        let n = std.num.parse_u64(args[2]) ?? 0
+        ensure(n >= 1 && n <= 16, "range")?
+        let file = args[1]
+        let key = file_key(file)?
+        let env = read_env(file)?
+        let usage = leaner.table_use(env, policy(n))?
+        ensure(key == file_key(file)?, "table_input")?
+        return "{\"v\":1,\"export_sha256\":\"${key}\",\"usage\":${std.json.encode(usage)}}"
+    }
     if args.len() == 2 && args[0] == "hot" { return std.json.encode(hotspots(args[1])?) }
     if args.len() >= 5 && args[0] == "profile" {
         let reps = std.num.parse_u64(args[2]) ?? 0

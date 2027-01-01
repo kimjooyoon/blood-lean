@@ -43,7 +43,7 @@ cp scripts/lanes.blood scripts/preludes.blood scripts/branches.blood scripts/dep
         mv "$f.tmp" "$f"
     done
 )
-expected=314c870f6760a8e9bc0ceffb300807d671b717ac91d7454c95e951618799f9b8
+expected=a78cd8db713becd6c53049686c5373522848c9b066c90ea28e928c41b5f050c7
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1

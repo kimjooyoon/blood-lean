@@ -31,7 +31,7 @@ test "agent graph" {
             }
         }
     }
-    assert seen.contains("blocks") && seen.contains("scheduling")
+    assert seen.contains("blocks") && seen.contains("scheduling") && seen.contains("tables")
     assert seen.contains("semantics") && seen.contains("contexts") && seen.contains("steps") && seen.contains("implementations")
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
@@ -273,4 +273,8 @@ test "primitive then recursor then earliest declaration" {
 
 test "contiguous ranges with skew and truncated partitions" {
     assert leaner.audit_divisions() == 2400
+}
+
+test "map growth and exact key replacement" {
+    assert leaner.audit_maps() == 4231
 }
