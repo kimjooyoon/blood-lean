@@ -5,8 +5,8 @@ import os
 import platform
 from pathlib import Path
 import statistics
-import sys
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -39,8 +39,15 @@ def invoke(cmd, file, count, want=True):
         r = json.loads(p.stdout)
         if r["status"] != ("proved" if want else "counterexample") or r["checked"] != count:
             raise RuntimeError(r)
-    elif want and p.stdout or not want and b'"severity":"error"' not in p.stdout:
-        raise RuntimeError(p.stdout[:512])
+        if not want and r.get("line") != count + 1:
+            raise RuntimeError(r)
+    elif want:
+        if p.stdout:
+            raise RuntimeError(p.stdout[:512])
+    else:
+        errors = [json.loads(line) for line in p.stdout.splitlines()]
+        if {e["pos"]["line"] for e in errors if e["severity"] == "error"} != {count + 1}:
+            raise RuntimeError(p.stdout[:512])
     return elapsed
 
 
@@ -65,12 +72,21 @@ def main():
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--min-speedup", type=float, default=0)
     a = ap.parse_args()
+    sizes = list(map(int, a.sizes.split(",")))
+    if not sizes or min(sizes) < 1 or a.reps < 1:
+        ap.error("positive sizes and repetitions required")
     os.chdir(ROOT)
     lean = Path(subprocess.check_output(["lean", "--print-prefix"], text=True).strip()) / "bin/lean"
     cmds = {"lean": [lean, "--json", "-DwarningAsError=true"],
             "blood": [ROOT / ".build/blood-lean", "check"]}
-    result = dict(v=1, dataset="quorum+reserve", metric="wall_ns_per_process_including_io",
-                  cache=False, machine=platform.machine(), system=platform.system(),
+    source = hashlib.sha256()
+    for path in sorted(Path("src").glob("*.blood")):
+        source.update(path.read_bytes())
+    result = dict(v=1, src_sha256=source.hexdigest(), dataset="quorum+reserve", metric="wall_ns_per_process_including_io",
+                  engines={"lean": "Lean CLI + omega + kernel", "blood": "Nat arithmetic decision"},
+                  scope="generated Nat linear inequalities", excludes=["kernel replay","full WTN"], proof_cache=False,
+                  fresh_process_per_batch=True, warmup_per_engine=1, negative_controls_per_engine=2,
+                  machine=platform.machine(), system=platform.system(),
                   cpu_count=os.cpu_count(), lean=subprocess.check_output([lean, "-v"], text=True).strip(),
                   blood=subprocess.check_output([ROOT / ".tools/blood/blood", "--version"], text=True).strip(),
                   samples=[])
@@ -83,7 +99,7 @@ def main():
                         reserve(3).replace("encoded + 3", "encoded + 4")]:
                 file.write_text("\n".join(workload(4)+[bad])+"\n")
                 invoke(cmd, file, 4, False)
-        for n in map(int, a.sizes.split(",")):
+        for n in sizes:
             row = sample(n, a.reps, cmds, file)
             result["samples"].append(row)
             print(json.dumps(row), file=sys.stderr, flush=True)
