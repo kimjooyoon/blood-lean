@@ -98,18 +98,22 @@ entry:
 	@sh bench/arena/entry.sh
 
 export CORPUS_DIR LEAN_ARENA_BIN
-.PHONY: corpus coverage export-corpus
+.PHONY: corpus coverage export-corpus reachability
 export-corpus:
 	@sh bench/arena/export.sh
 
-corpus: local-inputs peers $(STANDINGS)
+reachability: $(EXPORT)
+corpus reachability: local-inputs peers $(STANDINGS)
 	@set -eu; mkdir -p $(OUT); stage=$$(mktemp -d .build/arena-corpus.XXXXXXXX); \
 	trap 'rm -rf "$$stage"' EXIT; \
 	file=$${FILE:-$(OUT)/results.json}; if test -z "$${FILE:-}" && ! test -f "$$file"; then \
 	    file="$$stage/results.json"; \
 	    curl -fsSL --retry 2 --max-time 90 --max-filesize 67108864 'https://arena.lean-lang.org/results.json' -o "$$file"; \
 	fi; \
-	input=$${CORPUS_DIR:-.build/arena-extended}; \
+	input=$${CORPUS_DIR:-.build/arena-extended}; dest=$(OUT); \
+	if test "$@" = reachability; then \
+	    sh bench/arena/reachability.sh >&2; input=.build/arena-reach; dest=$(OUT)/reachability; \
+	fi; \
 	if test -f "$$input/good/init.ndjson.gz"; then \
 	    mkdir -p "$$stage/inputs/good/perf"; \
 	    for module in init std perf/grind-ring-5 perf/unit-like-eta-fail; do \
@@ -120,7 +124,7 @@ corpus: local-inputs peers $(STANDINGS)
 	    cmp "$$input/list" "$$stage/inputs/list"; input="$$stage/inputs"; \
 	fi; \
 	$(STANDINGS) --corpus "$$file" "$$input" "$$stage"; \
-	mv "$$stage"/corpus* $(OUT)/
+	mkdir -p "$$dest"; mv "$$stage"/corpus* "$$dest"/
 
 coverage: $(STANDINGS)
 	@$(STANDINGS) --coverage "$${CORPUS_DIR:-bench/arena}"

@@ -1,9 +1,9 @@
 {
   "v": 1,
-  "src_sha256": "6911c0177c56b1cc78ada8fc65fde9add9e9566bd57b31d6a928a902bbcb1dd1",
-  "baseline": "6fafb2f80a9983dc8e22733d87eabd73b2b53fa3",
-  "baseline_src_sha256": "638e194d54b8a073a93445b904150fc80a225e344ee8805563a4ad68c9b11bf0",
-  "revision": "f9f22958a08039338fe857b1298fbf2ce6ea4e3d",
+  "src_sha256": "a7ac15599ca3aa34104f806709617f41f0396e9c070dc9af5380e62d756e22c9",
+  "baseline": "1888ebff59c4aa26c1c4b6a04c7f094cd4dadb7d",
+  "baseline_src_sha256": "6911c0177c56b1cc78ada8fc65fde9add9e9566bd57b31d6a928a902bbcb1dd1",
+  "revision": "23f8d5200d019d55e99ef681755010eaec587aa6",
   "cpu": "Apple M4",
   "macos": "27.3.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
@@ -58,13 +58,14 @@
   "table_audit": "bench/maps.json",
   "frame_audit": "bench/frames.json",
   "change": [
-    "store the complete copy key and two 16-bit variable masks in 16 bytes",
-    "compare larger masks and projection coordinates against the original expression",
-    "above 2097152 expressions size worker tables for that many terms and recycle between declarations above 15/16 of the initial growth threshold"
+    "skip scratch reads when the 32-bit placement hash differs",
+    "rehash occupied slots and expire previous scratch IDs at declaration reset",
+    "check both child IDs before constructing an application",
+    "double parallel evaluation capacity using space from opening and universe tables"
   ],
   "related_work": [
-    "https://github.com/CarterT27/leaner-public/blob/7b656ced26a41915cd0eadff3c23afc8c1c6c947/src/parser.blood",
-    "https://github.com/querygraph/blean/blob/87ef8368ed2f1ad1a85392931fba776e135a16f9/kernel/load_fast.blood"
+    "https://github.com/CarterT27/leaner-public/blob/7b656ced26a41915cd0eadff3c23afc8c1c6c947/src/expr.blood",
+    "https://github.com/CarterT27/leaner-public/blob/7b656ced26a41915cd0eadff3c23afc8c1c6c947/src/hc.blood"
   ],
   "samples": [
     {
@@ -76,85 +77,85 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 2338708.5,
-          "batch_median_ns": [2613541,2272625,2310084,2285334,2313542,2404208,2320458,2325792]
+          "median_ns": 2312333.5,
+          "batch_median_ns": [2685583,2685875,2213958,2480000,2230208,2217208,2234042,2303625]
         },
         "candidate": {
-          "median_ns": 2352770.5,
-          "batch_median_ns": [2374625,2360916,2296084,2276042,2322125,2546458,2344125,2409792]
+          "median_ns": 2303687.5,
+          "batch_median_ns": [2634000,2675875,2251250,2186041,2195625,2266333,2249791,2259208]
         },
-        "speedup": 0.994,
-        "paired_ratio_median": 0.9931,
-        "faster_batches": 3,
-        "omit_pair_ratio": [0.9878,1.0057]
+        "speedup": 1.0038,
+        "paired_ratio_median": 1.0097,
+        "faster_batches": 5,
+        "omit_pair_ratio": [0.9702,1.0127]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 86695936,
-          "max": 90587136
+          "median": 86736896,
+          "max": 90898432
         },
         "candidate": {
-          "median": 86294528,
-          "max": 90128384
+          "median": 85622784,
+          "max": 98320384
         },
-        "delta": -0.00463
+        "delta": -0.01284
       },
       "ready": {
         "baseline": {
-          "median_ns": 301771,
-          "batch_median_ns": [262875,309583,288958,263833,297125,369833,311500,378416]
+          "median_ns": 299229,
+          "batch_median_ns": [332875,380084,274667,281250,322292,262792,274875,311208]
         },
         "candidate": {
-          "median_ns": 298958,
-          "batch_median_ns": [286875,293042,290917,263958,282416,426834,414625,324625]
+          "median_ns": 288646,
+          "batch_median_ns": [317583,308833,263125,264083,266000,259792,266875,362875]
         },
-        "speedup": 1.0094,
-        "paired_ratio_median": 0.9964,
-        "faster_batches": 3
+        "speedup": 1.0367,
+        "paired_ratio_median": 1.046,
+        "faster_batches": 7
       },
       "slowest_decl": {
         "baseline": {
-          "median_ns": 685896,
-          "batch_median_ns": [647167,707500,665875,657958,741917,700292,694750,754875]
+          "median_ns": 687917,
+          "batch_median_ns": [726750,688583,651416,688000,702833,642375,684417,669208]
         },
         "candidate": {
-          "median_ns": 701271,
-          "batch_median_ns": [667291,644208,723083,769458,658833,856917,753500,788584]
+          "median_ns": 690167,
+          "batch_median_ns": [694958,711000,678834,660042,681417,706083,676625,780208]
         },
-        "speedup": 0.9781,
-        "paired_ratio_median": 0.9396,
-        "faster_batches": 2
+        "speedup": 0.9967,
+        "paired_ratio_median": 0.99,
+        "faster_batches": 4
       },
       "max_frequency": {
         "baseline": [48,6,1,1],
-        "candidate": [37,16,1,1,1]
+        "candidate": [47,7,1,1]
       },
       "focus": {
-        "hits": 45,
+        "hits": 47,
         "probes": 56,
         "reps": 201,
-        "p10_ns": 151125,
-        "median_ns": 151666,
-        "p90_ns": 154708,
-        "sampled_reps": 52749,
-        "frames": 2759,
+        "p10_ns": 144250,
+        "median_ns": 147541,
+        "p90_ns": 151791,
+        "sampled_reps": 54225,
+        "frames": 2832,
         "self": {
-          "Hc.eval_app": 936,
-          "Hc.infer_app": 732,
-          "Hc.look_far": 165,
-          "Hc.branch_value": 124,
-          "Hc.unfold": 106,
-          "Hc.eval_binder": 92,
-          "Hc.eval_other": 74,
-          "Hc.inst_new": 49,
-          "Hc.whnf": 44,
-          "Hc.whnf_core": 39
+          "Hc.eval_app": 976,
+          "Hc.infer_app": 768,
+          "Hc.look_far": 163,
+          "Hc.branch_value": 114,
+          "Hc.unfold": 90,
+          "Hc.eval_binder": 80,
+          "Hc.eval_other": 77,
+          "Hc.whnf": 60,
+          "Hc.inst_new": 55,
+          "Hc.whnf_core": 51
         },
         "same_selection_as_paired_mode": true,
-        "whole_target_ratio": 8.381
+        "whole_target_ratio": 8.0517
       },
-      "target_ns": 18096.4333,
-      "slowest_decl_over_target": 38.7519
+      "target_ns": 18324.2916,
+      "slowest_decl_over_target": 37.664
     },
     {
       "module": "Budget",
@@ -165,85 +166,85 @@
       "weighted": true,
       "fresh": {
         "baseline": {
-          "median_ns": 2338437.5,
-          "batch_median_ns": [2250708,2193334,2555917,2257541,2343875,2595459,2458417,2435042]
+          "median_ns": 2260520.5,
+          "batch_median_ns": [2664916,2600916,2182250,2248125,2316292,2184167,2204584,2191500]
         },
         "candidate": {
-          "median_ns": 2320895.5,
-          "batch_median_ns": [2201375,2239875,2545750,2226958,2410666,2657791,2342750,2288916]
+          "median_ns": 2256374.5,
+          "batch_median_ns": [2617333,2568291,2286750,2223500,2257875,2130958,2163417,2135208]
         },
-        "speedup": 1.0076,
-        "paired_ratio_median": 1.0089,
-        "faster_batches": 5,
-        "omit_pair_ratio": [0.9999,1.0204]
+        "speedup": 1.0018,
+        "paired_ratio_median": 1.0186,
+        "faster_batches": 7,
+        "omit_pair_ratio": [0.9957,1.0133]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 52666368,
-          "max": 56623104
+          "median": 51691520,
+          "max": 54968320
         },
         "candidate": {
-          "median": 51331072,
+          "median": 50634752,
           "max": 55705600
         },
-        "delta": -0.02535
+        "delta": -0.02044
       },
       "ready": {
         "baseline": {
-          "median_ns": 295375,
-          "batch_median_ns": [282250,273667,326458,261625,282250,350583,281334,308834]
+          "median_ns": 271895.5,
+          "batch_median_ns": [336459,381709,301583,261916,242292,259292,264750,264667]
         },
         "candidate": {
-          "median_ns": 294687.5,
-          "batch_median_ns": [271917,245833,331375,268916,277792,330625,299125,433917]
+          "median_ns": 308937.5,
+          "batch_median_ns": [341291,334042,330792,243208,346792,255500,255208,268583]
         },
-        "speedup": 1.0023,
-        "paired_ratio_median": 1.0006,
+        "speedup": 0.8801,
+        "paired_ratio_median": 1.0003,
         "faster_batches": 4
       },
       "slowest_decl": {
         "baseline": {
-          "median_ns": 1285375,
-          "batch_median_ns": [1253167,1222958,1290292,1270375,1208292,1985125,1393416,1280458]
+          "median_ns": 1232042,
+          "batch_median_ns": [1241041,1268167,1394375,1251916,1201667,1234959,1191458,1203958]
         },
         "candidate": {
-          "median_ns": 1267145.5,
-          "batch_median_ns": [1217000,1187416,1293667,1199917,1237750,1375167,1224041,2228125]
+          "median_ns": 1173292,
+          "batch_median_ns": [1167292,1210875,1152292,1176584,1256416,1165875,1127000,1170000]
         },
-        "speedup": 1.0144,
-        "paired_ratio_median": 1.0298,
-        "faster_batches": 5
+        "speedup": 1.0501,
+        "paired_ratio_median": 1.0582,
+        "faster_batches": 7
       },
       "max_frequency": {
-        "baseline": [47,6,2,1],
-        "candidate": [44,10,2]
+        "baseline": [49,4,1,1,1],
+        "candidate": [50,3,2,1]
       },
       "focus": {
-        "hits": 37,
+        "hits": 53,
         "probes": 56,
         "reps": 201,
-        "p10_ns": 686666,
-        "median_ns": 718459,
-        "p90_ns": 951083,
-        "sampled_reps": 11137,
-        "frames": 3151,
+        "p10_ns": 641375,
+        "median_ns": 667833,
+        "p90_ns": 687625,
+        "sampled_reps": 11981,
+        "frames": 3105,
         "self": {
-          "Hc.eval_app": 864,
-          "Hc.infer_app": 305,
-          "Hc.branch_value": 234,
-          "Hc.look_far": 188,
-          "Hc.unfold": 169,
-          "Hc.project_short": 125,
-          "Hc.eval_other": 104,
-          "Hc.rec_field": 91,
-          "Hc.eval_binder": 82,
-          "Hc.eval_beta": 79
+          "Hc.eval_app": 840,
+          "Hc.infer_app": 248,
+          "Hc.branch_value": 238,
+          "Hc.unfold": 177,
+          "Hc.look_far": 155,
+          "Hc.project_short": 138,
+          "Hc.eval_binder": 94,
+          "Hc.eval_other": 90,
+          "Hc.join_spine": 89,
+          "Hc.whnf_core": 88
         },
         "same_selection_as_paired_mode": true,
-        "whole_target_ratio": 41.4904
+        "whole_target_ratio": 38.7006
       },
-      "target_ns": 17316.2542,
-      "slowest_decl_over_target": 73.1767
+      "target_ns": 17256.3958,
+      "slowest_decl_over_target": 67.9917
     },
     {
       "module": "golden",
@@ -254,28 +255,28 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 2689771,
-          "batch_median_ns": [2972959,2628000,2669584,2613291,2732334,2981708,2672500,2607209]
+          "median_ns": 2636916.5,
+          "batch_median_ns": [2903917,2622875,2628458,2635750,2611792,2590125,2730250,2567291]
         },
         "candidate": {
-          "median_ns": 2681083.5,
-          "batch_median_ns": [3058250,2572750,2664833,2633417,2616250,2903083,2656625,2609125]
+          "median_ns": 2599187.5,
+          "batch_median_ns": [2789791,2587584,2586542,2540833,2541833,2597958,2771834,2547042]
         },
-        "speedup": 1.0032,
-        "paired_ratio_median": 1.0039,
-        "faster_batches": 5,
-        "omit_pair_ratio": [0.9953,1.0065]
+        "speedup": 1.0145,
+        "paired_ratio_median": 1.0149,
+        "faster_batches": 6,
+        "omit_pair_ratio": [1.0123,1.019]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 105021440,
-          "max": 110313472
+          "median": 100212736,
+          "max": 103874560
         },
         "candidate": {
-          "median": 99770368,
-          "max": 103546880
+          "median": 100712448,
+          "max": 104136704
         },
-        "delta": -0.05
+        "delta": 0.00499
       }
     },
     {
@@ -287,28 +288,28 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 8184812,
-          "batch_median_ns": [7808917,8279000,7889667,7844875,8123375,9068625,8779583,7943042]
+          "median_ns": 7825083.5,
+          "batch_median_ns": [8554166,7764708,7692834,7906458,7815375,7637750,7584750,8118083]
         },
         "candidate": {
-          "median_ns": 8063229,
-          "batch_median_ns": [7875875,7790625,7741417,7890208,8085333,9404708,9902792,7808583]
+          "median_ns": 8070417,
+          "batch_median_ns": [8357125,8066584,7844417,8022667,8393458,7870709,7705750,8672458]
         },
-        "speedup": 1.0151,
-        "paired_ratio_median": 0.9995,
-        "faster_batches": 4,
-        "omit_pair_ratio": [1.0055,1.0204]
+        "speedup": 0.9696,
+        "paired_ratio_median": 0.9755,
+        "faster_batches": 1,
+        "omit_pair_ratio": [0.9645,0.9751]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 151650304,
-          "max": 160874496
+          "median": 134135808,
+          "max": 143605760
         },
         "candidate": {
-          "median": 131825664,
-          "max": 137150464
+          "median": 129449984,
+          "max": 143294464
         },
-        "delta": -0.13073
+        "delta": -0.03493
       }
     },
     {
@@ -320,28 +321,28 @@
       "weighted": false,
       "fresh": {
         "baseline": {
-          "median_ns": 4855687,
-          "batch_median_ns": [4736000,4902750,4775125,4743792,4883958,4862084,4955208,5072042]
+          "median_ns": 4750125.5,
+          "batch_median_ns": [5312916,4733458,4647459,4710291,4878208,4696417,4730708,4765708]
         },
         "candidate": {
-          "median_ns": 5080104.5,
-          "batch_median_ns": [5343542,5127625,4855750,5350250,5020375,4884875,4839083,5075125]
+          "median_ns": 4701667,
+          "batch_median_ns": [5112958,4704000,4619750,4738542,4648125,4684292,4689708,4648625]
         },
-        "speedup": 0.9558,
-        "paired_ratio_median": 0.9781,
-        "faster_batches": 1,
-        "omit_pair_ratio": [0.9484,0.97]
+        "speedup": 1.0103,
+        "paired_ratio_median": 1.0075,
+        "faster_batches": 7,
+        "omit_pair_ratio": [1.0052,1.015]
       },
       "peak_rss_bytes": {
         "baseline": {
-          "median": 149430272,
-          "max": 154533888
+          "median": 140173312,
+          "max": 143851520
         },
         "candidate": {
-          "median": 144465920,
-          "max": 149045248
+          "median": 140386304,
+          "max": 144310272
         },
-        "delta": -0.03322
+        "delta": 0.00152
       }
     }
   ],
@@ -406,17 +407,43 @@
       "lanes": 36,
       "grew": 1,
       "copy_bytes": 16,
-      "copy_lookups": 51
+      "copy_lookups": 51,
+      "scratch_replays": 43008
     },
     "injections": "make -s -f bench/arena/Makefile storage-controls",
     "controls": {
-      "controls": 8,
-      "detected": 8,
+      "controls": 14,
+      "detected": 14,
       "forced_collisions": true,
       "clean": true
     },
     "arena_change": "bench/arena/delta.json",
     "large_change": "bench/arena/corpus-delta.json",
+    "alternating": {
+      "orders": [
+        "before,after",
+        "after,before"
+      ],
+      "rounds": 8,
+      "reset": "separate processes",
+      "scope": "local macOS only",
+      "files": [
+        {
+          "path": "bench/arena/paired.json",
+          "run": "make -s -f bench/arena/Makefile paired",
+          "check": "make -s -f bench/arena/Makefile verify-paired",
+          "inputs": 4,
+          "processes": 64
+        },
+        {
+          "path": "bench/arena/paired-archive.json",
+          "run": "make -s -f bench/arena/Makefile paired-archive",
+          "check": "make -s -f bench/arena/Makefile verify-archive",
+          "inputs": 50,
+          "processes": 800
+        }
+      ]
+    },
     "copy_check": {
       "command": "make -s -f bench/arena/Makefile copy-check FILE=export.ndjson",
       "comparison": "parse the same stream and compare all expression d words byte for byte. Slot size in bytes, original then packed",
@@ -488,31 +515,6 @@
         }
       ],
       "expressions": 20037631
-    },
-    "alternating": {
-      "orders": [
-        "before,after",
-        "after,before"
-      ],
-      "rounds": 8,
-      "reset": "separate processes",
-      "scope": "local macOS only",
-      "files": [
-        {
-          "path": "bench/arena/paired.json",
-          "run": "make -s -f bench/arena/Makefile paired",
-          "check": "make -s -f bench/arena/Makefile verify-paired",
-          "inputs": 4,
-          "processes": 64
-        },
-        {
-          "path": "bench/arena/paired-archive.json",
-          "run": "make -s -f bench/arena/Makefile paired-archive",
-          "check": "make -s -f bench/arena/Makefile verify-archive",
-          "inputs": 50,
-          "processes": 800
-        }
-      ]
     }
   },
   "statement_comparison": {
@@ -761,82 +763,82 @@
         "module": "Chain",
         "baseline": {
           "fresh": {
-            "kernel": 2307125.5,
-            "roots": 31187.5
+            "kernel": 2282562,
+            "roots": 31291.5
           },
           "trace": {
-            "validated": 279083.5,
-            "primitives": 104708,
-            "inductive_batch": 145146,
-            "init_max": 209833,
-            "slowest": 685896,
-            "interval": 973563,
-            "measured": 2339021
+            "validated": 281729,
+            "primitives": 103146,
+            "inductive_batch": 136437.5,
+            "init_max": 217354,
+            "slowest": 687917,
+            "interval": 983500,
+            "measured": 2389917
           }
         },
         "candidate": {
           "fresh": {
-            "kernel": 2317292,
-            "roots": 31333.5
+            "kernel": 2267312.5,
+            "roots": 31479.5
           },
           "trace": {
-            "validated": 280208,
-            "primitives": 104500,
-            "inductive_batch": 132188,
-            "init_max": 212791.5,
-            "slowest": 701271,
-            "interval": 1007770.5,
-            "measured": 2454541.5
+            "validated": 270416.5,
+            "primitives": 103791.5,
+            "inductive_batch": 135270.5,
+            "init_max": 205416.5,
+            "slowest": 690167,
+            "interval": 979291.5,
+            "measured": 2358666.5
           }
         },
-        "whole_target_ns": 18096.4333,
+        "whole_target_ns": 18324.2916,
         "over_target": {
-          "kernel": 128.052,
-          "roots": 1.731,
-          "validation": 15.484,
-          "slowest": 38.752,
-          "observed_interval": 55.689
+          "kernel": 123.733,
+          "roots": 1.718,
+          "validation": 14.757,
+          "slowest": 37.664,
+          "observed_interval": 53.442
         }
       },
       {
         "module": "Budget",
         "baseline": {
           "fresh": {
-            "kernel": 2312104.5,
-            "roots": 25250
+            "kernel": 2237271,
+            "roots": 25187.5
           },
           "trace": {
-            "validated": 263375.5,
-            "primitives": 102500,
-            "inductive_batch": 95396,
-            "init_max": 206188,
-            "slowest": 1285375,
-            "interval": 1575000,
-            "measured": 2385166.5
+            "validated": 249562.5,
+            "primitives": 103125,
+            "inductive_batch": 99687.5,
+            "init_max": 201249.5,
+            "slowest": 1232042,
+            "interval": 1488978.5,
+            "measured": 2290624.5
           }
         },
         "candidate": {
           "fresh": {
-            "kernel": 2297458.5,
-            "roots": 25500
+            "kernel": 2230208,
+            "roots": 25458.5
           },
           "trace": {
-            "validated": 261374.5,
-            "primitives": 103625.5,
-            "inductive_batch": 112458.5,
-            "init_max": 207854,
-            "slowest": 1267145.5,
-            "interval": 1548604,
-            "measured": 2371521
+            "validated": 280042,
+            "primitives": 101687.5,
+            "inductive_batch": 114854,
+            "init_max": 199729.5,
+            "slowest": 1173292,
+            "interval": 1441062.5,
+            "measured": 2387333.5
           }
         },
-        "whole_target_ns": 17316.2542,
+        "whole_target_ns": 17256.3958,
         "over_target": {
-          "kernel": 132.676,
-          "roots": 1.473,
-          "validation": 15.094,
-          "slowest": 73.177,
-          "observed_interval": 89.431
+          "kernel": 129.24,
+          "roots": 1.475,
+          "validation": 16.228,
+          "slowest": 67.992,
+          "observed_interval": 83.509
         }
       }
     ]
