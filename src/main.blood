@@ -9,13 +9,15 @@ pub struct Binding {
 @derive(std.Json)
 pub struct Reply {
     v: u64 = 1,
-    @std.Json(omit_empty) id: str = "",
     status: str,
     engine: str,
     @std.Json(omit_empty) code: str = "",
     @std.Json(omit_empty) detail: str = "",
     @std.Json(omit_empty) action: str = "",
     checked: u64 = 0,
+    @std.Json(omit_empty) column: Option<u64> = .None,
+    @std.Json(omit_empty) line: Option<u64> = .None,
+    @std.Json(omit_empty) byte: Option<u64> = .None,
     @std.Json(omit_empty) roots: Vec<str> = [],
     @std.Json(omit_empty) axioms: Vec<str> = [],
     @std.Json(omit_empty) proof: str = "",
@@ -39,7 +41,18 @@ priv fn write_reply(r: Reply) needs { std.sys.Stdio } fails { std.sys.IoError } 
 }
 
 priv fn dispatch(args: Vec<str>) -> Reply
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
+    if args.len() == 2 && (args[0] == "check" || args[0] == "plan" || args[0] == "emit") {
+        let input = try {
+            if args[1] == "-" { std.sys.Stdio.read_all_bytes(16_777_216)?.to_str()? }
+            else { std.sys.Fs.read_text(args[1])? }
+        } catch {
+            std.sys.IoError { .. } => { return problem("cli", "read", args[1]) },
+            std.Malformed { .. } => { return problem("cli", "utf8", args[1]) },
+        }
+        if args[0] == "emit" { return emit_program(input) }
+        return arith(input, args[0] == "plan")
+    }
     if args.len() >= 3 && (args[0] == "replay" || args[0] == "verify") {
         let roots = args.slice(2, args.len())
         for name in roots {
@@ -48,13 +61,48 @@ priv fn dispatch(args: Vec<str>) -> Reply
         if args[0] == "replay" { return replay(args[1], roots) }
         return verify(args[1], roots)
     }
-    problem("cli", "usage", "blood-lean verify FILE.lean THEOREM... | replay FILE.ndjson THEOREM...")
+    problem("cli", "usage", "graph root")
+}
+
+priv fn cli(args: Vec<str>) -> u8
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError } {
+    if args.is_empty() || (args[0] == "graph" && args.len() <= 2) {
+        let page = if args.len() == 2 { node(args[1]) } else { node("root") }
+        page.push("\n")
+        std.sys.Stdio.write_out(page)?
+        return if page.starts_with("{\"error") { 2 } else { 0 }
+    }
+    if (args[0] == "mcp" && args.len() <= 2) ||
+       (args[0] == "edges" && (args.len() == 3 || args.len() == 4)) {
+        let snapshot: Option<Snapshot> = if args.len() == 1 { .None } else {
+            try { .Some(open_snapshot(args[1])?) } catch {
+                e => {
+                    let r = kernel_problem(e)
+                    if args[0] == "mcp" { std.sys.Stdio.eprintln(std.json.encode(r)) }
+                    else { write_reply(r)? }
+                    return exit_code(r)
+                },
+            }
+        }
+        if args[0] == "mcp" {
+            stdio(snapshot)?
+            return 0
+        }
+        let .Some(snap) = snapshot else { return 2 }
+        let offset = if args.len() == 4 { std.num.parse_u64(args[3]) ?? std.u64.MAX } else { 0u64 }
+        let page = decl_page(snap, args[2], offset)
+        page.push("\n")
+        std.sys.Stdio.write_out(page)?
+        return if page.starts_with("{\"error") { 2 } else { 0 }
+    }
+    let r = dispatch(args)
+    write_reply(r)?
+    exit_code(r)
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, leaner.Pages } {
-        let r = dispatch(std.os.args())
-        try { write_reply(r)? } catch { _ => { return 2 } }
-        exit_code(r)
+        try { cli(std.os.args())? } catch { std.sys.IoError { .. } => 2 }
     }
 }

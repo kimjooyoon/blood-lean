@@ -1,0 +1,73 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct Program {
+    name: str,
+    le: Vec<Vec<i64>>,
+    goal: Vec<i64>,
+}
+
+priv fn side(row: Vec<i64>, sign: i64) -> str fails { Unknown } {
+    let text = ""
+    for j in 0..row.len() {
+        let k = bounded(row[j])? * sign
+        if k <= 0 { continue }
+        if !text.is_empty() { text.push(" + ") }
+        if j + 1 == row.len() { text.push("$k") }
+        else if k == 1 { text.push("x$j") }
+        else { text.push("$k * x$j") }
+    }
+    if text.is_empty() { return "0" }
+    text
+}
+
+priv fn inequality(row: Vec<i64>, width: u64) -> str fails { Unknown } {
+    if row.len() != width { fail Unknown { code: "dimension" } }
+    let l = side(row, 1)?
+    let r = side(row, -1)?
+    "$l ≤ $r"
+}
+
+priv fn generate(p: Program) -> str fails { Unknown } {
+    if p.name.is_empty() || p.name.len() > 48 || !is_name(p.name) || p.name.contains(".") || p.name.contains("'") {
+        fail Unknown { code: "name" }
+    }
+    let width = p.goal.len()
+    if width == 0 || width > DIM + 1 || p.le.len() > 32 { fail Unknown { code: "dimension" } }
+    let text = "theorem bl_${p.name}"
+    if width > 1 {
+        text.push(" (")
+        for j in 0..(width - 1) {
+            let used = p.goal[j] != 0
+            for h in p.le {
+                if h.len() != width { fail Unknown { code: "dimension" } }
+                if h[j] != 0 { used = true }
+            }
+            if !used { text.push("_") }
+            text.push("x$j ")
+        }
+        text.push(": Nat)")
+    }
+    for j in 0..p.le.len() {
+        let h = inequality(p.le[j], width)?
+        text.push(" (_h$j : $h)")
+    }
+    let target = inequality(p.goal, width)?
+    text.push(" : $target := by omega")
+    text
+}
+
+priv fn emit_program(text: str) -> Reply {
+    let input = try { std.json.decode<Program>(text)? } catch {
+        std.json.Bad { .. } => { return problem("emit", "schema", "graph emit") }
+    }
+    let source = try { generate(input)? } catch {
+        Unknown { code } => { return problem("emit", code, "graph emit") }
+    }
+    let r = arith(source, false)
+    if r.status == "proved" {
+        r.proof = move source
+        r.action = "verify"
+    }
+    r
+}

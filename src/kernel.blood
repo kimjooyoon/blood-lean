@@ -13,7 +13,7 @@ priv fn is_name(s: str) -> bool {
             return false
         }
     }
-    !start
+    !start && s.len() <= 256
 }
 
 priv fn matches(env: leaner.Env, name: u32, root: str) -> bool {
@@ -34,48 +34,66 @@ priv fn matches(env: leaner.Env, name: u32, root: str) -> bool {
     false
 }
 
-priv fn kernel(data: [u8], roots: Vec<str>) -> Reply
-    needs { std.tasks.Tasks, leaner.Pages } fails { leaner.KernelError } {
-    let env = leaner.parse_ndjson(data)?
-    if roots.is_empty() { return problem("kernel", "missing_root", "Supply at least one theorem name") }
-    for root in roots {
-        let found = false
-        for d in env.decls {
-            if d.kind == leaner.DECL_THM && matches(env, d.name, root) {
-                found = true
-                break
-            }
-        }
-        if !found {
-            return Reply { status: "rejected", engine: "kernel", code: "missing_theorem", detail: root.clone() }
-        }
+struct Snapshot {
+    env: leaner.Env,
+    count: u64,
+    axioms: Vec<str>,
+}
+
+priv fn open_snapshot(file: str) -> Snapshot
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { leaner.KernelError } {
+    let data = try { std.sys.Fs.read(file)? } catch {
+        std.sys.IoError { .. } => { fail leaner.KernelError.make("IoError", file) }
     }
+    let env = leaner.parse_ndjson(data)?
     let cfg = leaner.CheckConfig.default()
     cfg.permitted_axioms = ["propext", "Classical.choice", "Quot.sound"]
     let stats = leaner.check_env(env, cfg)?
-    Reply { status: "verified", engine: "kernel", checked: stats.total_decls,
-            axioms: stats.axiom_names, roots: roots.clone() }
+    Snapshot { env: move env, count: stats.total_decls, axioms: stats.axiom_names }
+}
+
+priv fn lookup(env: leaner.Env, root: str) -> Option<u64> {
+    if !is_name(root) { return .None }
+    for j in 0..env.decls.len() {
+        if matches(env, env.decls[j].name, root) { return .Some(j) }
+    }
+    .None
+}
+
+priv fn attest(snapshot: Snapshot, roots: Vec<str>) -> Reply {
+    if roots.is_empty() { return problem("kernel", "missing_root", "") }
+    for root in roots {
+        if lookup(snapshot.env, root) is .Some(j) {
+            if snapshot.env.decls[j].kind == leaner.DECL_THM { continue }
+        }
+        return Reply { status: "rejected", engine: "kernel", code: "missing_theorem", detail: root.clone() }
+    }
+    Reply { status: "verified", engine: "kernel", checked: snapshot.count,
+            axioms: snapshot.axioms.clone(), roots: roots.clone() }
+}
+
+priv fn kernel_problem(e: leaner.KernelError) -> Reply {
+    let r = problem("kernel", e.kind, e.msg)
+    match e.kind {
+        "ResourceLimit" | "MemoryLimit" | "UnsupportedVersion" | "InternalError" | "IoError" => {},
+        _ => { r.status = "rejected" },
+    }
+    r
 }
 
 priv fn replay(file: str, roots: Vec<str>) -> Reply needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } {
-    let data = try { std.sys.Fs.read(file)? } catch { _ => { return problem("kernel", "read", file) } }
     try {
-        kernel(data, roots)?
+        let snapshot = open_snapshot(file)?
+        attest(snapshot, roots)
     } catch {
-        leaner.KernelError { kind, msg } => {
-            let r = problem("kernel", kind, msg)
-            if kind != "ResourceLimit" && kind != "MemoryLimit" && kind != "UnsupportedVersion" && kind != "InternalError" {
-                r.status = "rejected"
-            }
-            r
-        }
+        e => kernel_problem(e),
     }
 }
 
 priv fn run_tool(mut cmd: std.sys.Command, stage: str) -> Option<Reply> needs { std.sys.Process } {
     std.sys.timeout(mut cmd, 120_000_000_000)
     let out = try { std.sys.Process.run_status(cmd)? } catch {
-        _ => { return .Some(problem(stage, "tool_unavailable", cmd.program)) }
+        std.sys.IoError { .. } => { return .Some(problem(stage, "tool_unavailable", cmd.program)) }
     }
     if out.status is .Code { code } {
         if code == 0 { return .None }
@@ -83,7 +101,25 @@ priv fn run_tool(mut cmd: std.sys.Command, stage: str) -> Option<Reply> needs { 
         msg.push(out.stderr.trim())
         if msg.len() > 4096 { msg = msg[..msg.floor_char_boundary(4096)].clone() }
         let r = problem(stage, "tool_failed", msg)
-        if stage == "lean" && msg.contains("\"severity\":\"error\"") { r.status = "rejected" }
+        if stage == "lean" {
+            for row in out.stdout.lines() {
+                let doc = std.json.Cursor.new(row)
+                if (doc.str_or("severity", "") ?? "") != "error" { continue }
+                r.status = "rejected"
+                r.code = doc.str_or("kind", "lean_error") ?? "lean_error"
+                r.detail = doc.str_or("data", "") ?? ""
+                if r.detail.len() > 768 { r.detail = r.detail[..r.detail.floor_char_boundary(768)].clone() }
+                if (try doc.field("pos")) is .Ok(pos) {
+                    r.line = .Some(pos.u64_or("line", 0) ?? 0)
+                    r.column = .Some(pos.u64_or("column", 0) ?? 0)
+                }
+                break
+            }
+        }
+        if stage == "export" && msg.contains("expected a theorem declared in") {
+            r.status = "rejected"
+            r.code = "not_local_theorem"
+        }
         .Some(move r)
     } else {
         .Some(problem(stage, "tool_interrupted", cmd.program))
@@ -91,7 +127,7 @@ priv fn run_tool(mut cmd: std.sys.Command, stage: str) -> Option<Reply> needs { 
 }
 
 priv fn verify(file: str, roots: Vec<str>) -> Reply
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
     let base = std.path.file_name(file) ?? ""
     if !base.ends_with(".lean") { return problem("cli", "expected_source", file) }
     let module = base[..base.len() - 5].clone()
@@ -100,8 +136,12 @@ priv fn verify(file: str, roots: Vec<str>) -> Reply
     }
     let tmp = std.path.join(std.sys.temp_dir(), "blood-lean-${std.perf.now_ns()}")
     if tmp.contains(":") { return problem("cli", "bad_temp_path", tmp) }
-    try { std.sys.Fs.create_dir_mode(tmp, 448)? } catch { _ => { return problem("cli", "temp_dir", tmp) } }
-    defer { try { std.sys.Fs.remove_tree(tmp)? } catch { _ => {} } }
+    try { std.sys.Fs.create_dir_mode(tmp, 448)? } catch { std.sys.IoError { .. } => { return problem("cli", "temp_dir", tmp) } }
+    defer {
+        try { std.sys.Fs.remove_tree(tmp)? } catch {
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln(std.json.encode(problem("cli", "cleanup", tmp))),
+        }
+    }
     let dir = std.path.parent(file) ?? "."
     let lean = std.sys.command("lean")
     lean.args = ["--json", "-DwarningAsError=true", "-R", if dir.is_empty() { "." } else { dir.clone() },

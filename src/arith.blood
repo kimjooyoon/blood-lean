@@ -1,0 +1,272 @@
+namespace blood_lean
+
+@derive(Copy)
+struct Scan {
+    line: view str,
+    i: u64 = 0,
+}
+
+struct Goal {
+    m: Matrix,
+    names: Vec<str>,
+    hypotheses: Vec<str>,
+    targets: Vec<Linear>,
+    inconsistent: bool = false,
+}
+
+priv fn fresh() -> Goal {
+    Goal { m: Matrix { rows: Vec.with_capacity<Row>(24) }, names: [], hypotheses: [], targets: [] }
+}
+
+priv fn space(mut s: Scan) {
+    while s.i < s.line.len() && s.line.byte(s.i) == ' ' { s.i += 1 }
+}
+
+priv fn take(mut s: Scan, what: str) -> bool {
+    space(mut s)
+    let end = s.i + what.len()
+    if end > s.line.len() || s.line.byte(s.i) != what.byte(0) { return false }
+    for j in 1..what.len() {
+        if s.line.byte(s.i + j) != what.byte(j) { return false }
+    }
+    s.i = end
+    true
+}
+
+priv fn expect(mut s: Scan, what: str) fails { Unknown } {
+    if !take(mut s, what) { fail Unknown { code: "expected_$what" } }
+}
+
+priv fn letter(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+priv fn digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn ident(mut s: Scan) -> str fails { Unknown } {
+    space(mut s)
+    let start = s.i
+    if start < s.line.len() && s.line.byte(start) == '_' { s.i += 1 }
+    if s.i >= s.line.len() || !letter(s.line.byte(s.i)) { fail Unknown { code: "identifier" } }
+    s.i += 1
+    while s.i < s.line.len() {
+        let b = s.line.byte(s.i)
+        if !letter(b) && !digit(b) && b != '_' { break }
+        s.i += 1
+    }
+    if s.i - start > 64 { fail Unknown { code: "name_limit" } }
+    s.line[start..s.i].clone()
+}
+
+priv fn constant(f: Linear, n: u64) -> bool {
+    for j in 0..n { if f.c[j] != 0 { return false } }
+    true
+}
+
+priv fn atom(mut s: Scan, names: Vec<str>, depth: u64) -> Linear fails { Unknown } {
+    if take(mut s, "(") {
+        if depth >= 24 { fail Unknown { code: "depth" } }
+        let value = expression(mut s, names, depth + 1)?
+        expect(mut s, ")")?
+        return value
+    }
+    if s.i < s.line.len() && digit(s.line.byte(s.i)) {
+        let k = 0i64
+        while s.i < s.line.len() && digit(s.line.byte(s.i)) {
+            k = bounded(k * 10 + (s.line.byte(s.i) - '0').to_i64())?
+            s.i += 1
+        }
+        return Linear { k }
+    }
+    let name = ident(mut s)?
+    for j in 0..names.len() {
+        if names[j] == name {
+            let result = Linear {}
+            result.c[j] = 1
+            return result
+        }
+    }
+    fail Unknown { code: "unbound" }
+}
+
+priv fn product(mut s: Scan, names: Vec<str>, depth: u64) -> Linear fails { Unknown } {
+    let result = atom(mut s, names, depth)?
+    while take(mut s, "*") {
+        let b = atom(mut s, names, depth)?
+        let k = b.k
+        if !constant(b, names.len()) {
+            if !constant(result, names.len()) { fail Unknown { code: "nonlinear" } }
+            k = result.k
+            result = b
+        }
+        result.k = bounded(result.k * k)?
+        for j in 0..names.len() { result.c[j] = bounded(result.c[j] * k)? }
+    }
+    result
+}
+
+priv fn expression(mut s: Scan, names: Vec<str>, depth: u64) -> Linear fails { Unknown } {
+    let result = product(mut s, names, depth)?
+    while take(mut s, "+") {
+        let b = product(mut s, names, depth)?
+        result.k = bounded(result.k + b.k)?
+        for j in 0..names.len() { result.c[j] = bounded(result.c[j] + b.c[j])? }
+    }
+    result
+}
+
+priv fn record(mut g: Goal, f: Linear, assumption: bool) fails { Unknown } {
+    if assumption {
+        if add_row(mut g.m, f)? { g.inconsistent = true }
+    } else {
+        if g.targets.len() >= 16 { fail Unknown { code: "goals" } }
+        g.targets.push(f.clone())
+    }
+}
+
+priv fn relation(mut s: Scan, mut g: Goal, assumption: bool) fails { Unknown } {
+    let a = expression(mut s, g.names, 0)?
+    let op: u8 = if take(mut s, "≤") || take(mut s, "<=") { 1 }
+        else if take(mut s, "≥") || take(mut s, ">=") { 2 }
+        else if take(mut s, "<") { 3 }
+        else if take(mut s, ">") { 4 }
+        else if take(mut s, "=") { 5 }
+        else { fail Unknown { code: "relation" } }
+    let b = expression(mut s, g.names, 0)?
+    if op == 1 || op == 3 || op == 5 {
+        let f = combine(a, b, 1, -1, g.m.n)
+        if op == 3 { f.k += 1 }
+        record(mut g, f, assumption)?
+    }
+    if op == 2 || op == 4 || op == 5 {
+        let f = combine(b, a, 1, -1, g.m.n)
+        if op == 4 { f.k += 1 }
+        record(mut g, f, assumption)?
+    }
+}
+
+priv fn reserved(name: str) -> bool {
+    match name {
+        "Nat" | "Prop" | "Sort" | "Type" | "by" | "let" | "in" | "fun" | "do" | "if" | "then"
+        | "else" | "match" | "with" | "where" | "theorem" | "example" | "def" | "open" | "import"
+        | "end" | "namespace" | "have" | "show" | "sorry" | "admit" | "axiom" | "forall" => true,
+        _ => false,
+    }
+}
+
+priv fn bind(mut s: Scan, mut g: Goal, close: str) fails { Unknown } {
+    let first = g.names.len()
+    loop {
+        let name = ident(mut s)?
+        if reserved(name) || g.names.contains(name) || g.hypotheses.contains(name) {
+            fail Unknown { code: "binder" }
+        }
+        if take(mut s, ":") {
+            if take(mut s, "Nat") {
+                if g.names.len() >= DIM { fail Unknown { code: "variables" } }
+                g.names.push(move name)
+                g.m.n = g.names.len()
+            } else {
+                if g.names.len() != first || g.hypotheses.len() >= 32 { fail Unknown { code: "hypotheses" } }
+                relation(mut s, mut g, true)?
+                g.hypotheses.push(move name)
+            }
+            expect(mut s, close)?
+            break
+        }
+        if g.names.len() >= DIM { fail Unknown { code: "variables" } }
+        g.names.push(move name)
+    }
+}
+
+priv fn parse_goal(mut s: Scan, mut g: Goal, mut seen: Set<str>, draft: bool) fails { Unknown } {
+    g.m.rows.clear()
+    g.m.n = 0
+    g.inconsistent = false
+    g.names.clear()
+    g.hypotheses.clear()
+    g.targets.clear()
+    let kind = ident(mut s)?
+    if kind == "theorem" {
+        let name = ident(mut s)?
+        if reserved(name) || !seen.insert(move name) { fail Unknown { code: "theorem_name" } }
+    } else if kind != "example" { fail Unknown { code: "declaration" } }
+    loop {
+        if take(mut s, "(") { bind(mut s, mut g, ")")? }
+        else if take(mut s, "{") { bind(mut s, mut g, "}")? }
+        else { break }
+    }
+    expect(mut s, ":")?
+    relation(mut s, mut g, false)?
+    while take(mut s, "∧") { relation(mut s, mut g, false)? }
+    if !draft {
+        expect(mut s, ":=")?
+        if ident(mut s)? != "by" { fail Unknown { code: "proof" } }
+        let proof = ident(mut s)?
+        if proof != "omega" && !(proof == "decide" && g.names.is_empty() && g.hypotheses.is_empty()) {
+            fail Unknown { code: "tactic" }
+        }
+    }
+    space(mut s)
+    if s.i != s.line.len() { fail Unknown { code: "trailing" } }
+}
+
+priv fn solve_goal(mut g: Goal) -> Outcome fails { Unknown } {
+    if g.inconsistent { return .Proved }
+    for j in 0..g.m.n {
+        let nat = Linear {}
+        nat.c[j] = -1
+        let _ = add_row(mut g.m, nat)?
+    }
+    for target in g.targets {
+        let answer = refute(mut g.m, target)?
+        if answer is .Model { .. } { return answer }
+    }
+    Outcome.Proved
+}
+
+priv fn arith(text: str, draft: bool) -> Reply {
+    let goal = fresh()
+    let seen = Set.new<str>()
+    let at = 0u64
+    let count = 0u64
+    let line = 0u64
+    let imported = false
+    while at < text.len() {
+        let start = at
+        let end = std.bytes.next_line(text, mut at)
+        line += 1
+        if end == start { continue }
+        if end - start > 4096 { return problem("arith", "line_limit", "$line") }
+        let input = text[start..end]
+        if !draft && input == "import Std" && count == 0 && !imported {
+            imported = true
+            continue
+        }
+        if draft && count > 0 { return problem("arith", "one_goal", "$line") }
+        let s = Scan { line: input }
+        let outcome = try {
+            parse_goal(mut s, mut goal, mut seen, draft)?
+            solve_goal(mut goal)?
+        } catch {
+            Unknown { code } => {
+                return Reply { status: "unknown", engine: "arith", code, checked: count,
+                               line: .Some(line), byte: .Some(s.i), action: "graph arith" }
+            }
+        }
+        if outcome is .Model { values } {
+            let witness = Vec.new<Binding>()
+            for j in 0..goal.m.n {
+                witness.push(Binding { name: goal.names[j].clone(), value: values[j] })
+            }
+            return Reply { status: "counterexample", engine: "arith", checked: count,
+                           line: .Some(line), witness: move witness, action: "revise_goal" }
+        }
+        count += 1
+    }
+    if count == 0 { return problem("arith", "empty", "") }
+    Reply { status: "proved", engine: "arith", checked: count,
+            proof: if draft { " := by omega" } else { "" } }
+}

@@ -1,0 +1,118 @@
+namespace blood_lean
+
+priv fn rpc_error(id: str, code: i64, message: str) -> str {
+    let msg = std.json.encode(message)
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":$msg}}"
+}
+
+priv fn result(id: str, data: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$data}"
+}
+
+priv fn tool_result(id: str, data: str, error: bool) -> str {
+    let msg = std.json.encode(data)
+    result(id, "{\"content\":[{\"type\":\"text\",\"text\":$msg}],\"isError\":$error}")
+}
+
+priv fn list_tools(loaded: bool) -> str {
+    let data = r#"{"tools":[{"name":"graph","description":"One node. Start at root.","inputSchema":{"type":"object","properties":{"node":{"type":"string"},"start":{"type":"integer","minimum":0}},"additionalProperties":false}},{"name":"check","description":"Check Lean Nat inequalities. Arithmetic only.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"plan","description":"Nat goal to proof suffix or counterexample.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"emit","description":"Generate a checked theorem. See graph emit.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"le":{"type":"array","items":{"type":"array","items":{"type":"integer"}}},"goal":{"type":"array","items":{"type":"integer"}}},"required":["name","le","goal"],"additionalProperties":false}}"#
+    if loaded {
+        data.push(r#",{"name":"replay","description":"Require a theorem in the kernel-checked startup snapshot.","inputSchema":{"type":"object","properties":{"root":{"type":"string"}},"required":["root"],"additionalProperties":false}}"#)
+    }
+    data.push("]}")
+    data
+}
+
+priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>) -> str fails { std.json.Bad } {
+    let name = params.field("name")?.as_str()?
+    let args = params.get_field("arguments")? ?? std.json.Cursor.new("{}")
+    if args.kind()? != .Object { return rpc_error(id, -32602, "arguments") }
+    if name == "graph" {
+        let key = args.str_or("node", "root")?
+        let start = args.u64_or("start", 0)?
+        let data = if key.starts_with("decl/") {
+            if snapshot is .Some(snap) { decl_page(snap, key[5..], start) }
+            else { r#"{"error":"no_snapshot"}"# }
+        } else { node(key) }
+        return tool_result(id, data, data.starts_with("{\"error\""))
+    }
+    let r = if name == "check" || name == "plan" {
+        arith(args.field("source")?.as_str()?, name == "plan")
+    } else if name == "emit" {
+        emit_program(std.text.from_utf8_lossy(args.raw()?))
+    } else if name == "replay" {
+        let .Some(snap) = snapshot else { return rpc_error(id, -32602, "no_snapshot") }
+        attest(snap, [args.field("root")?.as_str()?])
+    } else { return rpc_error(id, -32602, "unknown_tool") }
+    tool_result(id, std.json.encode(r), exit_code(r) != 0)
+}
+
+priv fn rpc(mut phase: u8, frame: [u8], snapshot: Option<Snapshot>) -> str fails { std.json.Bad } {
+    let stream = std.json.Cursor.new(frame)
+    let .Some(doc) = stream.next_doc()? else { return rpc_error("null", -32700, "parse") }
+    if stream.next_doc()?.is_some() { return rpc_error("null", -32700, "parse") }
+    if doc.kind()? != .Object || doc.str_or("jsonrpc", "")? != "2.0" {
+        return rpc_error("null", -32600, "request")
+    }
+    let method = doc.str_or("method", "")?
+    if method.is_empty() { return rpc_error("null", -32600, "method") }
+    let .Some(token) = doc.get_field("id")? else {
+        if method == "notifications/initialized" && phase == 1 { phase = 2 }
+        return ""
+    }
+    if token.kind()? != .Str && token.kind()? != .Number { return rpc_error("null", -32600, "id") }
+    let id = std.text.from_utf8_lossy(token.raw()?)
+    if method == "ping" { return result(id, "{}") }
+    if method == "initialize" {
+        if phase != 0 { return rpc_error(id, -32600, "initialized") }
+        let version = try { doc.field("params")?.field("protocolVersion")?.as_str()? } catch {
+            std.json.Bad { .. } => { return rpc_error(id, -32602, "protocolVersion") }
+        }
+        let agreed = match version {
+            "2025-06-18" | "2025-03-26" | "2024-11-05" => version.clone(),
+            _ => "2025-11-25",
+        }
+        phase = 1
+        return result(id, "{\"protocolVersion\":\"$agreed\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"blood-lean\",\"version\":\"0.1.0\"}}")
+    }
+    if phase != 2 { return rpc_error(id, -32002, "not_initialized") }
+    if method == "tools/list" { return result(id, list_tools(snapshot.is_some())) }
+    if method == "tools/call" {
+        return try {
+            tool_call(id, doc.field("params")?, snapshot)?
+        } catch { std.json.Bad { .. } => rpc_error(id, -32602, "params") }
+    }
+    rpc_error(id, -32601, "method")
+}
+
+priv fn stdio(snapshot: Option<Snapshot>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let phase = 0u8
+    let frame = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.new()
+    let over = false
+    loop {
+        chunk.clear()
+        let n = std.sys.Stdio.read_in(mut chunk)?
+        if n == 0 { break }
+        let data = chunk.view_of()
+        let pos = 0u64
+        while pos < data.len() {
+            let end = std.bytes.find_byte(data, pos, data.len(), '\n')
+            if frame.len() + end - pos > 65_536 { over = true }
+            if !over { frame.push_bytes(data[pos..end]) }
+            if end == data.len() { break }
+            let reply = if over { rpc_error("null", -32600, "frame_limit") }
+                else {
+                    try { rpc(mut phase, frame, snapshot)? }
+                    catch { std.json.Bad { .. } => rpc_error("null", -32700, "parse") }
+                }
+            if !reply.is_empty() {
+                reply.push("\n")
+                std.sys.Stdio.write_out(reply)?
+            }
+            frame.clear()
+            over = false
+            pos = end + 1
+        }
+    }
+}

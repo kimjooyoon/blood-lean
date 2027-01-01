@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 rev=7b656ced26a41915cd0eadff3c23afc8c1c6c947
 mkdir -p vendor
 stage=$(mktemp -d vendor/.leaner.XXXXXXXX)
-trap 'rm -rf "$stage"' EXIT
+trap 'rm -r "$stage"' EXIT
 git init -q "$stage/upstream"
 git -C "$stage/upstream" fetch -q --depth 1 https://github.com/CarterT27/leaner-public.git "$rev"
 git -C "$stage/upstream" checkout -q --detach "$rev"

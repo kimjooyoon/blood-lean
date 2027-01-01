@@ -1,0 +1,25 @@
+namespace blood_lean
+
+priv fn node(key: str) -> str {
+    match key {
+        "root" => r#"{"v":1,"entry":"graph","edges":{"check":["arith","plan","emit"],"release":["verify","replay","deps"],"agent":["mcp","status","limits"],"build":["tools","tests","wtn","bench"],"basis":["code","research","license"]}}"#,
+        "arith" => r#"{"input":"check FILE|-","batch":"one declaration per line","prefix":["example","theorem ID"],"binders":["(x y : Nat)","{x : Nat}","(h : REL)"],"goal":"REL (∧ REL)*","REL":"expr [<,>,≤,≥,<=,>=,=] expr","expr":["Nat","var","+","* constant","()"],"proof":[" := by omega"," := by decide (closed)"],"engine":"integer_elimination","trust":"arithmetic_only","next":["plan","emit","limits","verify"]}"#,
+        "plan" => r#"{"argv":["plan","-"],"input":"theorem gap (x y : Nat) (h : x < y) : x + 1 ≤ y","proved":"append proof to input before LF","counterexample":"witness","next":["arith","verify"]}"#,
+        "emit" => r#"{"argv":["emit","-"],"input":{"name":"gap","le":[[1,-1,1]],"goal":[1,-1,0]},"row":"dot(row[:-1],x)+row[-1] ≤ 0","vars":"x0..x7 : Nat","output":"proof","root":"bl_NAME","next":["arith","verify"]}"#,
+        "verify" => r#"{"argv":["verify","FILE.lean","THEOREM","..."],"scope":"trusted source","exec":["lean -DwarningAsError=true","blood-lean-export","replay"],"targets":"local theorems","exporter":"BLOOD_LEAN_EXPORT|.lake/build/bin/blood-lean-export","next":["replay","tools","wtn"]}"#,
+        "replay" => r#"{"argv":["replay","FILE.ndjson","THEOREM","..."],"data":"lean4export 3.1/3.2","check":"whole export + named theorem presence","axioms":["propext","Classical.choice","Quot.sound"],"excludes":["source provenance","intended statement","formal kernel soundness"],"next":["deps","mcp","license"]}"#,
+        "deps" => r#"{"argv":["edges","FILE.ndjson","DECL","OFFSET?"],"mcp":{"name":"graph","arguments":{"node":"decl/Chain.safe","start":0}},"labels":["type/NAME","value/NAME"],"scope":"direct Expr.const and Expr.proj","page":["next",12,480],"next":["replay"]}"#,
+        "mcp" => r#"{"argv":["mcp","FILE.ndjson?"],"transport":"stdio","protocol":"2025-11-25","tools":["graph","check","plan","emit"],"bound_export":["replay","graph decl/NAME"],"snapshot":"checked once at startup","access":"no file arguments or source execution in requests","next":["limits","status"]}"#,
+        "status" => r#"{"0":{"proved":"arith only","verified":"kernel"},"1":["counterexample","rejected"],"2":["unknown","usage","resource","tool_error"],"position":["line:1","byte:0"],"next":["limits","verify"]}"#,
+        "limits" => r#"{"variables":8,"hypotheses":32,"target_rows":16,"elimination_rows":192,"witness_steps":512,"magnitude":100000000,"depth":24,"line_bytes":4096,"mcp_bytes":65536,"overflow":"unknown","incomplete":"unknown","next":["arith","verify"]}"#,
+        "tools" => r#"{"blood":"0.0.29","lean":"4.34.1","build":["make bootstrap","make","make export"],"bin":".build/blood-lean","languages":{"verifier":"Blood","export":"Lean","tests":"Python"},"next":["tests","license"]}"#,
+        "tests" => r#"{"argv":["make test","make wtn","make bench"],"coverage":["integer elimination","Lean differential","models","MCP","kernel negatives","root origin"],"next":["wtn","bench"]}"#,
+        "wtn" => r#"{"argv":["make wtn"],"env":["WTN","WTN_ZYME"],"read_only":["spec/lean/Chain.lean","proof/Budget.lean"],"roots":["Chain.safe","Budget.cumulative"],"next":["verify","bench"]}"#,
+        "bench" => r#"{"argv":["make bench"],"data":"bench/results.json","work":["quorum","reserve"],"baseline":"lean --json -DwarningAsError=true","candidate":"blood-lean check","metric":"wall_ns_process_median","cache":false,"scope":"generated Nat inequalities","excludes":["kernel replay","full WTN"],"next":["arith","wtn"]}"#,
+        "code" => r#"{"src":{"arith":"parse_goal→solve_goal","linear":"refute→pivot→add_row|reconstruct","emit":"generate→arith","kernel":"verify→replay→open_snapshot→attest","edges":"decl_page→refs","mcp":"stdio→rpc","graph":"node"},"next":["math","research"]}"#,
+        "math" => r#"{"row":"c·x+k≤0","Nat":"-x≤0","negate":"-c·x+1-k≤0","normalize":"d=gcd(c); c/d·x+ceil(k/d)≤0","eliminate":"positive integer combination cancels pivot","pivot":"min positive_count*negative_count","model":"reverse bounds + re-evaluate all rows","next":["limits","research"]}"#,
+        "research" => r#"{"replay":["github.com/querygraph/blean","github.com/junhoyeo/loeb","github.com/CarterT27/leaner-public","arxiv.org/abs/2403.14064"],"agent":["arxiv.org/abs/2410.16429","arxiv.org/abs/2504.21230"],"arith":["www.cs.umd.edu/~pugh/papers/omega.pdf","github.com/mjkang-estrella/Blooded-Lean"],"next":["math","license"]}"#,
+        "license" => r#"{"project":"MIT","external":{"leaner":["Apache-2.0","CarterT27/leaner-public","7b656ced26a41915cd0eadff3c23afc8c1c6c947"],"lean4export":["leanprover/lean4export","lake-manifest.json"]},"next":["tools"]}"#,
+        _ => r#"{"error":"unknown_node","next":["root"]}"#,
+    }
+}

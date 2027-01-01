@@ -1,0 +1,177 @@
+namespace blood_lean
+
+const DIM: u64 = 8
+const LIMIT: i64 = 100_000_000
+const ROW_CAP: u64 = 192
+
+struct Linear {
+    c: [i64; 8] = [0; 8],
+    k: i64 = 0,
+}
+
+struct Row {
+    form: Linear,
+    used: u64,
+}
+
+struct Unknown {
+    code: str,
+}
+
+struct Matrix {
+    rows: Vec<Row>,
+    n: u64 = 0,
+}
+
+@derive(Copy)
+enum Outcome {
+    Proved,
+    Model { values: [i64; 8] },
+}
+
+priv fn magnitude(x: i64) -> i64 {
+    if x < 0 { -x } else { x }
+}
+
+priv fn gcd(x: i64, y: i64) -> i64 {
+    let a = x
+    let b = y
+    while b != 0 {
+        let t = a % b
+        a = b
+        b = t
+    }
+    a
+}
+
+priv fn ceil_div(x: i64, d: i64) -> i64 {
+    if x > 0 { (x - 1) / d + 1 } else { x / d }
+}
+
+priv fn bounded(x: i64) -> i64 fails { Unknown } {
+    if x < -LIMIT || x > LIMIT { fail Unknown { code: "range" } }
+    x
+}
+
+priv fn combine(a: Linear, b: Linear, p: i64, q: i64, n: u64) -> Linear {
+    let r = Linear { k: a.k * p + b.k * q }
+    for i in 0..n { r.c[i] = a.c[i] * p + b.c[i] * q }
+    r
+}
+
+priv fn add_row(mut m: Matrix, f: Linear) -> bool fails { Unknown } {
+    let d = 0i64
+    let used = 0u64
+    for j in 0..m.n {
+        if f.c[j] != 0 {
+            used |= 1u64 << j
+            if d != 1 { d = gcd(d, magnitude(f.c[j])) }
+        }
+    }
+    if used == 0 { return f.k > 0 }
+    if m.rows.len() >= ROW_CAP { fail Unknown { code: "rows" } }
+    let t = f.clone()
+    t.k = bounded(ceil_div(t.k, d))?
+    for j in 0..m.n { t.c[j] = bounded(t.c[j] / d)? }
+    m.rows.push(Row { form: t, used })
+    false
+}
+
+priv fn pivot(m: Matrix, gone: u64) -> u64 {
+    let pos = [0u64; 8]
+    let neg = [0u64; 8]
+    for r in m.rows {
+        if (r.used & gone) != 0 { continue }
+        for i in 0..m.n {
+            if r.form.c[i] > 0 { pos[i] += 1 }
+            if r.form.c[i] < 0 { neg[i] += 1 }
+        }
+    }
+    let best = std.u64.MAX
+    let col = 0u64
+    for i in 0..m.n {
+        if (gone & (1u64 << i)) == 0 && pos[i] * neg[i] < best {
+            col = i
+            best = pos[i] * neg[i]
+        }
+    }
+    col
+}
+
+priv fn eval_at(f: Linear, xs: [i64; 8], n: u64) -> i64 {
+    let v = f.k
+    for i in 0..n { v += xs[i] * f.c[i] }
+    v
+}
+
+priv fn search(m: Matrix, order: [u64; 8], left: u64, mask: u64,
+               mut xs: [i64; 8], mut fuel: u64) -> bool {
+    if left == 0 {
+        for r in m.rows {
+            if eval_at(r.form, xs, m.n) > 0 { return false }
+        }
+        return true
+    }
+    let j = order[left - 1]
+    let rest = mask ^ (1u64 << j)
+    xs[j] = 0
+    let lo = 0i64
+    let hi = LIMIT
+    for r in m.rows {
+        if (r.used & rest) != 0 || r.form.c[j] == 0 { continue }
+        let value = eval_at(r.form, xs, m.n)
+        let coeff = r.form.c[j]
+        if coeff < 0 {
+            let bound = ceil_div(value, -coeff)
+            if bound > lo { lo = bound }
+        } else {
+            let bound = -ceil_div(value, coeff)
+            if bound < hi { hi = bound }
+        }
+        if lo > hi { return false }
+    }
+    while lo <= hi && fuel > 0 {
+        fuel -= 1
+        xs[j] = lo
+        if search(m, order, left - 1, rest, mut xs, mut fuel) { return true }
+        lo += 1
+    }
+    false
+}
+
+priv fn reconstruct(m: Matrix, order: [u64; 8], gone: u64) -> Outcome fails { Unknown } {
+    let xs = [0i64; 8]
+    let fuel = 512u64
+    if search(m, order, m.n, gone, mut xs, mut fuel) { return .Model { values: xs } }
+    fail Unknown { code: "integer_gap" }
+}
+
+priv fn refute(mut m: Matrix, goal: Linear) -> Outcome fails { Unknown } {
+    let size = m.rows.len()
+    defer { m.rows.truncate(size) }
+    let negated = Linear { k: 1 - goal.k }
+    for j in 0..m.n { negated.c[j] = -goal.c[j] }
+    if add_row(mut m, negated)? { return .Proved }
+    let order = [0u64; 8]
+    let gone = 0u64
+    for step in 0..m.n {
+        let j = pivot(m, gone)
+        order[step] = j
+        let end = m.rows.len()
+        for hi in 0..end {
+            let a = m.rows[hi].clone()
+            let p = a.form.c[j]
+            if p <= 0 || (a.used & gone) != 0 { continue }
+            for lo in 0..end {
+                let b = m.rows[lo].clone()
+                let q = -b.form.c[j]
+                if q <= 0 || (b.used & gone) != 0 { continue }
+                let d = gcd(p, q)
+                let sum = combine(a.form, b.form, q / d, p / d, m.n)
+                if add_row(mut m, sum)? { return .Proved }
+            }
+        }
+        gone |= 1u64 << j
+    }
+    reconstruct(m, order, gone)?
+}
