@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "revision": "c934fcd3c51fe23c036d4037ed063205b06317f0",
-  "src_sha256": "a3bf969e56f091758ba53e836bf10719b5c960d5cb5bde54579671a9f920a91a",
+  "revision": "c2e6b5f5de9ea27424591f2b6e894c73b0738aa9",
+  "src_sha256": "14749350b17af08f76ba30cf34bbb0cd1233545e213b0d53e9fa7c4721adcd34",
   "lean": "4.34.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
   "cpu": "Apple M4",
@@ -9,11 +9,13 @@
   "ram_bytes": 17179869184,
   "method": {
     "prepare": [
+      "make -s steps",
       "make -s golden",
       "make -s surface"
     ],
     "measure": "/usr/bin/time -l make -s {target}",
     "order": [
+      "steps",
       "golden",
       "surface"
     ],
@@ -23,28 +25,40 @@
     "memory": "macOS maximum resident set size in bytes per command, not aggregate system use"
   },
   "samples": {
+    "steps": {
+      "wall_s": [0.18,0.18,0.18,0.18,0.18],
+      "peak_rss_bytes": [56754176,56279040,55443456,56180736,56164352],
+      "regenerate": {
+        "measure": "/usr/bin/time -l make -s -W tests/Steps.lean steps",
+        "rounds": 1,
+        "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
+        "same_digests": true,
+        "wall_s": 4.87,
+        "peak_rss_bytes": 903905280
+      }
+    },
     "golden": {
-      "wall_s": [0.11,0.11,0.11,0.11,0.11],
-      "peak_rss_bytes": [52183040,52183040,52183040,52346880,52346880],
+      "wall_s": [0.12,0.12,0.12,0.13,0.12],
+      "peak_rss_bytes": [52494336,52592640,52494336,53723136,52674560],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Golden.lean golden",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 6.24,
+        "wall_s": 6.06,
         "peak_rss_bytes": 1600749568
       }
     },
     "surface": {
-      "wall_s": [0.44,0.44,0.45,0.45,0.45],
-      "peak_rss_bytes": [64077824,65617920,67633152,65437696,67862528],
+      "wall_s": [0.45,0.45,0.46,0.46,0.45],
+      "peak_rss_bytes": [64438272,65273856,67223552,69337088,65437696],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Surface.lean surface",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 11.83,
-        "peak_rss_bytes": 1356972032
+        "wall_s": 11.98,
+        "peak_rss_bytes": 1360035840
       }
     }
   },
@@ -105,7 +119,7 @@
   },
   "standalone": {
     "command": "env -i PATH=/empty .build/blood-lean-macos-arm64/blood-lean mcp .build/surface/kernel.ndjson",
-    "oracle": ".build/surface/pairs.json",
+    "oracle": ".lake/build/bin/kernel-ref --pairs .build/surface/kernel.ndjson .build/surface/index.json",
     "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
     "mode": "one checked snapshot, replay each root, defeq each root against all donors in fixture order",
     "verified_roots": 256,
@@ -127,7 +141,12 @@
     "macros": "https://lean-lang.org/doc/reference/latest/Notations-and-Macros/Macros/",
     "simproc": "https://lean-lang.org/doc/api/Init/Simproc.html",
     "reference": "https://lean-lang.org/doc/reference/latest/External-Kernels/",
-    "input_structure": "https://havrikov.github.io/publications/ase2019_havrikov.pdf"
+    "input_structure": "https://havrikov.github.io/publications/ase2019_havrikov.pdf",
+    "implementations": [
+      "https://github.com/querygraph/blean/blob/bccef604228d471ac95bc7340c908374f130a11d/kernel/check.blood",
+      "https://github.com/junhoyeo/loeb/blob/73ab577d5982d5a8474b0d9732b187a49398bfa4/kernel/check.blood",
+      "https://github.com/CarterT27/leaner-public/blob/7b656ced26a41915cd0eadff3c23afc8c1c6c947/src/check.blood"
+    ]
   },
   "table_comparison": {
     "measure": "/usr/bin/time -l .build/blood-lean-test surface",
@@ -137,12 +156,12 @@
     "scope": "same input and fresh process, byte-identical JSON checks, no make overhead",
     "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
     "default": {
-      "wall_s": [0.51,0.52,0.51,0.51,0.51],
-      "peak_rss_bytes": [112115712,109658112,112115712,112295936,112050176]
+      "wall_s": [0.54,0.53,0.55,0.53,0.52],
+      "peak_rss_bytes": [110723072,112590848,119177216,109527040,111673344]
     },
     "compact": {
-      "wall_s": [0.38,0.38,0.38,0.37,0.37],
-      "peak_rss_bytes": [67911680,68108288,67387392,66945024,64421888]
+      "wall_s": [0.39,0.38,0.38,0.39,0.38],
+      "peak_rss_bytes": [68337664,66355200,67928064,68190208,67502080]
     }
   },
   "memo_comparison": {
@@ -355,24 +374,35 @@
     "parser": 299,
     "direct_in_golden": 16,
     "lexical": 4,
-    "unit_checks": 34,
+    "unit_checks": 299,
     "links": {
-      "scope": "additional registrations present in Golden or Surface before expansion, theorem commands first",
-      "units": 34,
-      "theorem": 23,
-      "other_command": 11,
-      "parser_only": 265
+      "scope": "Init auxiliary registrations, one primary observation each, theorem command presence before expansion, Steps InfoTree span matches overlap",
+      "registrations": 299,
+      "theorem": 178,
+      "linked": 20,
+      "other_command": 93,
+      "controls_only": 4,
+      "lexical_only": 4,
+      "parser_only": 0,
+      "traced": 172
     },
     "pages": {
       "command": ".build/blood-lean-test syntax {category} {offset} all {view}",
       "views": [
         "parser",
         "direct",
-        "lexical"
+        "lexical",
+        "proof",
+        "commands",
+        "linked",
+        "controls",
+        "remaining",
+        "traced",
+        "parser_only"
       ],
       "offset": "0 then next until null",
-      "count": 99,
-      "total_bytes_with_lf": 21840,
+      "count": 298,
+      "total_bytes_with_lf": 60636,
       "max_bytes_excluding_lf": 427,
       "distinct_all_categories": 915
     },
@@ -381,13 +411,13 @@
       "cache": "Lean data prepared once, fresh Blood comparison of pinned ordered kinds and parents with inventory and irredundancy checks",
       "rounds": 5,
       "wall_s": [0.01,0.01,0.01,0.01,0.01],
-      "peak_rss_bytes": [2949120,2949120,2949120,2949120,2949120],
+      "peak_rss_bytes": [2965504,2965504,2965504,2965504,2965504],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/fixtures/categories.ndjson categories",
         "rounds": 1,
         "same_digests": true,
-        "wall_s": 0.23,
-        "peak_rss_bytes": 396525568
+        "wall_s": 0.27,
+        "peak_rss_bytes": 399540224
       }
     },
     "by_category": [
@@ -395,161 +425,241 @@
         "category": "attr",
         "registered": 40,
         "inputs": 40,
-        "theorem": 0,
-        "other_command": 1,
-        "parser_only": 39
+        "theorem": 5,
+        "linked": 12,
+        "other_command": 23,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 28
       },
       {
         "category": "binderPred",
         "registered": 11,
         "inputs": 11,
-        "theorem": 3,
+        "theorem": 8,
+        "linked": 3,
         "other_command": 0,
-        "parser_only": 8
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "conv",
         "registered": 58,
         "inputs": 7,
-        "theorem": 3,
+        "theorem": 58,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 55
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 58
       },
       {
         "category": "doElem",
         "registered": 28,
         "inputs": 5,
-        "theorem": 7,
-        "other_command": 4,
-        "parser_only": 17
+        "theorem": 16,
+        "linked": 1,
+        "other_command": 11,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 25
       },
       {
         "category": "grind",
         "registered": 62,
         "inputs": 9,
-        "theorem": 2,
+        "theorem": 59,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 60
+        "controls_only": 3,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 58
       },
       {
         "category": "grind_filter",
         "registered": 13,
         "inputs": 1,
-        "theorem": 0,
+        "theorem": 13,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 13
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "grind_ref",
         "registered": 3,
         "inputs": 3,
-        "theorem": 0,
+        "theorem": 2,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 3
+        "controls_only": 1,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "level",
         "registered": 7,
         "inputs": 3,
-        "theorem": 0,
+        "theorem": 5,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 7
+        "controls_only": 0,
+        "lexical_only": 2,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "prec",
         "registered": 9,
         "inputs": 2,
         "theorem": 1,
-        "other_command": 0,
-        "parser_only": 8
+        "linked": 0,
+        "other_command": 7,
+        "controls_only": 0,
+        "lexical_only": 1,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "prio",
         "registered": 8,
         "inputs": 2,
         "theorem": 1,
-        "other_command": 0,
-        "parser_only": 7
+        "linked": 4,
+        "other_command": 2,
+        "controls_only": 0,
+        "lexical_only": 1,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "rawStx",
         "registered": 0,
         "inputs": 0,
         "theorem": 0,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 0
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "rcasesPat",
         "registered": 6,
         "inputs": 1,
-        "theorem": 4,
+        "theorem": 6,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 2
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 2
       },
       {
         "category": "rintroPat",
         "registered": 2,
         "inputs": 1,
-        "theorem": 1,
+        "theorem": 2,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 1
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 1
       },
       {
         "category": "structInstFieldDecl",
         "registered": 2,
         "inputs": 2,
-        "theorem": 1,
+        "theorem": 2,
+        "linked": 0,
         "other_command": 0,
-        "parser_only": 1
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "stx",
         "registered": 18,
         "inputs": 3,
         "theorem": 0,
-        "other_command": 2,
-        "parser_only": 16
+        "linked": 0,
+        "other_command": 18,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "sym_discharger",
         "registered": 4,
         "inputs": 3,
         "theorem": 0,
-        "other_command": 0,
-        "parser_only": 4
+        "linked": 0,
+        "other_command": 4,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "sym_dsimp_field",
         "registered": 3,
         "inputs": 3,
         "theorem": 0,
-        "other_command": 1,
-        "parser_only": 2
+        "linked": 0,
+        "other_command": 3,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "sym_dsimproc",
         "registered": 10,
         "inputs": 1,
         "theorem": 0,
-        "other_command": 1,
-        "parser_only": 9
+        "linked": 0,
+        "other_command": 10,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "sym_simp_field",
         "registered": 4,
         "inputs": 4,
         "theorem": 0,
-        "other_command": 1,
-        "parser_only": 3
+        "linked": 0,
+        "other_command": 4,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       },
       {
         "category": "sym_simproc",
         "registered": 11,
         "inputs": 1,
         "theorem": 0,
-        "other_command": 1,
-        "parser_only": 10
+        "linked": 0,
+        "other_command": 11,
+        "controls_only": 0,
+        "lexical_only": 0,
+        "parser_only": 0,
+        "traced": 0
       }
     ],
     "graph": {
@@ -557,15 +667,46 @@
       "comparison": "same binary via MCP tools/call graph without snapshot, extracted content",
       "node_bytes_excluding_lf": {
         "syntax": 656,
-        "categories": 667,
+        "categories": 744,
         "category-list": 320,
-        "wtn": 517
+        "wtn": 517,
+        "steps": 607,
+        "semantics": 678,
+        "contexts": 549,
+        "implementations": 574
       },
       "disagreements": 0
     },
     "unit_bytes_excluding_lf": {
-      "max": 130,
-      "count": 34
+      "max": 484,
+      "count": 299
+    }
+  },
+  "semantic_rechecks": {
+    "measure": "/usr/bin/time -l make -s {target}",
+    "rounds": 3,
+    "cache": "prebuilt tools and immutable fixtures. Fresh Blood process. Lean rechecks WTN exports in the two local targets.",
+    "memory": "macOS maximum resident set size reported per command, bytes",
+    "comparisons": "cmp every output with the release lab output after rebuilding the three public fixtures",
+    "samples": {
+      "semantics": {
+        "data": "bench/semantics.json (first three samples)",
+        "wall_s": [1.4,1.39,1.45],
+        "peak_rss_bytes": [72515584,72548352,72548352],
+        "identical_runs": 3
+      },
+      "semantics-wtn": {
+        "data": "bench/semantics.json",
+        "wall_s": [2.68,2.9,2.81],
+        "peak_rss_bytes": [74776576,78430208,74268672],
+        "identical_runs": 3
+      },
+      "contexts": {
+        "data": "bench/contexts.json",
+        "wall_s": [5.87,5.57,5.4],
+        "peak_rss_bytes": [137052160,139444224,131645440],
+        "identical_runs": 3
+      }
     }
   }
 }
