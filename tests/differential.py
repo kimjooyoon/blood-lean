@@ -48,6 +48,7 @@ def exercise_programs():
         assert send(frame(tool(6, "plan")))["error"]["code"] == -32602
         assert send(frame(tool(7, "replay", root="foo")))["error"]["code"] == -32602
         assert send(frame(request('q"1', "ping", {})))["id"] == 'q"1'
+        assert send(frame(tool(8, "check", source="", path="x")))["error"]["code"] == -32602
         counts = Counter()
         accepted = []
         for i, spec in enumerate(programs):
@@ -72,7 +73,7 @@ def exercise_programs():
                 assert r["status"] == "unknown" and r["code"] in ("rows", "integer_gap")
         p.stdin.close()
         assert p.wait(timeout=5) == 0
-    assert counts["proved"] > 100 and counts["counterexample"] > 100 and counts["unknown"] < 50, counts
+    assert counts == {"proved": 252, "counterexample": 260}, counts
     return counts, accepted
 
 
@@ -126,6 +127,13 @@ def boundaries():
             assert r["engine"] == stage and r["code"] == code, r
         r = call("verify", IDENTITY.with_name("Identity.lean"), "Nat.add_comm", status=1)
         assert r["code"] == "not_local_theorem"
+        packed = Path(tmp)/"p.ndjson"
+        good = IDENTITY.with_name("Identity.lean")
+        assert call("pack", good, packed, "bl_identity")["status"] == "verified"
+        assert call("pack", good, packed, "bl_identity", status=2)["code"] == "create_new"
+        assert call("replay", packed, "bl_identity")["status"] == "verified"
+        assert call("edges", packed, "expr/9999", status=2)["error"] == "expr_id"
+        assert call("edges", packed, "level/0") == {"kind": "zero"}
         cut = Path(tmp)/"cut.ndjson"
         cut.write_bytes(IDENTITY.read_bytes()[:-8])
         assert call("replay", cut, "bl_identity", status=1)["status"] == "rejected"

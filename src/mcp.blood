@@ -23,15 +23,41 @@ priv fn list_tools(loaded: bool) -> str {
     data
 }
 
+priv fn valid_keys(args: std.json.Cursor, keys: [str]) -> bool fails { std.json.Bad } {
+    let it = args
+    let mask = 0u64
+    loop {
+        let .Some(f) = it.next_field()? else { break }
+        let found = for i in 0..keys.len() {
+            if f.key_eq(keys[i]) {
+                let bit = 1u64 << i
+                if (mask & bit) != 0 { return false }
+                mask |= bit
+                break true
+            }
+        } else { false }
+        if !found { return false }
+    }
+    true
+}
+
 priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>) -> str fails { std.json.Bad } {
     let name = params.field("name")?.as_str()?
     let args = params.get_field("arguments")? ?? std.json.Cursor.new("{}")
     if args.kind()? != .Object { return rpc_error(id, -32602, "arguments") }
+    let valid = match name {
+        "graph" => valid_keys(args, ["node", "start"])?,
+        "check" | "plan" => valid_keys(args, ["source"])?,
+        "emit" => valid_keys(args, ["name", "le", "goal"])?,
+        "replay" => valid_keys(args, ["root"])?,
+        _ => false,
+    }
+    if !valid { return rpc_error(id, -32602, "arguments") }
     if name == "graph" {
         let key = args.str_or("node", "root")?
         let start = args.u64_or("start", 0)?
-        let data = if key.starts_with("decl/") {
-            if snapshot is .Some(snap) { decl_page(snap, key[5..], start) }
+        let data = if key.contains("/") {
+            if snapshot is .Some(snap) { snapshot_node(snap, key, start) }
             else { r#"{"error":"no_snapshot"}"# }
         } else { node(key) }
         return tool_result(id, data, data.starts_with("{\"error\""))

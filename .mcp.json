@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "blood-lean": {
+      "type": "stdio",
+      "command": "./.build/blood-lean",
+      "args": ["mcp"]
+    }
+  }
+}

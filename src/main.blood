@@ -53,13 +53,16 @@ priv fn dispatch(args: Vec<str>) -> Reply
         if args[0] == "emit" { return emit_program(input) }
         return arith(input, args[0] == "plan")
     }
-    if args.len() >= 3 && (args[0] == "replay" || args[0] == "verify") {
-        let roots = args.slice(2, args.len())
+    if (args.len() >= 3 && (args[0] == "replay" || args[0] == "verify")) ||
+       (args.len() >= 4 && args[0] == "pack") {
+        let pack = args[0] == "pack"
+        if pack && !args[2].ends_with(".ndjson") { return problem("cli", "expected_ndjson", args[2]) }
+        let roots = args.slice(if pack { 3 } else { 2 }, args.len())
         for name in roots {
             if !is_name(name) { return problem("cli", "bad_target", name) }
         }
         if args[0] == "replay" { return replay(args[1], roots) }
-        return verify(args[1], roots)
+        return verify(args[1], roots, if pack { args[2].clone() } else { "" })
     }
     problem("cli", "usage", "graph root")
 }
@@ -91,7 +94,7 @@ priv fn cli(args: Vec<str>) -> u8
         }
         let .Some(snap) = snapshot else { return 2 }
         let offset = if args.len() == 4 { std.num.parse_u64(args[3]) ?? std.u64.MAX } else { 0u64 }
-        let page = decl_page(snap, args[2], offset)
+        let page = snapshot_node(snap, args[2], offset)
         page.push("\n")
         std.sys.Stdio.write_out(page)?
         return if page.starts_with("{\"error") { 2 } else { 0 }

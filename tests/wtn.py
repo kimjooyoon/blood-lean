@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from smoke import ROOT, call
+from smoke import BIN, ROOT, call
 
 STORE = ROOT / ".build/wtn"
 EXPORT = ROOT / ".lake/build/bin/blood-lean-export"
@@ -29,26 +29,25 @@ def version_key():
     return h.hexdigest()
 
 
-def prepare(source, target, tools):
-    data = source.read_bytes()
+def prepare(source, data, roots, tools):
     mod = source.stem
     snapshot = STORE / f"{mod}.ndjson"
     stamp = STORE / f"{mod}.json"
     env = dict(os.environ)
     env.pop("LEAN_PATH", None)
-    key = [digest(data), tools, target, "warningAsError=true"]
-    if stamp.exists() and snapshot.exists():
+    env["BLOOD_LEAN_EXPORT"] = str(EXPORT)
+    key = [digest(data), tools, roots, "pack-v1"]
+    if stamp.exists() and snapshot.exists() and snapshot.stat().st_size <= 32 * 1024 * 1024:
         if stamp.read_text() == json.dumps([key, digest(snapshot.read_bytes())]):
             return snapshot, True
     with tempfile.TemporaryDirectory(dir=STORE) as tmp:
         path = Path(tmp)/source.name
         path.write_bytes(data)
-        subprocess.run(["lean", "-DwarningAsError=true", "-R", tmp, "-o", path.with_suffix(".olean"), path],
-                       check=True, cwd=ROOT, env=env, timeout=120)
         out = path.with_suffix(".ndjson")
-        with out.open("wb") as f:
-            subprocess.run([EXPORT, mod, target], cwd=ROOT, env=dict(env, LEAN_PATH=tmp),
-                           stdout=f, check=True, timeout=120)
+        proc = subprocess.run([BIN, "pack", path, out, *roots], cwd=ROOT, env=env, timeout=250,
+                              capture_output=True, text=True)
+        if proc.returncode or json.loads(proc.stdout)["status"] != "verified":
+            raise RuntimeError((proc.stdout[:512], proc.stderr[:512]))
         if out.stat().st_size > 32 * 1024 * 1024:
             raise ValueError("snapshot_limit")
         check = path.with_suffix(".json")
@@ -59,11 +58,16 @@ def prepare(source, target, tools):
 
 
 def test_wtn(source, target, tools):
-    snapshot, hit = prepare(source, target, tools)
+    data = source.read_bytes()
+    names = [line.split()[1] for line in data.decode().splitlines() if line.startswith("theorem ")]
+    roots = [f"{source.stem}.{name}" for name in names]
+    if target not in roots or len(roots) != len(set(roots)):
+        raise ValueError("root_inventory")
+    snapshot, hit = prepare(source, data, roots, tools)
     start = time.perf_counter_ns()
-    accepted = call("replay", snapshot, target)
+    accepted = call("replay", snapshot, *roots)
     elapsed = time.perf_counter_ns() - start
-    assert accepted["status"] == "verified" and accepted["roots"] == [target]
+    assert accepted["status"] == "verified" and accepted["roots"] == roots
     names, start = [], 0
     while start is not None:
         page = call("edges", snapshot, target, str(start))
@@ -76,9 +80,9 @@ def test_wtn(source, target, tools):
         row = json.loads(last)
         row["thm"]["value"] = row["thm"]["type"]
         bad.write_bytes(data+b"\n"+json.dumps(row, separators=(",", ":")).encode()+b"\n")
-        rejected = call("replay", bad, target, status=1)
-        assert rejected["status"] == "rejected" and target in rejected["detail"], rejected
-    return dict(root=target, export_cache_hit=hit, bytes=snapshot.stat().st_size, checked=accepted["checked"],
+        rejected = call("replay", bad, *roots, status=1)
+        assert rejected["status"] == "rejected" and rejected["code"] == "TypeMismatch", rejected
+    return dict(inspect=target, roots=len(roots), export_cache_hit=hit, bytes=snapshot.stat().st_size, checked=accepted["checked"],
                 replay_ns=elapsed, edges=len(names), mutant=rejected["code"])
 
 

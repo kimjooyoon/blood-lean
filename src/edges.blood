@@ -4,6 +4,8 @@ namespace blood_lean
 struct EdgePage {
     node: str,
     kind: str,
+    type_expr: str,
+    value_expr: Option<str>,
     edges: Vec<str>,
     total: u64,
     next: Option<u64>,
@@ -43,7 +45,9 @@ priv fn decl_page(snapshot: Snapshot, root: str, start: u64) -> str {
     let d = snapshot.env.decls[j]
     let edges = Vec.new<str>()
     refs(snapshot.env, d.type_expr, "type", mut edges)
+    let value: Option<str> = .None
     if d.kind == leaner.DECL_THM || d.kind == leaner.DECL_DEF || d.kind == leaner.DECL_OPAQUE {
+        value = .Some(expr_link(d.value_expr))
         refs(snapshot.env, d.value_expr, "value", mut edges)
     }
     let kind = if d.kind == leaner.DECL_THM { "theorem" }
@@ -61,7 +65,81 @@ priv fn decl_page(snapshot: Snapshot, root: str, start: u64) -> str {
         end += 1
     }
     if end == start && start < edges.len() { return r#"{"error":"edge_limit"}"# }
-    let page = EdgePage { node: root.clone(), kind, total: edges.len(), edges: edges.slice(start, end),
+    let page = EdgePage { node: root.clone(), kind, type_expr: expr_link(d.type_expr), value_expr: value,
+                          total: edges.len(), edges: edges.slice(start, end),
                           next: if end == edges.len() { .None } else { .Some(end) } }
     std.json.encode(page)
+}
+
+@derive(std.Json)
+struct Term {
+    kind: str,
+    @std.Json(omit_empty) name: str = "",
+    @std.Json(omit_empty) index: Option<u64> = .None,
+    @std.Json(omit_empty) args: Vec<str> = [],
+}
+
+priv fn expr_link(id: u32) -> str {
+    "expr/${leaner.expr_index(id.to_u64())}"
+}
+
+priv fn level_node(env: leaner.Env, i: u64) -> str {
+    if i >= env.base_levels.len() { return r#"{"error":"level_id"}"# }
+    let u = env.base_levels[i]
+    let t = if u.tag == leaner.LVL_ZERO { Term { kind: "zero" } }
+        else if u.tag == leaner.LVL_PARAM { Term { kind: "param", name: env.name_to_str(u.a) } }
+        else if u.tag == leaner.LVL_SUCC { Term { kind: "succ", args: ["level/${u.a}"] } }
+        else { Term { kind: if u.tag == leaner.LVL_IMAX { "imax" } else { "max" },
+                      args: ["level/${u.a}", "level/${u.b}"] } }
+    std.json.encode(t)
+}
+
+priv fn expression_node(env: leaner.Env, i: u64) -> str {
+    if i >= env.base_exprs.len() { return r#"{"error":"expr_id"}"# }
+    let e = env.base_exprs[i]
+    let t = if e.tag == leaner.EXPR_APP {
+        Term { kind: "app", args: [expr_link(e.a), expr_link(e.b)] }
+    } else if e.tag == leaner.EXPR_LAM || e.tag == leaner.EXPR_FORALL {
+        Term { kind: if e.tag == leaner.EXPR_LAM { "lam" } else { "forall" },
+               name: env.name_to_str(e.a), args: [expr_link(e.b), expr_link(e.c)] }
+    } else if e.tag == leaner.EXPR_LET {
+        Term { kind: "let", name: env.name_to_str(e.a),
+               args: [expr_link(e.b), expr_link(e.c), expr_link(e.d)] }
+    } else if e.tag == leaner.EXPR_CONST {
+        if e.c > 24 { return r#"{"error":"level_limit"}"# }
+        let args = Vec.new<str>()
+        for j in 0..e.c.to_u64() {
+            let level = env.base_us_pool[e.b.to_u64() + j]
+            args.push("level/$level")
+        }
+        Term { kind: "const", name: env.name_to_str(e.a), args: move args }
+    } else if e.tag == leaner.EXPR_BVAR {
+        Term { kind: "bvar", index: .Some(e.a.to_u64()) }
+    } else if e.tag == leaner.EXPR_PROJ {
+        Term { kind: "proj", name: env.name_to_str(e.a), index: .Some(e.b.to_u64()), args: [expr_link(e.c)] }
+    } else if e.tag == leaner.EXPR_SORT {
+        Term { kind: "sort", args: ["level/${e.a}"] }
+    } else if e.tag == leaner.EXPR_LIT_NAT_SMALL {
+        Term { kind: "nat", name: "${leaner.unpack_u64(e.a, e.b)}" }
+    } else if e.tag == leaner.EXPR_LIT_NAT_BIG {
+        Term { kind: "bigNat", index: .Some(env.base_big_nats[e.a.to_u64()].bit_len()) }
+    } else {
+        Term { kind: if e.tag == leaner.EXPR_LIT_STR { "str" } else { "bytes" },
+               index: .Some(env.base_lit_strs[e.a.to_u64()].len()) }
+    }
+    std.json.encode(t)
+}
+
+priv fn snapshot_node(snapshot: Snapshot, key: str, offset: u64) -> str {
+    let page = if key.starts_with("expr/") {
+        expression_node(snapshot.env, std.num.parse_u64(key[5..]) ?? std.u64.MAX)
+    } else if key.starts_with("level/") {
+        level_node(snapshot.env, std.num.parse_u64(key[6..]) ?? std.u64.MAX)
+    } else if key.starts_with("decl/") {
+        decl_page(snapshot, key[5..], offset)
+    } else {
+        decl_page(snapshot, key, offset)
+    }
+    if page.len() > 1024 { return r#"{"error":"node_limit"}"# }
+    page
 }

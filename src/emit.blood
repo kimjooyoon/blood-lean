@@ -58,7 +58,12 @@ priv fn generate(p: Program) -> str fails { Unknown } {
 }
 
 priv fn emit_program(text: str) -> Reply {
-    let input = try { std.json.decode<Program>(text)? } catch {
+    let input = try {
+        if !valid_keys(std.json.Cursor.new(text), ["name", "le", "goal"])? {
+            return problem("emit", "schema", "graph emit")
+        }
+        std.json.decode<Program>(text)?
+    } catch {
         std.json.Bad { .. } => { return problem("emit", "schema", "graph emit") }
     }
     let source = try { generate(input)? } catch {

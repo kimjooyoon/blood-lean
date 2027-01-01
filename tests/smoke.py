@@ -24,6 +24,9 @@ def main():
     assert call("check", "-", data=goal+" := by sorry", status=2)["status"] == "unknown"
     assert call("replay", IDENTITY, "bl_identity")["checked"] == 1
     assert call("replay", IDENTITY, "bl_missing", status=1)["code"] == "missing_theorem"
+    decl = call("edges", IDENTITY, "bl_identity")
+    assert call("edges", IDENTITY, decl["type_expr"])["kind"] == "forall"
+    assert call("edges", IDENTITY, decl["value_expr"])["kind"] == "lam"
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / "invalid.ndjson"
         file.write_text(IDENTITY.read_text().replace('"value":6', '"value":0'))

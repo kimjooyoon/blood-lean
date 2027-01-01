@@ -45,6 +45,11 @@ priv fn open_snapshot(file: str) -> Snapshot
     let data = try { std.sys.Fs.read(file)? } catch {
         std.sys.IoError { .. } => { fail leaner.KernelError.make("IoError", file) }
     }
+    decode_snapshot(data)?
+}
+
+priv fn decode_snapshot(data: [u8]) -> Snapshot
+    needs { std.tasks.Tasks, leaner.Pages } fails { leaner.KernelError } {
     let env = leaner.parse_ndjson(data)?
     let cfg = leaner.CheckConfig.default()
     cfg.permitted_axioms = ["propext", "Classical.choice", "Quot.sound"]
@@ -126,7 +131,7 @@ priv fn run_tool(mut cmd: std.sys.Command, stage: str) -> Option<Reply> needs { 
     }
 }
 
-priv fn verify(file: str, roots: Vec<str>) -> Reply
+priv fn verify(file: str, roots: Vec<str>, save: str) -> Reply
     needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
     let base = std.path.file_name(file) ?? ""
     if !base.ends_with(".lean") { return problem("cli", "expected_source", file) }
@@ -159,5 +164,28 @@ priv fn verify(file: str, roots: Vec<str>) -> Reply
     cmd.env = .Some(move vars)
     cmd.stdout = .File { path: dest.clone() }
     if run_tool(mut cmd, "export") is .Some(error) { return error }
-    replay(dest, roots)
+    if save.is_empty() { return replay(dest, roots) }
+    let data = try { std.sys.Fs.read(dest)? } catch {
+        std.sys.IoError { .. } => { return problem("export", "read", dest) }
+    }
+    let snapshot = try { decode_snapshot(data)? } catch {
+        e => { return kernel_problem(e) }
+    }
+    let r = attest(snapshot, roots)
+    if r.status != "verified" { return r }
+    let fd = try { std.sys.Fs.open(save, .CreateNew)? } catch {
+        std.sys.IoError { .. } => { return problem("pack", "create_new", save) }
+    }
+    try {
+        std.sys.Fs.write_all(fd, data)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Fs.close_quiet(move fd)
+            return problem("pack", "write", save)
+        }
+    }
+    try { std.sys.Fs.close(move fd)? } catch {
+        std.sys.IoError { .. } => { return problem("pack", "close", save) }
+    }
+    r
 }
