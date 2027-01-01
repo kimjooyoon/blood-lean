@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "revision": "094050eac13637cbf3271c4721e3187072759ebb",
-  "baseline": "60b6ba3681518114ab3d041774683ef4d855e3b4",
-  "src_sha256": "bcbb0f20e23fac8f8842fa17f646c95488aaaba610ad1726b260b7f489aa5160",
+  "revision": "3ea977b605f1eac6f05cdfe3e0f30b6605d5379f",
+  "baseline": "e33c5be93310a033d8e71747c8b2e81e8b330b09",
+  "src_sha256": "1c4a3ca25132448a341a15fd31e6394e99218ff6c7b8664da96835e6e92b1ed1",
   "source": {
     "bench/frames/Makefile": "8b0b146f714b9ee81170ffcc7285d73dd4e1f04e007311aacf18663512d4cb03",
     "bench/frames/compare.blood": "c0d24a1b3e2f86ce294910b190a8785fec8f6511ff9c746db994c906bb03aaf6",
@@ -29,13 +29,13 @@
     ]
   },
   "agent": {
-    "reachable": 62,
+    "reachable": 65,
     "max_bytes": 744,
     "frames": 512,
     "spines": 581,
     "cli_mcp_disagreements": 0
   },
-  "scope": "Separate audit build. Same branch reduction rules on both sides. Full validation first. Then check each declaration in order within each fixed range with each engine. No work stealing. All test environments accepted. Repeated trials overlap. Independent Lean rejection tests in bench/semantics.json and bench/blocks.json.",
+  "scope": "Separate audit build. Same branch rules, manifest and binder scopes on both sides. Full validation first. Then check each declaration in order within each fixed range with each engine. No work stealing. All test environments accepted. Repeated trials overlap. Independent Lean rejection tests in bench/semantics.json and bench/blocks.json.",
   "scalar": [
     "same kernel with separate state",
     "one word at a time and at least 16 slots per nonempty closure list",

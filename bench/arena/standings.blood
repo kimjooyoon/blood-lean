@@ -1,0 +1,175 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct ArenaStanding {
+    checker: str,
+    false_accept: u64 = 0,
+    false_reject: u64 = 0,
+    declines: u64 = 0,
+    instructions: u64 = 0,
+    max_rss: u64 = 0,
+}
+
+@derive(std.Json)
+struct ArenaCase {
+    name: str,
+    size: u64,
+    sha256: str,
+}
+
+@derive(std.Json)
+struct ArenaBoard {
+    source: str = "https://arena.lean-lang.org/results.json",
+    results_sha256: str,
+    revision: str,
+    timestamp: str,
+    checkers: u64,
+    good: u64 = 0,
+    bad: u64 = 0,
+    either: u64 = 0,
+    matched_good: u64 = 0,
+    matched_bad: u64 = 0,
+    changed: u64 = 0,
+    missing: Vec<ArenaCase> = [],
+    leader: ArenaStanding,
+    ours: Option<ArenaStanding> = .None,
+    instructions_per_second: u64 = 6000000000,
+    command: str = "make -s -f bench/arena/Makefile standings",
+    controls: str = "make -s -f bench/arena/Makefile controls",
+}
+
+priv fn ahead(x: ArenaStanding, y: ArenaStanding) -> bool {
+    if x.false_accept != y.false_accept { return x.false_accept < y.false_accept }
+    if x.false_reject != y.false_reject { return x.false_reject < y.false_reject }
+    if x.instructions != y.instructions {
+        return x.instructions != 0 && (y.instructions == 0 || x.instructions < y.instructions)
+    }
+    x.declines < y.declines
+}
+
+pub fn arena_standings(file: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let archive = ".build/arena-2027-01-01"
+    let local = Set.new<str>()
+    for line in std.sys.Fs.read_text("$archive/list")?.lines() {
+        ensure(line.ends_with(".ndjson") && (line.starts_with("good/") || line.starts_with("bad/")) &&
+               !line.contains("..") && local.insert(line.clone()), "local_list")?
+    }
+    let data = std.sys.Fs.read_regular_bounded_nofollow(file, 67108864)?
+    std.json.encode(score_matrix(data.view_of(), archive, local)?)
+}
+
+priv fn score_matrix(data: [u8], archive: str, local: Set<str>) -> ArenaBoard
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let stream = std.json.Cursor.new(data)
+    let .Some(doc) = stream.next_doc()? else { fail Failure { label: "no_results" } }
+    ensure(!stream.next_doc()?.is_some(), "one_result")?
+    let meta = doc.field("meta")?
+    let people = doc.field("checkers")?
+    let ids = Map.new<str,u64>()
+    let scores = Vec.new<ArenaStanding>()
+    loop {
+        let .Some(row) = people.next_elem()? else { break }
+        let name = row.field("name")?.as_str()?
+        ensure(!name.is_empty() && !ids.contains(name), "duplicate_checker")?
+        let _ = ids.insert(name.clone(), scores.len())
+        scores.push(ArenaStanding { checker:move name })
+    }
+    ensure(!scores.is_empty(), "checkers")?
+    let out = ArenaBoard { results_sha256:hex32(std.crypto.sha256(data)),
+        revision:meta.field("git_revision")?.as_str()?, timestamp:meta.field("timestamp")?.as_str()?,
+        checkers:scores.len(), leader:ArenaStanding { checker:"" } }
+    let targets = Map.new<str,u64>()
+    let labels = Vec.new<str>()
+    let tests = doc.field("tests")?
+    loop {
+        let .Some(sample) = tests.next_elem()? else { break }
+        let name = sample.field("name")?.as_str()?
+        let label = sample.field("outcome")?.as_str()?
+        ensure(!name.is_empty() && !targets.contains(name), "duplicate_test")?
+        if name == "mathlib" { ensure(label == "accept", "mathlib_outcome")? }
+        let _ = targets.insert(name.clone(), labels.len())
+        labels.push(label.clone())
+        if label == "either" { out.either += 1; continue }
+        ensure(label == "accept" || label == "reject", "outcome")?
+        let accept = label == "accept"
+        if accept { out.good += 1 } else { out.bad += 1 }
+        let key = if accept { "good/$name.ndjson" } else { "bad/$name.ndjson" }
+        let sha = sample.field("sha256")?.as_str()?
+        if !local.contains(key) {
+            out.missing.push(ArenaCase { name:move name, sha256:move sha, size:sample.field("size")?.as_u64()? })
+        } else if file_key("$archive/$key")? != sha { out.changed += 1 }
+        else if accept { out.matched_good += 1 } else { out.matched_bad += 1 }
+    }
+    ensure(targets.contains("mathlib"), "mathlib")?
+    let seen = Set.new<u64>()
+    let rows = doc.field("results")?
+    loop {
+        let .Some(item) = rows.next_elem()? else { break }
+        let sample = item.field("test")?.as_str()?
+        let .Some(i) = ids.lookup(item.field("checker")?.as_str()?) else { fail Failure { label:"unknown_checker" } }
+        let .Some(j) = targets.lookup(sample) else { fail Failure { label:"unknown_test" } }
+        ensure(seen.insert(i * labels.len() + j), "duplicate_verdict")?
+        let status = item.field("status")?.as_str()?
+        if status == "accepted" {
+            if labels[j] == "reject" { scores[i].false_accept += 1 }
+            if sample == "mathlib" {
+                scores[i].instructions = item.field("instructions")?.as_u64()?
+                scores[i].max_rss = item.field("max_rss")?.as_u64()?
+            }
+        } else if status == "rejected" {
+            if labels[j] == "accept" { scores[i].false_reject += 1 }
+        } else {
+            ensure(status == "declined" || status == "error" || status == "timeout", "verdict")?
+            scores[i].declines += 1
+        }
+    }
+    ensure(seen.len() == ids.len() * labels.len(), "incomplete_matrix")?
+    let best = 0u64
+    for i in 1..scores.len() { if ahead(scores[i], scores[best]) { best = i } }
+    if ids.lookup("blood-lean") is .Some(i) { out.ours = .Some(scores[i].clone()) }
+    out.leader = scores[best].clone()
+    out
+}
+
+pub fn arena_controls() -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let order: Vec<ArenaStanding> = [
+        ArenaStanding { checker:"clean", instructions:9 },
+        ArenaStanding { checker:"decline", instructions:9, declines:1 },
+        ArenaStanding { checker:"slow", instructions:10 },
+        ArenaStanding { checker:"missing" },
+        ArenaStanding { checker:"incomplete", false_reject:1, instructions:1 },
+        ArenaStanding { checker:"unsound", false_accept:1, instructions:1 },
+    ]
+    for i in 0..order.len() {
+        for j in 0..order.len() { ensure(ahead(order[i], order[j]) == (i < j), "priority")? }
+    }
+    let fixture = r#"{"meta":{"git_revision":"sample","timestamp":"sample"},"checkers":[{"name":"blood-lean"}],"tests":[{"name":"mathlib","outcome":"accept","sha256":"a","size":1},{"name":"b","outcome":"reject","sha256":"b","size":1},{"name":"c","outcome":"either"}],"results":[{"checker":"blood-lean","test":"mathlib","status":"rejected"},{"checker":"blood-lean","test":"b","status":"accepted"},{"checker":"blood-lean","test":"c","status":"timeout"}]}"#
+    let files = Set.new<str>()
+    let score = score_matrix(fixture, "", files)?
+    let .Some(ours) = score.ours else { fail Failure { label:"absent" } }
+    ensure(ours.false_accept == 1 && ours.false_reject == 1 && ours.declines == 1 &&
+           score.either == 1 && score.missing.len() == 2, "errors")?
+    let checks = [
+        ("\"test\":\"c\"", "\"test\":\"b\"", "duplicate_verdict"),
+        (r#",{"checker":"blood-lean","test":"c","status":"timeout"}"#, "", "incomplete_matrix"),
+        ("\"test\":\"c\"", "\"test\":\"d\"", "unknown_test"),
+        ("\"checker\":\"blood-lean\"", "\"checker\":\"other\"", "unknown_checker"),
+        ("\"timeout\"", "\"unknown\"", "verdict"),
+        ("\"either\"", "\"maybe\"", "outcome"),
+        ("\"accept\"", "\"either\"", "mathlib_outcome"),
+        ("]}", "]} {}", "one_result"),
+    ]
+    for (key, change, expected) in checks {
+        let ok = try {
+            let _ = score_matrix(fixture.replace(key, change), "", files)?
+            false
+        } catch {
+            Failure { label } => label == expected,
+            _ => ?,
+        }
+        ensure(ok, expected)?
+    }
+    "{\"order\":${order.len()*order.len()},\"matrix\":1,\"invalid\":${checks.len()}}"
+}

@@ -1,0 +1,19 @@
+namespace blood_lean.standings
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        try {
+            let data = if args[0] == "--controls" { blood_lean.arena_controls()? }
+                       else { blood_lean.arena_standings(args[0])? }
+            std.sys.Stdio.write_out("$data\n")?
+            return 0
+        } catch {
+            blood_lean.Failure { label } => { std.sys.Stdio.eprintln(label) },
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("invalid_result") },
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("io") },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("encoding") },
+        }
+    }
+    1
+}
