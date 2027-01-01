@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "revision": "d08e3e9a2551388d011edca690562470e464397d",
-  "src_sha256": "c73cd8e7a57ee964b728b6e05e98205a266487d2b614f08f524f72aa423def64",
+  "revision": "8ef43490bde82ccf93b6b080050a19a3f76a841b",
+  "src_sha256": "638e194d54b8a073a93445b904150fc80a225e344ee8805563a4ad68c9b11bf0",
   "lean": "4.34.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
   "cpu": "Apple M4",
@@ -26,39 +26,39 @@
   },
   "samples": {
     "steps": {
-      "wall_s": [0.19,0.19,0.19,0.19,0.2],
-      "peak_rss_bytes": [49594368,49774592,50233344,49741824,50774016],
+      "wall_s": [0.18,0.18,0.18,0.18,0.18],
+      "peak_rss_bytes": [49856512,49840128,49971200,49692672,49807360],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Steps.lean steps",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 6.39,
-        "peak_rss_bytes": 906625024
+        "wall_s": 4.95,
+        "peak_rss_bytes": 906575872
       }
     },
     "golden": {
-      "wall_s": [0.12,0.12,0.12,0.12,0.12],
-      "peak_rss_bytes": [52199424,52166656,52166656,52068352,51724288],
+      "wall_s": [0.11,0.11,0.11,0.11,0.11],
+      "peak_rss_bytes": [51838976,51855360,52166656,51838976,51855360],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Golden.lean golden",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 6.68,
-        "peak_rss_bytes": 1600798720
+        "wall_s": 5.78,
+        "peak_rss_bytes": 1600749568
       }
     },
     "surface": {
-      "wall_s": [0.47,0.48,0.46,0.48,0.46],
-      "peak_rss_bytes": [58654720,60489728,60145664,58982400,60489728],
+      "wall_s": [0.44,0.45,0.44,0.44,0.44],
+      "peak_rss_bytes": [57966592,60768256,58130432,59736064,59670528],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Surface.lean surface",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 12.79,
-        "peak_rss_bytes": 1359446016
+        "wall_s": 11.88,
+        "peak_rss_bytes": 1357299712
       }
     }
   },
@@ -160,12 +160,12 @@
     "scope": "same input and fresh process, byte-identical JSON checks, no make overhead",
     "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
     "default": {
-      "wall_s": [0.54,0.55,0.54,0.54,0.53],
-      "peak_rss_bytes": [105349120,106414080,107675648,106135552,106184704]
+      "wall_s": [0.51,0.52,0.54,0.51,0.51],
+      "peak_rss_bytes": [105955328,106053632,107495424,106217472,104906752]
     },
     "compact": {
-      "wall_s": [0.39,0.39,0.39,0.39,0.39],
-      "peak_rss_bytes": [60489728,58064896,58179584,60669952,58753024]
+      "wall_s": [0.37,0.37,0.39,0.37,0.37],
+      "peak_rss_bytes": [60522496,59621376,60456960,59408384,60047360]
     }
   },
   "memo_comparison": {
@@ -415,12 +415,12 @@
       "cache": "Lean data prepared once, fresh Blood comparison of pinned ordered kinds and parents with inventory and irredundancy checks",
       "rounds": 5,
       "wall_s": [0.01,0.01,0.01,0.01,0.01],
-      "peak_rss_bytes": [3031040,3031040,3031040,3031040,3031040],
+      "peak_rss_bytes": [3014656,3014656,3014656,3014656,3014656],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/fixtures/categories.ndjson categories",
         "rounds": 1,
         "same_digests": true,
-        "wall_s": 2.5,
+        "wall_s": 1.3,
         "peak_rss_bytes": 399409152
       }
     },
@@ -701,20 +701,20 @@
     "samples": {
       "semantics": {
         "data": "bench/semantics.json (first three samples)",
-        "wall_s": [1.38,1.36,1.35],
-        "peak_rss_bytes": [71417856,71368704,71417856],
+        "wall_s": [1.32,1.32,1.32],
+        "peak_rss_bytes": [71598080,71532544,71434240],
         "identical_runs": 3
       },
       "semantics-wtn": {
         "data": "bench/semantics.json",
-        "wall_s": [2.68,2.67,2.7],
-        "peak_rss_bytes": [72613888,74776576,72613888],
+        "wall_s": [2.48,2.48,2.49],
+        "peak_rss_bytes": [72663040,72859648,72761344],
         "identical_runs": 3
       },
       "contexts": {
         "data": "bench/contexts.json",
-        "wall_s": [5.17,5.19,5.12],
-        "peak_rss_bytes": [113885184,113000448,109510656],
+        "wall_s": [5.13,5.22,5.31],
+        "peak_rss_bytes": [109068288,117161984,109674496],
         "identical_runs": 3
       }
     }
@@ -755,13 +755,13 @@
     "timing": "/usr/bin/time -l make -s {target}, fresh oracle and fresh parser per trial, cached exports, macOS",
     "timings": {
       "blocks": {
-        "wall_s": [0.16,0.16,0.17],
-        "peak_rss_bytes": [39534592,39616512,39583744],
+        "wall_s": [0.16,0.16,0.16],
+        "peak_rss_bytes": [39600128,39616512,39583744],
         "identical_runs": 3
       },
       "blocks-wtn": {
-        "wall_s": [6.73,7.01,6.97],
-        "peak_rss_bytes": [119406592,120995840,120700928],
+        "wall_s": [6.71,6.69,6.58],
+        "peak_rss_bytes": [117342208,115539968,113442816],
         "identical_runs": 3
       }
     },
@@ -842,8 +842,8 @@
     "trials": 1280,
     "corpora": 5,
     "cached": "tools and exports",
-    "wall_s": 10.6,
-    "peak_rss_bytes": 268386304,
+    "wall_s": 10.38,
+    "peak_rss_bytes": 267665408,
     "builds_agree": [
       "--release --opt 1",
       "--release --opt 3 --lto full"
