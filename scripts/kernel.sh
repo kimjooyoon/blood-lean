@@ -16,16 +16,29 @@ for f in "$stage"/upstream/src/*.blood; do
     cp "$f" "$stage/lib/src/"
 done
 sed '/entry:/d' "$stage/upstream/package.blood" > "$stage/lib/package.blood"
-pristine=0
-if test -d vendor/leaner && diff -qr vendor/leaner "$stage/lib" >/dev/null; then
-    pristine=1
+fingerprint_leaner() (
+    cd "$1"
+    export LC_ALL=C
+    shasum -a 256 LICENSE package.blood src/*.blood | shasum -a 256 | cut -d ' ' -f 1
+)
+upgrade=0
+if test -d vendor/leaner; then
+    current=$(fingerprint_leaner vendor/leaner)
+    prior=2388728a99eacab29d36e1568d320601654112a27a470c18c2207a73a95bcc3b
+    if test "$current" = "$prior" || test "$current" = "$(fingerprint_leaner "$stage/lib")" ||
+        { test -f vendor/.leaner-sha && test "$current" = "$(cat vendor/.leaner-sha)"; }; then
+        upgrade=1
+    fi
 fi
 patch -s -f -F0 -d "$stage/lib" -p1 < scripts/arm64.patch
 cp scripts/lanes.blood "$stage/lib/src/"
-if test "$pristine" = 1; then
+if test "$upgrade" = 1; then
     for name in check hc regions lanes; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
-elif test -e vendor/leaner; then
+fi
+if test -e vendor/leaner; then
     diff -r vendor/leaner "$stage/lib"
 else
     mv "$stage/lib" vendor/leaner
 fi
+fingerprint_leaner vendor/leaner > "$stage/sha"
+mv "$stage/sha" vendor/.leaner-sha

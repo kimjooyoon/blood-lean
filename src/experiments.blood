@@ -148,8 +148,8 @@ priv fn smoke(tmp: str)
 priv fn experiment(args: Vec<str>, tmp: str) -> str
     needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
-    if args.len() == 2 && (args[0] == "gate" || args[0] == "agent-gate") {
-        return benchmark_gate(args[1], args[0] == "agent-gate")?
+    if args.len() == 2 && (args[0] == "gate" || args[0] == "agent-gate" || args[0] == "report") {
+        return benchmark_gate(args[1], args[0])?
     }
     if args.len() == 2 && args[0] == "hot" { return std.json.encode(hotspots(args[1])?) }
     if args.len() >= 5 && args[0] == "profile" {

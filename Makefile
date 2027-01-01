@@ -5,11 +5,11 @@ KERNEL := vendor/leaner/package.blood
 EXPORT := .lake/build/bin/blood-lean-export
 REF := .lake/build/bin/kernel-ref
 LAKE := lake-manifest.json lakefile.toml lean-toolchain
-SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood
-FLAGS := --release --opt 3 --offline
+SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Makefile
+FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate dist
+.PHONY: all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -56,6 +56,9 @@ bench: $(LAB)
 kernel-bench: $(LAB) $(EXPORT) $(REF)
 	$(LAB) kernel > .build/kernel.json
 	cp .build/kernel.json bench/kernel.json
+
+report: $(LAB)
+	$(LAB) report bench/kernel.json
 
 agent-gate: kernel-bench
 	$(LAB) agent-gate .build/kernel.json

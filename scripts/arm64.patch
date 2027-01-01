@@ -42,6 +42,11 @@
 @@ -352 +354 @@
 -@inline(never)
 +@inline(always)
+@@ -757,0 +760 @@
++    let cache = hc_table(env.decls.len() * 2, 65_536)
+@@ -759 +762 @@
+-        reads, nodes: at_least(reads, least), slots, atoms, opened, uses: 65_536, fields: 65_536, tab, ltab,
++        reads, nodes: at_least(reads, least), slots, atoms, opened, uses: cache, fields: cache, tab, ltab,
 --- a/src/regions.blood
 +++ b/src/regions.blood
 @@ -686,2 +686 @@
