@@ -1,0 +1,25 @@
+--- a/src/conformance.blood
++++ b/src/conformance.blood
+@@ -34,4 +34,12 @@
+     needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } {
+-    if args.len() != 1 { return 2 }
+-    let result = try { judge_env(args[0], true, false)? } catch {
++    let limit = 2u64
++    if args.len() == 3 && args[1] == "--workers" {
++        limit = match args[2] {
++            "2" => 2,
++            "4" => 4,
++            "8" => 8,
++            _ => { return 2 },
++        }
++    } else if args.len() != 1 { return 2 }
++    let result = try { judge_env(args[0], true, false, "", limit)? } catch {
+         std.sys.IoError { .. } | std.Malformed { .. } | Failure { .. } => { return 2 },
+@@ -76,2 +84,2 @@
+-priv fn judge_env(file: str, arena: bool, serial: bool, names: str = "") -> EnvResult
++priv fn judge_env(file: str, arena: bool, serial: bool, names: str = "", limit: u64 = 8) -> EnvResult
+     needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, std.Malformed, Failure } {
+@@ -80,2 +88,3 @@
+         let workers = if serial { 1u64 } else { worker_count(env) }
++        if arena && env.base_exprs.len() > 4_194_304 { workers = std.num.min(workers, limit) }
+         let cfg = policy(workers)

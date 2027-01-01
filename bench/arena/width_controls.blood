@@ -1,0 +1,112 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct WidthEvidence {
+    official: bool = false,
+    library: str = "Init",
+    reference: str = "Lean.Kernel.Environment.addDeclCore",
+    source_sha256: str,
+    policy_sha256: str,
+    input_sha256: str,
+    declarations: u64,
+    theorems: u64,
+    expressions: u64,
+    builds: Vec<str>,
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    mutation: str = "thm.value := thm.type",
+    order: str = "first,middle,last",
+    mismatch_sha256: Vec<str> = [],
+}
+
+priv fn width_verdicts(file: str, want: u8, mut study: WidthEvidence)
+    needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    for build in study.builds {
+        if build == "lean" {
+            let output = invoke(REF, ["--environment", file.clone()], want)?
+            if want == 0 {
+                let native = std.json.decode<NativeCount>(output)?
+                ensure(native.checked == study.declarations && native.theorems == study.theorems, "width_reference")?
+            }
+        } else if build == "native8" {
+            let _ = invoke(arena_exe("blood-lean")?, [file.clone()], want)?
+        } else if build == "default" {
+            let _ = invoke(WIDTH_EXE, [file.clone()], want)?
+        } else {
+            ensure(build == "pgo2" || build == "pgo4" || build == "pgo8", "width_cap")?
+            let _ = invoke(WIDTH_EXE, [file.clone(), "--workers", build[3..].clone()], want)?
+        }
+        if want == 0 { study.accepted += 1 } else { study.rejected += 1 }
+    }
+}
+
+pub fn width_controls(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let file = "$tmp/Init.ndjson"
+    let meta = "$tmp/Init.json"
+    let cmd = std.sys.command("/usr/bin/env")
+    cmd.args = ["-u","LEAN_PATH",EXPORTER,"--library","Init",meta.clone()]
+    cmd.stdout = .File { path:file.clone() }
+    if run_tool(mut cmd, "width_export") is .Some(err) { fail Failure { label:err.detail } }
+    let info = std.json.decode<LibraryBatch>(std.sys.Fs.read_text(meta)?)?
+    let original = file_key(file)?
+    ensure(info.owner == "Init" && info.roots == 45589 && original ==
+        "5d4c4fd8bd5eb70d37de60733dda89261fa0644864e0d9b76fe6fde756df318b", "width_export")?
+    let pass = std.json.decode<FreshPass>(invoke(".build/blood-lean-phases", ["--pass","parse",file.clone()], 0)?)?
+    ensure(pass.declarations == info.checked && pass.workers == 8 && pass.expressions > 4_194_304, "width_threshold ${pass.expressions}")?
+    let study = WidthEvidence { source_sha256:source_key()?, policy_sha256:file_key("bench/width/policy.patch")?,
+        input_sha256:original.clone(), declarations:info.checked, theorems:info.theorems, expressions:pass.expressions,
+        builds:["lean","native8","default","pgo8","pgo4","pgo2"] }
+    let binary = file_key(WIDTH_EXE)?
+    let seen = Set.new<str>()
+    let _ = seen.insert(original.clone())
+    width_verdicts(file, 0, mut study)?
+    let dest = "$tmp/mutant.ndjson"
+    for k in 0..3 {
+        mutate(file, dest, k)?
+        let digest = file_key(dest)?
+        ensure(seen.insert(digest.clone()), "width_duplicate")?
+        width_verdicts(dest, 1, mut study)?
+        ensure(digest == file_key(dest)?, "width_mutant_changed")?
+        study.mismatch_sha256.push(move digest)
+        std.sys.Fs.remove(dest)?
+    }
+    ensure(study.accepted == 6 && study.rejected == 18 && file_key(file)? == original &&
+           binary == file_key(WIDTH_EXE)?, "width_controls")?
+    "${std.json.encode(study)}\n"
+}
+
+pub fn width_audit(tmp: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let source = "bench/width/replay.json"
+    let expected = std.sys.Fs.read_text("bench/width/arena.tsv")?
+    ensure(arena_width_table(source, "")? == expected, "width_table")?
+    let record = std.json.decode<WidthStudy>(std.sys.Fs.read_text(source)?)?
+    ensure(record.trials.len() == 3 && record.replay.added.len() == 2, "width_fixture")?
+    let file = "$tmp/record.json"
+    for i in 0..15 {
+        let x = record.clone()
+        if i == 0 { x.official = true }
+        if i == 1 { x.replay.local_correct -= 1 }
+        if i == 2 { x.replay.added[1].local = "decline" }
+        if i == 3 { x.order = "N" }
+        if i == 4 { x.training_sha256 = "changed" }
+        if i == 5 { x.harness_sha256 = "changed" }
+        if i == 6 { x.trials[1].pair.sha256 = "changed" }
+        if i == 7 { x.trials[0].four.sha256 = "changed" }
+        if i == 8 { x.trials[1].four.samples.exit[1] = 1 }
+        if i == 9 { x.trials[1].pair.trained.samples.exit = [0] }
+        if i == 10 { x.trials[0].eight.retired += 3 }
+        if i == 11 { x.trials[2].pair.native.wall_ns += 2 }
+        if i == 12 { x.trials[0].pair.trained.footprints[0] = 0 }
+        if i == 13 { x.trials[0] = record.trials[2].clone() }
+        if i == 14 { x.trials = [] }
+        std.sys.write_text(file, std.json.encode(x))?
+        let rejected = try { let _ = arena_width_table(file, "")?; false } catch {
+            Failure { .. } => true,
+            e => { fail e },
+        }
+        ensure(rejected, "width_audit $i")?
+    }
+    "{\"valid\":1,\"invalid\":15}\n"
+}

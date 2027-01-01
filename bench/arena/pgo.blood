@@ -41,9 +41,13 @@ priv fn new_profile(path: str, name: str) -> ProfileCost
     ProfileCost { exe:path.clone(), sha256:file_key(path)?, samples:MacSamples { checker:name.clone() } }
 }
 
-priv fn profile_round(mut row: ProfileCost, file: str)
+priv fn profile_round(mut row: ProfileCost, file: str, workers: str = "")
     needs { std.sys.Process } fails { std.sys.IoError, Failure } {
     let args: Vec<str> = [row.exe.clone(), file.clone()]
+    if !workers.is_empty() {
+        args.push("--workers")
+        args.push(workers.clone())
+    }
     let log = measured_run(mut row.samples, file, args)?
     ensure(case_status(row.samples.exit, 0) == "correct", "profile_exit")?
     row.footprints.push(read_counter(log, " peak memory footprint")?)

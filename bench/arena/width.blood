@@ -1,0 +1,130 @@
+namespace blood_lean
+
+const WIDTH_EXE: str = ".build/arena-width/kernel"
+const WIDTH_ORDER: str = "N84242N8284N"
+const WIDTH_TRAIN: str = "48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11"
+
+@derive(std.Json)
+struct WidthTrial {
+    pair: ProfilePair,
+    four: ProfileCost,
+    eight: ProfileCost,
+}
+
+@derive(std.Json)
+struct WidthStudy {
+    official: bool = false,
+    order: str = WIDTH_ORDER,
+    training: str = PGO_TRAIN,
+    training_sha256: str,
+    harness_sha256: str,
+    trials: Vec<WidthTrial>,
+    replay: MergedReplay,
+}
+
+priv fn width_key() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let sha = std.crypto.Sha256.new()
+    for f in ["width/Makefile", "width/policy.patch", "arena/mac.blood", "arena/pgo.blood",
+              "arena/replay.blood", "arena/replay.sh", "arena/width.blood", "arena/replay-input.sh"] {
+        let digest = file_key("bench/$f")?
+        sha.update("$f $digest\n")
+    }
+    hex32(sha.finish())
+}
+
+priv fn width_trial(file: str, task: ArenaCase, training: str) -> WidthTrial
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
+    let native = new_profile(arena_exe("blood-lean")?, "blood-lean")?
+    let two = new_profile(WIDTH_EXE, "blood-lean-width")?
+    let four = new_profile(WIDTH_EXE, "blood-lean-width-4")?
+    let eight = new_profile(WIDTH_EXE, "blood-lean-width-8")?
+    ensure(native.sha256 != two.sha256 && training == WIDTH_TRAIN && task.sha256 != training, "width_inputs")?
+    for i in 0..WIDTH_ORDER.len() {
+        match WIDTH_ORDER.byte(i) {
+            'N' => { profile_round(mut native, file)? },
+            '8' => { profile_round(mut eight, file, "8")? },
+            '4' => { profile_round(mut four, file, "4")? },
+            '2' => { profile_round(mut two, file)? },
+            _ => { fail Failure { label:"width_order" } },
+        }
+    }
+    profile_summary(mut native)?
+    profile_summary(mut two)?
+    profile_summary(mut four)?
+    profile_summary(mut eight)?
+    ensure(file_key(file)? == task.sha256, "width_changed")?
+    let retired_ratio = native.retired.to_f64()/two.retired.to_f64()
+    let wall_ratio = native.wall_ns.to_f64()/two.wall_ns.to_f64()
+    let pair = ProfilePair { input:task.name.clone(), sha256:task.sha256.clone(), native:move native,
+        trained:move two, retired_ratio, wall_ratio }
+    WidthTrial { pair:move pair, four:move four, eight:move eight }
+}
+
+priv fn width_report(move replay: MergedReplay, move trials: Vec<WidthTrial>, training: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure } {
+    ensure(!trials.is_empty() && training == WIDTH_TRAIN && training == file_key(PGO_TRAIN)?, "width_training")?
+    for t in trials {
+        let exe = replay.base.local_binary_sha256
+        ensure(t.pair.native.sha256 == file_key(arena_exe("blood-lean")?)? &&
+               t.pair.trained.sha256 == exe && t.four.sha256 == exe && t.eight.sha256 == exe, "width_build")?
+    }
+    let study = WidthStudy { training_sha256:training.clone(), harness_sha256:width_key()?,
+        trials:move trials, replay:move replay }
+    "${std.json.encode(study)}\n"
+}
+
+priv fn width_control(cost: ProfileCost, workers: str, sha: str) fails { Failure } {
+    let row = cost.clone()
+    summarize_profile(mut row)?
+    ensure(row.sha256 == sha && row.exe == WIDTH_EXE && row.samples.checker == "blood-lean-width-$workers" &&
+           std.json.encode(row) == std.json.encode(cost), "width_control")?
+}
+
+priv fn width_row(name: str, mode: str, row: ProfileCost, native: ProfileCost) -> str fails { Failure } {
+    ensure(row.retired < 10_000_000_000_000 && row.wall_ns < 10_000_000_000_000, "width_range")?
+    let work = row.retired * 1_000_000 / native.retired
+    let wall = row.wall_ns * 1_000_000 / native.wall_ns
+    "$name\t$mode\t${row.retired}\t${row.wall_ns}\t${row.max_rss_bytes}\t${row.peak_bytes}\t$work\t$wall\n"
+}
+
+pub fn arena_width_table(file: str, suite: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let data = std.sys.Fs.read_regular_bounded_nofollow(file, 65536)?
+    let study = std.json.decode<WidthStudy>(std.text.from_utf8_lossy(data.view_of()))?
+    ensure(!study.official && study.order == WIDTH_ORDER && study.training == PGO_TRAIN &&
+        study.training_sha256 == WIDTH_TRAIN && study.harness_sha256 == width_key()?, "width_source")?
+    let pairs = Vec.new<ProfilePair>()
+    for t in study.trials {
+        width_control(t.four, "4", t.pair.trained.sha256)?
+        width_control(t.eight, "8", t.pair.trained.sha256)?
+        pairs.push(t.pair.clone())
+    }
+    let _ = render_pairs(study.replay, pairs, WIDTH_TRAIN, "width", WIDTH_EXE)?
+    let out = "suite\tbuild_workers\tretired\twall_ns\trss_bytes\tpeak_bytes\tretired_ppm\twall_ppm\n"
+    let rows = 0u64
+    for t in study.trials {
+        let name = t.pair.input
+        if !suite.is_empty() && suite != name { continue }
+        let base = t.pair.native
+        out.push(width_row(name, "native8", base, base)?)
+        out.push(width_row(name, "pgo8", t.eight, base)?)
+        out.push(width_row(name, "pgo4", t.four, base)?)
+        out.push(width_row(name, "pgo2", t.pair.trained, base)?)
+        rows += 1
+    }
+    ensure(rows > 0, "width_suite")?
+    out
+}
+
+pub fn width_node(key: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let body = match key {
+        "root" => r#"{"v":1,"official":false,"makefile":"bench/width/Makefile","next":["width","replay-width","width-table","mathlib","cslib","navier-stokes-euler"]}"#,
+        "width" => r#"{"binary":".build/arena-width/kernel","argv":["file","[--workers 2|4|8]"],"opt_in":true,"host":"Darwin arm64","exprs_gt":4194304,"default_cap":2,"training":".build/golden/kernel.ndjson","next":["replay-width"]}"#,
+        "replay-width" => r#"{"official":false,"labels":505,"full_replay":"pgo2","timing_bytes_gt":1000000000,"processes_per_cell":3,"order":["N842","42N8","284N"],"N":"native8","stdout":"json","next":["width-table"]}"#,
+        "width-table" => r#"{"file":"bench/width/replay.json","stdout":"tsv","stat":"median","memory":"max_bytes","ppm_base":"native8","next":["verify-width","mathlib","cslib","navier-stokes-euler"]}"#,
+        "verify-width" => r#"{"checks":["inputs","decisions","builds","runs","aggregates"],"expected":"bench/width/arena.tsv"}"#,
+        _ => { return arena_width_table("bench/width/replay.json", key)? },
+    }
+    "$body\n"
+}

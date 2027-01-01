@@ -295,3 +295,17 @@ library-delta verify-library-delta paired-library verify-library: $(STANDINGS)
 	fi; \
 	$(STANDINGS) --library-delta "$$stage" "$(LIBRARY_BASE)" >"$$stage/delta.tsv"; \
 	if test "$@" = library-delta; then cat "$$stage/delta.tsv"; else cmp "$$stage/delta.tsv" bench/arena/library-delta.tsv; fi
+
+.PHONY: width-controls verify-width-controls width-audit
+width-audit: $(STANDINGS)
+	@set -eu; dir=$$(mktemp -d .build/audit-width.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+	$(STANDINGS) --width-audit "$$dir"
+
+verify-width-controls: width-audit
+width-controls verify-width-controls: $(STANDINGS) $(PHASES) $(REF) $(EXPORT) $(ARENA_BIN)
+	@$(MAKE) -s -f bench/width/Makefile width >&2
+	@set -eu; dir=$$(mktemp -d .build/arena-width/check.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+	test "$$(df -k . | awk 'END{print $$4}')" -gt 2097152; \
+	$(STANDINGS) --width-controls "$$dir" > "$$dir/evidence"; \
+	if test "$@" = verify-width-controls; then cmp "$$dir/evidence" bench/width/controls.json; \
+	else cat "$$dir/evidence"; fi
