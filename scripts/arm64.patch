@@ -392,20 +392,26 @@
 @@ -1300 +1287 @@
 -    let room = h.tab.len() / 2
 +    let room = node_limit(h.tab.len())
-@@ -1708 +1695 @@
+@@ -1308 +1295,4 @@
+-fn Hc.mk(mut h: Hc, tag: u8, top: u16, a: u32, b: u32, c: u32) -> u32 { h.mk_here(tag, top, a, b, c) }
++fn Hc.mk(mut h: Hc, tag: u8, top: u16, a: u32, b: u32, c: u32) -> u32 {
++    if tag == V_LAM || tag == V_PI { return h.bind_existing(tag, a, b, c) }
++    h.mk_here(tag, top, a, b, c)
++}
+@@ -1708 +1698 @@
 -    h.locals[node_index(ty.to_u64()) & 4095] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
 +    h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)] = LocalEnt { key: hc_key(id.to_u32(), ty), x, top: h.top(x) }
-@@ -1723 +1710 @@
+@@ -1723 +1713 @@
 -        let same = (std.simd.u32x8.load_slice(h.scope[0..16384u64], i) == std.simd.u32x8.splat(ty)).bitmask().to_u64()
 +        let same = (std.simd.u32x8.load_slice(h.scope.view_of(), i) == std.simd.u32x8.splat(ty)).bitmask().to_u64()
-@@ -1741,2 +1728,2 @@
+@@ -1741,2 +1731,2 @@
 -    if h.locals[node_index(ty.to_u64()) & 4095].key != key { h.new_local(id.to_u16(), ty)? }
 -    let known = h.locals[node_index(ty.to_u64()) & 4095]
 +    if h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)].key != key { h.new_local(id.to_u16(), ty)? }
 +    let known = h.locals[node_index(ty.to_u64()) & (MEMO_SLOTS - 1)]
-@@ -1744,0 +1732 @@
+@@ -1744,0 +1735 @@
 +    if n + 1 >= h.scope.len() { h.grow_scope() }
-@@ -1752,0 +1741,10 @@
+@@ -1752,0 +1744,10 @@
 +@inline(never)
 +fn Hc.grow_scope(mut h: Hc) {
 +    let target = std.num.min(HC_SCOPE + 1, 2 * h.scope.len())
@@ -416,19 +422,43 @@
 +    }
 +}
 +
-@@ -2090 +2088 @@
+@@ -1778 +1779 @@
+-fn Hc.mk_result(mut h: Hc) -> u32 {
++fn Hc.mk_result(mut h: Hc, step: Option<LimbStep> = .None) -> u32 {
+@@ -1785 +1786 @@
+-    let key = hc_mix(limbs_bits(r), r[0]) >> 1
++    let key = literal_key(r)
+@@ -1795 +1796 @@
+-                let i = h.bigs.keep()
++                let i = h.bigs.keep(step)
+@@ -1806 +1807 @@
+-    if n.c != 0 { return h.bigs.get(n.a) }
++    if n.c != 0 { return h.bigs.operand_at(n.a, side) }
+@@ -1838 +1839 @@
+-        return h.mk_result()
++        return h.mk_result(.Some(LimbStep { op:.Add, x, y }))
+@@ -1862 +1863 @@
+-        return h.mk_result()
++        return h.mk_result(.Some(LimbStep { op:.And, x, y }))
+@@ -1866 +1867 @@
+-        return h.mk_result()
++        return h.mk_result(.Some(LimbStep { op:if op == k.nat_xor { .Xor } else { .Or }, x, y }))
+@@ -1882 +1883 @@
+-            return h.mk_result()
++            return h.mk_result(.Some(LimbStep { op:.Shr { bits }, x, y:x }))
+@@ -2090 +2091 @@
 -    let v = h.stk[fr_at(fr) + 1 + (i & 63).to_u64()]
 +    let v = h.stk[0][fr_at(fr) + 1 + (i & 63).to_u64()]
-@@ -2113 +2111 @@
+@@ -2113 +2114 @@
 -    h.stk[fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
 +    h.stk[0][fr_at(fr) + 1 + (std.u64.trailing_zeros(m) & 63)]
-@@ -2265 +2263 @@
+@@ -2265 +2266 @@
 -    h.stk[i & HC_STACK] = v
 +    h.stk[0][i & HC_STACK] = v
-@@ -2288 +2286 @@
+@@ -2288 +2289 @@
 -        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0..65800u64], (sp - 7 - i) & HC_STACK)
 +        std.simd.u32x8.store_slice(pick_words(v, back), mut h.stk[0][0..65800u64], (sp - 7 - i) & HC_STACK)
-@@ -2304 +2302,6 @@
+@@ -2304 +2305,6 @@
 -    if m < 65_536 {
 +    if m < 256 {
 +        n = 8
@@ -436,30 +466,30 @@
 +        let v = hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, 2), m)
 +        std.simd.u32x8.store_slice(v, mut h.stk[0][0..65800u64], sp + 1)
 +    } else if m < 65_536 {
-@@ -2307,3 +2310,3 @@
+@@ -2307,3 +2313,3 @@
 -        let w = spread_wide(h.packs, Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 -        std.simd.u32x8.store_slice(w.lo, mut h.stk[0..65800u64], sp + 1)
 -        std.simd.u32x8.store_slice(w.hi, mut h.stk[0..65800u64], sp + 9)
 +        let w = spread_wide(h.packs[0], Words { lo: std.simd.u32x8.load_slice(from, 2), hi: std.simd.u32x8.load_slice(from, 10) }, m)
 +        std.simd.u32x8.store_slice(w.lo, mut h.stk[0][0..65800u64], sp + 1)
 +        std.simd.u32x8.store_slice(w.hi, mut h.stk[0][0..65800u64], sp + 9)
-@@ -2317 +2320 @@
+@@ -2317 +2323 @@
 -            std.simd.u32x8.store_slice(hc_spread(h.packs, std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0..65800u64], to)
 +            std.simd.u32x8.store_slice(hc_spread(h.packs[0], std.simd.u32x8.load_slice(from, i), x & 255), mut h.stk[0][0..65800u64], to)
-@@ -2330,3 +2333,3 @@
+@@ -2330,3 +2336,3 @@
 -fn hc_spread(packs: [u32; 8192], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
 -    let at = (m & 255) * 32
 -    pick_words(v, std.simd.u32x8.load_slice(packs[0..8192u64], at + 16)) & std.simd.u32x8.load_slice(packs[0..8192u64], at + 24)
 +fn hc_spread(packs: [u32; 4096], v: simd<u32, 8>, m: u64) -> simd<u32, 8> {
 +    let at = (m & 255) * 16
 +    byte_pick(v, std.simd.u32x8.load_slice(packs[0..4096u64], at + 8))
-@@ -2355 +2358 @@
+@@ -2355 +2361 @@
 -        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + i), mut h.stk[0..65800u64], to + i)
 +        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + i), mut h.stk[0][0..65800u64], to + i)
-@@ -2568 +2571 @@
+@@ -2568 +2574 @@
 -            let arg = h.stk[fr_at(fr) + index.to_u64()]
 +            let arg = h.stk[0][fr_at(fr) + index.to_u64()]
-@@ -2583,10 +2586,3 @@
+@@ -2583,10 +2589,3 @@
 -                let k = fr_key(env.base_exprs[expr_index(b.to_u64())].d, params, fr)
 -                if fv < 4096 {
 -                    let at = h.found_many(k, h.wide_window(fr_at(fr) + 1, fv))
@@ -473,10 +503,10 @@
 +                let at = h.find_read(env.base_exprs[expr_index(b.to_u64())].d, fv, params, fr)
 +                let v = at.val
 +                if v == 0 {
-@@ -2594 +2590 @@
+@@ -2594 +2593 @@
 -                    let v = h.eval_app(env, b, fr)?
 +                    v = h.eval_app(env, b, fr)?
-@@ -2596,6 +2592 @@
+@@ -2596,6 +2595 @@
 -                    put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, k, v, at.ty)
 -                    buf[in_table(i - 1, 16)] = v
 -                    hash = hc_app_mix(hash, v)
@@ -484,9 +514,9 @@
 -                    if i == 0 { break }
 -                    continue
 +                    h.keep_read(at, v, at.ty)
-@@ -2603 +2593,0 @@
+@@ -2603 +2596,0 @@
 -                let v = h.eval_far(env, b, k, fv, fr)?
-@@ -2645,12 +2634,0 @@
+@@ -2645,12 +2637,0 @@
 -// What `eval` does for an application whose variables lie far apart in the frame.
 -@inline(never)
 -fn Hc.eval_far(mut h: Hc, env: Env, e: u32, k: u64, m: u64, fr: u64) -> u32 fails { HcStop } {
@@ -499,63 +529,114 @@
 -    v
 -}
 -
-@@ -2765 +2743 @@
+@@ -2709,3 +2690,9 @@
+-    // `project`, with the search for a short list written out: nine in ten of them are for this.
+-    let c = if std.u64.popcount(m) > 8 { h.project_long(m, lv, fr) } else if m == 0 && lv == 0 { 0 } else { h.short_here(m, lv, fr) }
+-    h.mk_here(if n.tag == EXPR_LAM { V_LAM } else { V_PI }, HC_LATE, dom, env.base_exprs[expr_index(n.d.to_u64())].c, c)
++    let tag = if n.tag == EXPR_LAM { V_LAM } else { V_PI }
++    let body = env.base_exprs[expr_index(n.d.to_u64())].c
++    let size = std.u64.popcount(m)
++    if size > 0 && size <= 8 {
++        let v = if m < 256 { h.window(fr_at(fr) + 1, m) } else { h.gather(m, fr) }
++        return h.intern_closure(tag, dom, body, lv, v, size, 0)
++    }
++    let c = if size > 8 { h.project_long(m, lv, fr) } else if lv == 0 { 0 } else { h.short_here(m, lv, fr) }
++    h.mk_here(tag, HC_LATE, dom, body, c)
+@@ -2765 +2752 @@
 -        let v = if index != 0 { h.stk[fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
 +        let v = if index != 0 { h.stk[0][fr_at(fr) + index.to_u64()] } else { h.eval(env, b, fr)? }
-@@ -2990 +2968 @@
+@@ -2990 +2977 @@
 -    let slot = hc_slot(key) & 8191
 +    let slot = hc_slot(key) & (MEMO_SLOTS - 1)
-@@ -3608,0 +3587,2 @@
+@@ -3608,0 +3596,2 @@
 +    let field = h.rec_field(env, n.c, n)?
 +    if field != HC_NO { return field }
-@@ -3618 +3598 @@
+@@ -3618 +3607 @@
 -        let u = h.unfold(env, s)?
 +        let u = h.unfold(env, s, true)?
-@@ -3619,0 +3600,2 @@
+@@ -3619,0 +3609,2 @@
 +        let direct = h.rec_field(env, u, n)?
 +        if direct != HC_NO { return direct }
-@@ -4144 +4126 @@
+@@ -4144 +4135 @@
 -fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.cases_step(mut h: Hc, env: Env, n: VNode, d: u32, us: u32, f: CasesFn, force: bool) -> u32 needs { Pages } fails { HcStop } {
-@@ -4171 +4153,2 @@
+@@ -4171 +4162,2 @@
 -    let out = h.eval(env, body, fr_make(lv, h.sp, off - h.sp))?
 +    let frame = fr_make(lv, h.sp, off - h.sp)
 +    let out = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4194 +4177 @@
+@@ -4194 +4186 @@
 -fn Hc.unfold(mut h: Hc, env: Env, v: u32) -> u32 needs { Pages } fails { HcStop } {
 +fn Hc.unfold(mut h: Hc, env: Env, v: u32, force: bool = false) -> u32 needs { Pages } fails { HcStop } {
-@@ -4220 +4203 @@
+@@ -4220 +4212 @@
 -                r = h.cases_step(env, n, d, hd.b, f)?
 +                r = h.cases_step(env, n, d, hd.b, f, force)?
-@@ -4251 +4234,2 @@
+@@ -4251 +4243,2 @@
 -        r = h.eval(env, body, fr_make(lv, h.sp, sb - h.sp))?
 +        let frame = fr_make(lv, h.sp, sb - h.sp)
 +        r = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
-@@ -4279 +4263 @@
+@@ -4279 +4272 @@
 -        let r = h.unfold(env, v)?
 +        let r = h.unfold(env, v, true)?
-@@ -4614 +4598 @@
+@@ -4614 +4607 @@
 -        h.stk[fr_at(f)] = l
 +        h.stk[0][fr_at(f)] = l
-@@ -5668 +5652 @@
+@@ -5668 +5661 @@
 -        h.stk[fr_at(f)] = x
 +        h.stk[0][fr_at(f)] = x
-@@ -5782 +5766 @@
+@@ -5782 +5775 @@
 -        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0..65800u64], fr_at(fr) + 55 - i), back)
 +        let v = pick_words(std.simd.u32x8.load_slice(h.stk[0][0..65800u64], fr_at(fr) + 55 - i), back)
-@@ -6335,0 +6320 @@
+@@ -6335,0 +6329 @@
 +    h.ensure_projections()
-@@ -6619,0 +6605 @@
+@@ -6619,0 +6614 @@
 +    h.ensure_projections()
-@@ -6827 +6813 @@
+@@ -6827 +6822 @@
 -fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> 49 }
 +fn binder_slot(key: u64) -> u64 { (key * 0x9e3779b97f4a7c15) >> (64 - MEMO_BITS) }
-@@ -6855 +6841 @@
+@@ -6855 +6850 @@
 -        h.stk[(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
 +        h.stk[0][(HC_STACK_START - n) & HC_STACK] = h.binders[at].x
-@@ -7019 +7005 @@
+@@ -7019 +7014 @@
 -    h.projs = [ProjEnt { m: 0, id: 0, list: 0 }; 8192]
 +    h.projs = []
+--- a/src/big_nats.blood
++++ b/src/big_nats.blood
+@@ -16,0 +17,2 @@
++    steps: Vec<LimbStep> = [],
++    recent: u64 = 0,
+@@ -41,0 +44 @@
++
+@@ -47,0 +51,2 @@
++    b.recent = 0
++    b.steps.clear()
+@@ -62,3 +66,0 @@
+-// Number `i`.
+-pub fn BigNats.get(b: BigNats, i: u32) -> BigNat { b.all[i.to_u64()] }
+-
+@@ -96 +98 @@
+-pub fn BigNats.keep(mut b: BigNats) -> u32 {
++fn BigNats.keep(mut b: BigNats, step: Option<LimbStep> = .None) -> u32 {
+@@ -110,0 +113,5 @@
++        return i
++    }
++    if n >= 128 && b.work.len() <= LARGE && step is .Some(s) &&
++       b.stable(s.x) && b.stable(s.y) && s.x.len <= n * 2 && s.y.len <= n * 2 {
++        b.retain_step(s)
+@@ -127 +134,5 @@
+-pub fn BigNats.is_result(b: BigNats, i: u32) -> bool { same_limbs(b.limbs(b.get(i)), b.result()) }
++pub fn BigNats.is_result(mut b: BigNats, i: u32) -> bool {
++    if b.all[i.to_u64()].len != b.len { return false }
++    let x = b.operand_at(i, 2)
++    same_limbs(b.limbs(x), b.result())
++}
+@@ -494,0 +506,7 @@
++        if n >= 128 && m >= 3 && sparse_span(a) {
++            if !clean { zero_limbs(mut o) }
++            for i in 0..n {
++                if a[i] != 0 { add_row(b, a[i], mut o[i..i + m + 1]) }
++            }
++            return
++        }
 --- a/src/regions.blood
 +++ b/src/regions.blood
 @@ -624 +624 @@

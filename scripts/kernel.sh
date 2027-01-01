@@ -35,7 +35,7 @@ if test -d vendor/leaner; then
     fi
 fi
 patch -s -f -F0 -d "$stage/lib" -p1 < scripts/arm64.patch
-cp scripts/lanes.blood scripts/joint.blood scripts/restore.blood scripts/preludes.blood scripts/branches.blood scripts/depth.blood "$stage/lib/src/"
+cp scripts/lanes.blood scripts/joint.blood scripts/restore.blood scripts/preludes.blood scripts/branches.blood scripts/depth.blood scripts/retained.blood scripts/storage.blood "$stage/lib/src/"
 (
     cd "$stage/lib/src"
     for f in byte_array.blood primitives.blood hc.blood branches.blood tc.blood recursor.blood inductive.blood preludes.blood; do
@@ -43,13 +43,13 @@ cp scripts/lanes.blood scripts/joint.blood scripts/restore.blood scripts/prelude
         mv "$f.tmp" "$f"
     done
 )
-expected=da1ec8e9fba05f66b77b1974a9abe2eeffb038da063170676464fff957ae2d22
+expected=fa7a9bf1f69e558306827ca95b0fd6378cd3ec54654eef3103bb39081c2fbc01
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1
 fi
 if test "$upgrade" = 1; then
-    for name in check hc regions primitives lanes joint restore preludes branches depth byte_array tc recursor inductive; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
+    for name in check hc big_nats regions primitives lanes joint restore preludes branches depth byte_array tc recursor inductive retained storage; do cp "$stage/lib/src/$name.blood" vendor/leaner/src/; done
 fi
 if test -e vendor/leaner; then
     diff -r vendor/leaner "$stage/lib"

@@ -1,0 +1,133 @@
+namespace leaner
+
+@overflow(wrap)
+fn sparse_span(a: [u64]) -> bool {
+    let center = a.len() >> 1
+    let zeros = 0u64
+    for i in center - 16..center + 16 {
+        if a[i] == 0 { zeros += 1 }
+    }
+    zeros >= 12
+}
+
+@overflow(wrap)
+fn literal_key(r: [u64]) -> u64 {
+    let n = r.len()
+    let key = hc_mix(limbs_bits(r), r[0])
+    if n < 8 { return hc_mix(key, r[n-1]) >> 1 }
+    let tail = hc_mix(r[n - 1], r[n - 2])
+    let center = hc_mix(r[n >> 1], r[(n >> 1) - 1])
+    let extra = hc_mix(r[n >> 2], r[n - 1 - (n >> 2)])
+    hc_mix(hc_mix(key, tail), hc_mix(center, extra)) >> 1
+}
+
+const DEFERRED_PART: u64 = 1 << 63
+const ACTIVE_PARTS: u64 = 16
+const RESTORE_PARTS: u64 = 3
+
+@derive(Copy)
+enum LimbOp {
+    And,
+    Or,
+    Xor,
+    Add,
+    Shr { bits:u64 },
+}
+
+@derive(Copy)
+struct LimbStep { op:LimbOp, x:BigNat, y:BigNat }
+
+fn BigNats.stable(b: BigNats, x: BigNat) -> bool {
+    if x.part == 0 { return x.at >= 2 }
+    b.recent == 0 || x.part < b.recent || x.part >= b.recent + ACTIVE_PARTS + RESTORE_PARTS
+}
+
+@inline(never)
+fn BigNats.retain_step(mut b: BigNats, step: LimbStep) {
+    if b.recent == 0 {
+        b.recent = b.pool.len()
+        for _ in 0..ACTIVE_PARTS + RESTORE_PARTS { b.pool.push([]) }
+    }
+    let index = b.steps.len()
+    let slot = b.recent + (index & (ACTIVE_PARTS - 1))
+    b.steps.push(step)
+    b.all.push(BigNat { part:index | DEFERRED_PART, at:0, len:b.len })
+    let old = std.mem.replace(mut b.pool[slot], std.mem.replace(mut b.work, []))
+    b.work = move old
+}
+
+@inline(never)
+fn BigNats.reopen(mut b: BigNats, x: BigNat, side: u64) -> BigNat {
+    let index = x.part ^ DEFERRED_PART
+    if b.steps.len() - index <= ACTIVE_PARTS {
+        return BigNat { part:b.recent + (index & (ACTIVE_PARTS - 1)), at:0, len:x.len }
+    }
+    let part = b.recent + ACTIVE_PARTS + side
+    let len = b.len
+    let current = std.mem.replace(mut b.work, std.mem.replace(mut b.pool[part], []))
+    let s = b.steps[index]
+    match s.op {
+        .And => b.bit_and(s.x, s.y),
+        .Or => b.bit_or(s.x, s.y, false),
+        .Xor => b.bit_or(s.x, s.y, true),
+        .Add => b.add(s.x, s.y),
+        .Shr { bits } => b.shr(s.x, bits),
+    }
+    assert b.len == x.len
+    b.pool[part] = std.mem.replace(mut b.work, move current)
+    b.len = len
+    BigNat { part, at:0, len:x.len }
+}
+
+@inline(always)
+fn BigNats.operand_at(mut b: BigNats, i: u32, side: u64) -> BigNat {
+    let x = b.all[i.to_u64()]
+    if x.part < DEFERRED_PART { return x }
+    b.reopen(x, side)
+}
+
+@inline(always)
+@overflow(wrap)
+fn Hc.intern_closure(mut h: Hc, tag: u8, dom: u32, body: u32, lv: u32, v: simd<u32, 8>, n: u64, existing: u32) -> u32 {
+    let key = (hc_key(dom, body) * HC_MUL2) ^ hc_key(tag.to_u32(), lv)
+    let x = hc_done(key + hc_mix8(v))
+    let mask = hc_mask(h.tab.len())
+    let slot = (x >> 32) & mask
+    let need = (1 << n.to_u32()) - 1
+    loop {
+        let ent = h.tab[slot]
+        if ent == 0 { break }
+        if (ent ^ x) <= 4_294_967_295 {
+            let id = ent & 4_294_967_295
+            let row = h.nodes[node_index(id)]
+            if row.tag == tag && row.a == dom && row.b == body && row.c != 0 {
+                let k = row.c.to_u64()
+                let prev = h.lpool.view_of()[k..k + 10]
+                if prev[0].to_u64() == n + 1 && prev[1] == lv &&
+                   (std.simd.u32x8.load_slice(prev,2) == v).bitmask() & need == need { return id.to_u32() }
+            }
+        }
+        slot = (slot + 1) & mask
+    }
+    if existing != 0 { return h.push_node(slot, x, tag, HC_LATE, dom, body, existing) }
+    let at = h.lend
+    if at + 80 > h.lpool.len() { hc_grow_pool(mut h.lpool, at, at + 80) }
+    let to = std.buf.slice_mut<u32>(mut h.lpool.items, at, at + 10)
+    to[0] = n.to_u32() + 1
+    to[1] = lv
+    std.simd.u32x8.store_slice(v, mut to, 2)
+    h.lend = at + n + 2
+    h.push_node(slot, x, tag, HC_LATE, dom, body, at.to_u32())
+}
+
+@inline(never)
+fn Hc.bind_existing(mut h: Hc, tag: u8, dom: u32, body: u32, c: u32) -> u32 {
+    let at = c.to_u64()
+    if c != 0 && h.lpool[at] >= 2 && h.lpool[at] <= 9 {
+        let n = h.lpool[at].to_u64() - 1
+        let vals: [u32;8] = [0;8]
+        for i in 0..n { vals[i] = h.lpool[at + 2 + i] }
+        return h.intern_closure(tag, dom, body, h.lpool[at + 1], std.simd.u32x8.from_array(vals), n, c)
+    }
+    h.mk_here(tag, HC_LATE, dom, body, c)
+}

@@ -59,3 +59,22 @@ verify: $(STANDINGS) controls
 
 controls: $(STANDINGS)
 	@$(STANDINGS) --controls
+
+.PHONY: delta
+ARENA_BASE := b0f0f1cff0c05f58e98ddcd3e70092304e57b323
+ARENA_HASH := 6c3a6dbd8d3bd71829fe29f632ede9abab06647b797620eee51f67903395dc85
+delta: $(STANDINGS)
+	@set -eu; tmp=$$(mktemp .build/arena-baseline.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; \
+	if git cat-file -e "$(ARENA_BASE):bench/arena/mac.json" 2>/dev/null; then \
+		git show "$(ARENA_BASE):bench/arena/mac.json" >"$$tmp"; \
+	else \
+		curl -fsSL --max-filesize 8388608 --max-time 30 \
+			https://raw.githubusercontent.com/kimjooyoon/blood-lean/$(ARENA_BASE)/bench/arena/mac.json -o "$$tmp"; \
+	fi; \
+	printf '%s  %s\n' "$(ARENA_HASH)" "$$tmp" | shasum -a 256 -c -s; \
+	file=bench/arena/mac.json; if test -f "$(OUT)/mac.json"; then file=$(OUT)/mac.json; fi; \
+	$(STANDINGS) --delta "$$tmp" "$${FILE:-$$file}"
+
+.PHONY: storage-controls
+storage-controls: $(LAB)
+	@sh bench/arena/storage.sh

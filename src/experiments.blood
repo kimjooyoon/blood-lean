@@ -258,12 +258,14 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
     if args[0] == "elimination" { return elimination(tmp)? }
     if args[0] == "pins" { return pin_controls()? }
     if args[0] == "frames" { return std.json.encode(leaner.audit_frames()?) }
+    if args[0] == "storage" { return std.json.encode(leaner.audit_storage()?) }
     if args[0] == "memo" { return std.json.encode(leaner.audit_memo()?) }
     if args[0] == "test" { return differential(tmp)? }
     if args[0] == "smoke" {
         smoke(tmp)?
+        let storage = std.json.encode(leaner.audit_storage()?)
         let memo = std.json.encode(leaner.audit_memo()?)
-        return "{\"smoke\":\"ok\",\"masks\":65536,\"spread_masks\":65536,\"sparse_masks\":4096,\"frames\":2,\"branch_check\":1,\"memo\":$memo}"
+        return "{\"smoke\":\"ok\",\"masks\":65536,\"spread_masks\":65536,\"sparse_masks\":4096,\"frames\":2,\"branch_check\":1,\"memo\":$memo,\"storage\":$storage}"
     }
     fail Failure { label: "command" }
 }

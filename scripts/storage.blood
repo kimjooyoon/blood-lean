@@ -1,0 +1,206 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct StorageAudit {
+    pub products: u64 = 0,
+    pub sparse: u64 = 0,
+    pub steps: u64 = 0,
+    pub cold: u64 = 0,
+    pub hot: u64 = 0,
+    pub paired: u64 = 0,
+    pub forced_direct: u64 = 0,
+    pub collisions: u64 = 0,
+    pub closures: u64 = 0,
+    pub lanes: u64 = 0,
+    pub grew: u64 = 0,
+}
+
+@overflow(wrap)
+fn storage_products(mut out: StorageAudit) -> bool {
+    for n in [127u64,128,129,192,257,513] {
+        for m in [1u64,2,3,5,13,31,32,33] {
+            for z in [0u64,11,12,31,32] {
+                let a = Vec.filled<u64>(n, std.u64.MAX)
+                let b = Vec.filled<u64>(m, std.u64.MAX)
+                for i in 0..n {
+                    if i % 7 < 5 { a[i] = 0 }
+                    if i % 13 == 1 { a[i] = i * 0xd6e8feb86659fd93 }
+                }
+                for j in 0..m { if j % 4 == 1 { b[j] = 0 } }
+                for i in 0u64..32 { a[(n>>1) - 16 + i] = if i < z { 0 } else { std.u64.MAX } }
+                a[n-1] = std.u64.MAX
+                b[m-1] = std.u64.MAX
+                let x = a.view_of()
+                let y = b.view_of()
+                let reference = big_of(x).mul(big_of(y))
+                let expected = Vec.filled<u64>(n + m, 0)
+                limbs_of(reference, mut expected.slice_mut(0,n+m))
+                let short = n >= 128 && m >= 3 && m <= MAX_ROWS
+                if short && sparse_span(x) != (z >= 12) { return false }
+                for clean in [true,false] {
+                    let actual = Vec.filled<u64>(n + m, if clean { 0 } else { std.u64.MAX })
+                    if clean { mul_limbs(x, y, true, mut actual.slice_mut(0,n+m)) }
+                    else { mul_limbs(y, x, false, mut actual.slice_mut(0,n+m)) }
+                    if actual != expected { return false }
+                    if short && z >= 12 { out.sparse += 1 }
+                    out.products += 1
+                }
+            }
+        }
+    }
+    true
+}
+
+fn held_number(mut b: BigNats, x: std.bigint.BigInt) -> BigNat {
+    b.set_big(x)
+    let id = b.keep()
+    b.operand_at(id,0)
+}
+
+@overflow(wrap)
+fn storage_restore(mut out: StorageAudit) -> bool {
+    let b = BigNats.new()
+    let warm = ACTIVE_PARTS * 3 + 1
+    let words = Vec.filled<u64>(160, std.u64.MAX)
+    let refs = Vec.new<std.bigint.BigInt>()
+    let keys = Vec.new<u32>()
+    for k in 0..warm {
+        for j in 0..words.len() { words[j] = (j * 137 + 7 + k) * 0x9e3779b97f4a7c15 }
+        words[159] = if k%5 == 1 { std.u64.MAX } else { 0xc000000000000001 }
+        let p = big_of(words.view_of())
+        words[159] = if k%5 == 3 { 0x8000000000000000 } else { 0xa000000000000000 }
+        words[0] ^= k + 1
+        let q = big_of(words.view_of())
+        let x = held_number(mut b, p)
+        let y = held_number(mut b, q)
+        let shift = k * 31
+        let op = match k % 5 {
+            0 => { b.bit_and(x, y); refs.push(p.bit_and(q)); LimbOp.And },
+            1 => { b.bit_or(x, y, false); refs.push(p.bit_or(q)); LimbOp.Or },
+            2 => { b.bit_or(x, y, true); refs.push(p.bit_xor(q)); LimbOp.Xor },
+            3 => { b.add(x, y); refs.push(p.add(q)); LimbOp.Add },
+            _ => { b.shr(x, shift); refs.push(p.shr(shift)); LimbOp.Shr { bits:shift } },
+        }
+        if big_of(b.result()) != refs[k] { return false }
+        let id = b.keep(.Some(LimbStep { op, x, y }))
+        if b.all[id.to_u64()].part < DEFERRED_PART { return false }
+        keys.push(id)
+        out.steps += 1
+    }
+    for i in 0..warm {
+        let j = (i + 7) % warm
+        let x = b.operand_at(keys[i], 0)
+        let y = b.operand_at(keys[j], 1)
+        b.set_big(refs[i])
+        if !b.is_result(keys[i]) || big_of(b.result()) != refs[i] { return false }
+        b.work[1] ^= 1
+        if b.is_result(keys[i]) { return false }
+        if big_of(b.limbs(x)) != refs[i] || big_of(b.limbs(y)) != refs[j] { return false }
+        b.add(x, y)
+        let answer = refs[i].add(refs[j])
+        if big_of(b.result()) != answer { return false }
+        let sum = b.keep(.Some(LimbStep { op:.Add, x, y }))
+        if b.all[sum.to_u64()].part >= DEFERRED_PART { return false }
+        let both = b.operand_at(sum, 0)
+        if big_of(b.limbs(both)) != answer { return false }
+        out.forced_direct += 1
+        out.paired += 1
+        if warm-i > ACTIVE_PARTS { out.cold += 1 } else { out.hot += 1 }
+    }
+    let left = held_number(mut b, refs[0])
+    let small = b.small(789,1)
+    b.add(left,small)
+    let direct = b.keep(.Some(LimbStep { op:.Add, x:left, y:small }))
+    if b.all[direct.to_u64()].part >= DEFERRED_PART { return false }
+    out.forced_direct += 1
+    b.clear()
+    if b.pool.len()!=1 || b.recent!=0 || !b.steps.is_empty() || !b.all.is_empty() { return false }
+    let first = held_number(mut b, refs[1])
+    b.add(first, first)
+    let fresh = b.keep(.Some(LimbStep { op:.Add, x:first, y:first }))
+    let value = b.operand_at(fresh,0)
+    big_of(b.limbs(value)) == refs[1].add(refs[1])
+}
+
+fn storage_literals(mut out: StorageAudit) -> bool {
+    let h = Hc.for_region(Env.new(), .None, Window.none())
+    let words = Vec.filled<u64>(195, 1)
+    let key = literal_key(words.view_of())
+    let saved = Vec.new<u32>()
+    for i in 0u64..48 {
+        words[4] = i + 1
+        if literal_key(words.view_of()) != key { return false }
+        h.bigs.set_big(big_of(words.view_of()))
+        let id = h.mk_result()
+        for other in saved { if id == other { return false } }
+        saved.push(id)
+    }
+    for k in 0..saved.len() {
+        let i = saved.len()-1-k
+        words[4] = i+1
+        h.bigs.set_big(big_of(words.view_of()))
+        if h.mk_result()!=saved[i] { return false }
+        out.collisions += 1
+    }
+    true
+}
+
+fn storage_closures(mut out: StorageAudit) -> bool {
+    let h = Hc.for_region(Env.new(), .None, Window.none())
+    let mask = h.tab.len()
+    let pool = h.lpool.len()
+    let dom = h.mk_nat(0)
+    let alt = h.mk_nat(1)
+    let body = 8u32
+    let words: [u32; 8] = [0; 8]
+    let known = Vec.new<u32>()
+    for i in 0u64..8 {
+        let n = i+1
+        let v = std.simd.u32x8.from_array(words)
+        let id = h.intern_closure(V_LAM,dom,body,0,v,n,0)
+        for old in known { if old == id { return false } }
+        known.push(id)
+        let c = h.short_list(0,v,n)
+        if h.mk(V_LAM, HC_LATE, dom, body, c) != id { return false }
+        if h.intern_closure(V_PI,dom,body,0,v,n,0) == id ||
+           h.intern_closure(V_LAM,alt,body,0,v,n,0) == id ||
+           h.intern_closure(V_LAM,dom,body+4,0,v,n,0) == id ||
+           h.intern_closure(V_LAM,dom,body,4,v,n,0) == id { return false }
+        for j in 0..n {
+            words[j] = alt
+            let changed = std.simd.u32x8.from_array(words)
+            let other = h.intern_closure(V_LAM,dom,body,0,changed,n,0)
+            if other == id { return false }
+            let stored = h.nodes[node_index(other.to_u64())].c.to_u64()
+            if h.lpool[stored + 2 + j] != alt { return false }
+            words[j] = 0
+            out.lanes += 1
+        }
+        out.closures += 1
+    }
+    for i in 0u64..(mask+pool/8+1) {
+        words[7] = (i+1).to_u32() * 4
+        let _ = h.intern_closure(V_PI, dom, body, 0, std.simd.u32x8.from_array(words), 8, 0)
+    }
+    if h.tab.len()<=mask || h.lpool.len()<=pool { return false }
+    out.grew += 1
+    words[7]=0
+    for i in 0u64..8 {
+        let v = std.simd.u32x8.from_array(words)
+        if h.intern_closure(V_LAM,dom,body,0,v,i+1,0) != known[i] { return false }
+        let c = h.short_list(0,v,i+1)
+        if h.bind_existing(V_LAM,dom,body,c)!=known[i] { return false }
+        let d = h.bind_existing(V_LAM,dom,body+12,c)
+        if h.intern_closure(V_LAM,dom,body+12,0,v,i+1,0)!=d { return false }
+    }
+    true
+}
+
+pub fn audit_storage() -> StorageAudit fails { KernelError } {
+    let out = StorageAudit {}
+    if !storage_products(mut out) { fail KernelError.make("SparseProduct","") }
+    if !storage_restore(mut out) { fail KernelError.make("LimbReplay","") }
+    if !storage_literals(mut out) { fail KernelError.make("LiteralEquality","") }
+    if !storage_closures(mut out) { fail KernelError.make("ClosureEquality","") }
+    out
+}
