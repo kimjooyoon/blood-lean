@@ -1,0 +1,14 @@
+namespace blood_lean
+
+pub fn map_comparison(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    if args.len() != 2 { fail leaner.KernelError.make("Arguments", "FILE WORKERS") }
+    let n = std.num.parse_u64(args[1]) ?? 0
+    if n == 0 || n > 16 { fail leaner.KernelError.make("Workers", "1..16") }
+    let file = args[0]
+    let digest = file_key(file)?
+    let env = read_env(file)?
+    let result = leaner.compare_tables(env, policy(n))?
+    if digest != file_key(file)? { fail leaner.KernelError.make("InputChanged", "") }
+    "{\"v\":1,\"export_sha256\":\"${digest}\",\"comparison\":${std.json.encode(result)}}\n"
+}

@@ -1,0 +1,93 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct TableComparison {
+    workers: u64,
+    checked: u64 = 0,
+    final_entries: u64 = 0,
+    matched: u64 = 0,
+    fallback: u64 = 0,
+    fixed_initial_bytes: u64 = 0,
+    fixed_final_bytes: u64 = 0,
+    initial_bytes: u64 = 0,
+    final_bytes: u64 = 0,
+}
+
+fn fixed_map(mut m: HcMap, mut r: TableComparison) {
+    let size = std.mem.size_of<AtomEnt>()
+    r.initial_bytes += size * m.ents.len()
+    m = HcMap.new(4096)
+    r.fixed_initial_bytes += size * m.ents.len()
+}
+
+fn compare_map(before: HcMap, after: HcMap, mut r: TableComparison, name: str) fails { KernelError } {
+    if before.count != after.count { fail KernelError.make("MapCount", name) }
+    let size = std.mem.size_of<AtomEnt>()
+    r.fixed_final_bytes += size * before.ents.len()
+    r.final_bytes += size * after.ents.len()
+    let found = 0u64
+    for e in after.ents {
+        if e.key == HC_EMPTY { continue }
+        let .Some(v) = before.lookup2(e.key, e.q) else { fail KernelError.make("MapMissing", name) }
+        if v != e.val { fail KernelError.make("MapValue", name) }
+        found += 1
+    }
+    if found != after.count { fail KernelError.make("MapSize", name) }
+    r.final_entries += found
+    for e in before.ents {
+        if e.key == HC_EMPTY { continue }
+        let .Some(v) = after.lookup2(e.key, e.q) else { fail KernelError.make("MapExtra", name) }
+        if v != e.val { fail KernelError.make("MapReverse", name) }
+        r.matched += 1
+    }
+    if r.matched != r.final_entries { fail KernelError.make("MapCoverage", name) }
+}
+
+pub fn compare_tables(env: Env, cfg: CheckConfig) -> TableComparison
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let n = cfg.num_threads
+    if n == 0 || n > 16 || !env.regions.list.is_empty() || env.bare_apps { fail KernelError.make("ProfileMode", "") }
+    let stats = run_env(env, cfg)?
+    let ranges = work_ranges(env, 0, env.decls.len(), n)
+    let r = TableComparison { workers: n }
+    for w in 0..n {
+        if range_start(ranges[w]) != r.checked { fail KernelError.make("ProfileBoundary", "") }
+        let tc1 = TypeChecker.new(env)
+        let tc2 = TypeChecker.new(env)
+        let x = fast_engine(env, cfg, Hc2.off())
+        let y = fast_engine(env, cfg, Hc2.off())
+        fixed_map(mut x[0].checks, mut r)
+        fixed_map(mut x[0].lvls, mut r)
+        fixed_map(mut x[0].one_of, mut r)
+        fixed_map(mut x[0].alike, mut r)
+        fixed_map(mut x[0].failed, mut r)
+        fixed_map(mut x[0].sorts, mut r)
+        fixed_map(mut x[0].clv, mut r)
+        fixed_map(mut x[0].preludes, mut r)
+        fixed_map(mut x[0].bigmap, mut r)
+        fixed_map(mut x[0].sups, mut r)
+        fixed_map(mut x[0].shapetab, mut r)
+        for k in r.checked..ranges[w].end {
+            check_single_decl(mut tc1, mut x[0], env, k.to_u32(), cfg)?
+            check_single_decl(mut tc2, mut y[0], env, k.to_u32(), cfg)?
+            if x[0].nodes.len() != y[0].nodes.len() || x[0].gave_up != y[0].gave_up {
+                fail KernelError.make("MapTrace", "declaration $k")
+            }
+            r.checked += 1
+        }
+        r.fallback += y[0].gave_up
+        compare_map(x[0].checks, y[0].checks, mut r, "checks")?
+        compare_map(x[0].lvls, y[0].lvls, mut r, "lvls")?
+        compare_map(x[0].one_of, y[0].one_of, mut r, "one_of")?
+        compare_map(x[0].alike, y[0].alike, mut r, "alike")?
+        compare_map(x[0].failed, y[0].failed, mut r, "failed")?
+        compare_map(x[0].sorts, y[0].sorts, mut r, "sorts")?
+        compare_map(x[0].clv, y[0].clv, mut r, "clv")?
+        compare_map(x[0].preludes, y[0].preludes, mut r, "preludes")?
+        compare_map(x[0].bigmap, y[0].bigmap, mut r, "bigmap")?
+        compare_map(x[0].sups, y[0].sups, mut r, "sups")?
+        compare_map(x[0].shapetab, y[0].shapetab, mut r, "shapetab")?
+    }
+    if stats.total_decls != r.checked || r.checked != env.decls.len() { fail KernelError.make("Count", "") }
+    r
+}

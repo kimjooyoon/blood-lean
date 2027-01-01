@@ -1,0 +1,268 @@
+{
+  "v": 1,
+  "src_sha256": "140192da135a1ebf00f363c6d7f1e8c552adf6ec089e438fc5b340e0d3e77d02",
+  "revision": "9cd77e1ca60e129b18ed5af9b0ae091d63478a2a",
+  "baseline": "6945c1b1307d89eccd8bdb2d4644cd5fd3e37454",
+  "comparison": "identical code and policy except for initial slot counts in eleven resizable maps",
+  "backend": "scripts/arm64.patch + scripts/lanes.blood",
+  "sources": {
+    "bench/maps/Makefile": "fa7db158d8d067763c8eee79c2dcab04e57fc32334dae74d9ccafd904dcb2466",
+    "bench/maps/compare.blood": "1643c224b109bf9df852741d237ce7c533adac22e81c51c5a089ae266fd5eacd",
+    "bench/maps/entry.blood": "8c6078e272d8ad3ae164bd3e95ec070f16f1f63c0bd5660cef53e9ba38fbdc60",
+    "bench/maps/query.blood": "d3c00267cb41cdcc71fe5630d54a2f662512b7baf05c9ac2fadba0ac7a353669"
+  },
+  "commands": {
+    "usage": [
+      ".build/blood-lean-lab",
+      "tables",
+      "FILE.ndjson",
+      "WORKERS"
+    ],
+    "compare": [
+      "make",
+      "-s",
+      "-f",
+      "bench/maps/Makefile",
+      "maps",
+      "FILE=export.ndjson",
+      "WORKERS=8"
+    ]
+  },
+  "agent": {
+    "command": "blood-lean graph tables",
+    "reachability": "from root via next and edges, each CLI payload compared bytewise with MCP result text",
+    "reachable_nodes": 59,
+    "disagreements": 0,
+    "max_graph_bytes": 744,
+    "table_node_bytes": 549,
+    "largest_usage_bytes": 568
+  },
+  "ordering": "full kernel validation first, then deterministic non-stealing worker ranges, increasing declaration order. Each range has independent checker state on each side",
+  "validation": "compare node count and fallback count after every declaration. At the end of each range, scan every occupied entry and look up the full (key,q) pair in the other table, check exact value and count in both directions",
+  "control": "4096 slots per table per worker",
+  "candidate": "C = clamp(worker slots / 16,256,4096)",
+  "initial_per_worker": [
+    "C",
+    "C",
+    "C/2",
+    "C/2",
+    "C/4",
+    "C/2",
+    "C",
+    "64",
+    "8",
+    "8",
+    "8"
+  ],
+  "growth": "above half occupied, x4 up to 1048576 slots, x2 from 1048576",
+  "columns": [
+    "checks",
+    "lvls",
+    "one_of",
+    "alike",
+    "failed",
+    "sorts",
+    "clv",
+    "preludes",
+    "bigmap",
+    "sups",
+    "shapetab"
+  ],
+  "entry_bytes": 16,
+  "bytes": "slot payload summed across ranges. Excludes allocator overhead and transient resize copies. Independent process RSS in bench/parallel.json",
+  "checked_unit": "one checked declaration in one worker configuration, both layouts agree. Repetitions across configurations included",
+  "entries_unit": "one occupied (key,q,value) at end of one range in one configuration. Each bidirectional match counted once",
+  "map_unit_cases": 4231,
+  "compiler_agreement": [
+    "--release --opt 1",
+    "--release --opt 3 --lto full"
+  ],
+  "negative_controls": {
+    "test": "golden, first occupied checks slot in a temporary diagnostic build",
+    "value_bit": "MapValue",
+    "qualifier_bit": "MapMissing",
+    "entry_count": "MapCount"
+  },
+  "workers": [1,16],
+  "configurations": 80,
+  "checked": 225248,
+  "final_entries": 397450,
+  "matched": 397450,
+  "fallback": 0,
+  "row": [
+    "workers",
+    "checked",
+    "fixed_initial_bytes",
+    "fixed_final_bytes",
+    "initial_bytes",
+    "final_bytes",
+    "matched"
+  ],
+  "samples": [
+    {
+      "module": "Chain",
+      "export_sha256": "ae3ac46456e7047683fe406bc1068f44cdb772df9a396ba9c3801f88202d9d33",
+      "by_workers": [
+        [1,1931,720896,720896,312704,312704,1648],
+        [2,1931,1441792,1441792,314112,314112,2034],
+        [3,1931,2162688,2162688,237696,237696,2316],
+        [4,1931,2883584,2883584,316928,316928,2512],
+        [5,1931,3604480,3604480,201600,201600,2677],
+        [6,1931,4325376,4325376,241920,241920,2959],
+        [7,1931,5046272,5046272,282240,282240,3108],
+        [8,1931,5767168,5767168,322560,322560,3265],
+        [9,1931,6488064,6488064,187776,261504,3427],
+        [10,1931,7208960,7208960,208640,294656,3438],
+        [11,1931,7929856,7929856,229504,278656,3625],
+        [12,1931,8650752,8650752,250368,293376,3745],
+        [13,1931,9371648,9371648,271232,289664,3824],
+        [14,1931,10092544,10092544,292096,310528,3963],
+        [15,1931,10813440,10813440,312960,337536,4035],
+        [16,1931,11534336,11534336,333824,333824,4182]
+      ],
+      "eight_workers": {
+        "workers": 8,
+        "checked": 1931,
+        "fallback": 0,
+        "initial_slots": [4096,4096,2048,2048,1024,2048,4096,512,64,64,64],
+        "final_slots": [4096,4096,2048,2048,1024,2048,4096,512,64,64,64],
+        "final_entries": [904,617,348,215,75,321,750,35,0,0,0],
+        "max_lane_entries": [163,145,73,37,19,63,147,7,0,0,0],
+        "initial_bytes": 322560,
+        "final_bytes": 322560
+      }
+    },
+    {
+      "module": "Budget",
+      "export_sha256": "8cca3cfff8ce4d58d89d461c9efff346ce06db6de08aa6566641bfafaf2fbc47",
+      "by_workers": [
+        [1,1594,720896,720896,312704,312704,1529],
+        [2,1594,1441792,1441792,314112,314112,1901],
+        [3,1594,2162688,2162688,237696,237696,2186],
+        [4,1594,2883584,2883584,316928,316928,2335],
+        [5,1594,3604480,3604480,201600,201600,2610],
+        [6,1594,4325376,4325376,241920,241920,2718],
+        [7,1594,5046272,5046272,282240,282240,2770],
+        [8,1594,5767168,5767168,322560,322560,2956],
+        [9,1594,6488064,6488064,187776,261504,3060],
+        [10,1594,7208960,7208960,208640,282368,3056],
+        [11,1594,7929856,7929856,229504,272512,3256],
+        [12,1594,8650752,8650752,250368,293376,3397],
+        [13,1594,9371648,9371648,271232,314240,3532],
+        [14,1594,10092544,10092544,292096,322816,3472],
+        [15,1594,10813440,10813440,312960,325248,3560],
+        [16,1594,11534336,11534336,333824,339968,3848]
+      ],
+      "eight_workers": {
+        "workers": 8,
+        "checked": 1594,
+        "fallback": 0,
+        "initial_slots": [4096,4096,2048,2048,1024,2048,4096,512,64,64,64],
+        "final_slots": [4096,4096,2048,2048,1024,2048,4096,512,64,64,64],
+        "final_entries": [686,545,359,224,115,307,684,36,0,0,0],
+        "max_lane_entries": [183,143,73,54,27,56,129,5,0,0,0],
+        "initial_bytes": 322560,
+        "final_bytes": 322560
+      }
+    },
+    {
+      "module": "golden",
+      "export_sha256": "48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11",
+      "by_workers": [
+        [1,2330,720896,720896,312704,312704,2303],
+        [2,2330,1441792,1441792,314112,314112,2803],
+        [3,2330,2162688,2162688,237696,237696,3210],
+        [4,2330,2883584,2883584,316928,316928,3526],
+        [5,2330,3604480,3604480,201600,238464,3660],
+        [6,2330,4325376,4325376,241920,266496,3900],
+        [7,2330,5046272,5046272,282240,282240,4138],
+        [8,2330,5767168,5767168,322560,322560,4222],
+        [9,2330,6488064,6488064,187776,347520,4437],
+        [10,2330,7208960,7208960,208640,356096,4478],
+        [11,2330,7929856,7929856,229504,376960,4542],
+        [12,2330,8650752,8650752,250368,367104,4683],
+        [13,2330,9371648,9371648,271232,394112,4778],
+        [14,2330,10092544,10092544,292096,378112,4976],
+        [15,2330,10813440,10813440,312960,368256,5101],
+        [16,2330,11534336,11534336,333824,395264,5098]
+      ],
+      "eight_workers": {
+        "workers": 8,
+        "checked": 2330,
+        "fallback": 0,
+        "initial_slots": [4096,4096,2048,2048,1024,2048,4096,512,64,64,64],
+        "final_slots": [4096,4096,2048,2048,1024,2048,4096,512,64,64,64],
+        "final_entries": [1063,741,479,264,96,437,1076,63,3,0,0],
+        "max_lane_entries": [202,160,117,70,26,85,231,12,2,0,0],
+        "initial_bytes": 322560,
+        "final_bytes": 322560
+      }
+    },
+    {
+      "module": "surface",
+      "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
+      "by_workers": [
+        [1,4926,720896,917504,312704,509312,5396],
+        [2,4926,1441792,1441792,625408,625408,6355],
+        [3,4926,2162688,2162688,938112,938112,6947],
+        [4,4926,2883584,2883584,1250816,1250816,7331],
+        [5,4926,3604480,3604480,785280,785280,7828],
+        [6,4926,4325376,4325376,942336,942336,8222],
+        [7,4926,5046272,5046272,1099392,1099392,8429],
+        [8,4926,5767168,5767168,1256448,1256448,8646],
+        [9,4926,6488064,6488064,713088,713088,9017],
+        [10,4926,7208960,7208960,792320,792320,9210],
+        [11,4926,7929856,7929856,871552,871552,9648],
+        [12,4926,8650752,8650752,950784,950784,9775],
+        [13,4926,9371648,9371648,1030016,1030016,9969],
+        [14,4926,10092544,10092544,1109248,1109248,10084],
+        [15,4926,10813440,10813440,1188480,1188480,10333],
+        [16,4926,11534336,11534336,1267712,1267712,10524]
+      ],
+      "eight_workers": {
+        "workers": 8,
+        "checked": 4926,
+        "fallback": 0,
+        "initial_slots": [16384,16384,8192,8192,4096,8192,16384,512,64,64,64],
+        "final_slots": [16384,16384,8192,8192,4096,8192,16384,512,64,64,64],
+        "final_entries": [2591,1543,695,379,232,979,2160,66,1,0,0],
+        "max_lane_entries": [445,505,155,79,68,166,472,11,1,0,0],
+        "initial_bytes": 1256448,
+        "final_bytes": 1256448
+      }
+    },
+    {
+      "module": "step-tests",
+      "export_sha256": "ddae7db65d8e84ae5f58873a9b3a0b0a72b59f69da74aae009bf51663999dc19",
+      "by_workers": [
+        [1,3297,720896,720896,312704,312704,3568],
+        [2,3297,1441792,1441792,625408,625408,4162],
+        [3,3297,2162688,2162688,471168,471168,4750],
+        [4,3297,2883584,2883584,628224,628224,5091],
+        [5,3297,3604480,3604480,396160,396160,5358],
+        [6,3297,4325376,4325376,475392,475392,5697],
+        [7,3297,5046272,5046272,554624,554624,6019],
+        [8,3297,5767168,5767168,633856,633856,6182],
+        [9,3297,6488064,6488064,362880,424320,6495],
+        [10,3297,7208960,7208960,403200,452352,6640],
+        [11,3297,7929856,7929856,443520,468096,6802],
+        [12,3297,8650752,8650752,483840,508416,6876],
+        [13,3297,9371648,9371648,524160,524160,7042],
+        [14,3297,10092544,10092544,564480,589056,7264],
+        [15,3297,10813440,10813440,604800,604800,7477],
+        [16,3297,11534336,11534336,645120,645120,7514]
+      ],
+      "eight_workers": {
+        "workers": 8,
+        "checked": 3297,
+        "fallback": 0,
+        "initial_slots": [8192,8192,4096,4096,2048,4096,8192,512,64,64,64],
+        "final_slots": [8192,8192,4096,4096,2048,4096,8192,512,64,64,64],
+        "final_entries": [1965,935,538,298,117,764,1507,58,0,0,0],
+        "max_lane_entries": [326,198,123,87,27,137,293,11,0,0,0],
+        "initial_bytes": 633856,
+        "final_bytes": 633856
+      }
+    }
+  ]
+}
