@@ -1,0 +1,9 @@
+--- a/src/study.blood
++++ b/src/study.blood
+@@ -18,0 +19,2 @@
++    index_ns: Vec<u64> = [],
++    index_bytes: u64 = 0,
+@@ -85 +87,2 @@
+-        parse_ns:median(timing.load_ns), identity_ns:median(timing.identity_ns), recheck_ns:move ns
++        parse_ns:median(timing.load_ns), identity_ns:median(timing.identity_ns), recheck_ns:move ns,
++        index_ns:timing.roots_ns.clone(), index_bytes:4 * (snapshot.heads.len() + snapshot.prev.len())

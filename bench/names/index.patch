@@ -1,0 +1,72 @@
+--- a/src/kernel.blood
++++ b/src/kernel.blood
+@@ -193,0 +194 @@
++@inline(always)
+@@ -194,0 +196,6 @@
++priv fn tail_key(s: str) -> u64 {
++    let len = s.len()
++    if len == 0 { return 0 }
++    (len * 131) ^ (s.byte(0).to_u64() * 167) ^ (s.byte(len >> 1).to_u64() * 257) ^ s.byte(len - 1).to_u64()
++}
++
+@@ -196 +202,0 @@
+-    let h = 0u64
+@@ -198,5 +204,2 @@
+-    while i > 0 && name.byte(i - 1) != '.' {
+-        i -= 1
+-        h = h * 131 + name.byte(i).to_u64()
+-    }
+-    h & 4095
++    while i > 0 && name.byte(i - 1) != '.' { i -= 1 }
++    tail_key(name[i..])
+@@ -205,6 +208,27 @@
+-priv fn index_snapshot(move env: leaner.Env, move stats: leaner.CheckStats) -> Snapshot {
+-    let heads = Vec.with_capacity<u32>(4096)
+-    for i in 0..4096 { heads.push(leaner.NONE_U32) }
+-    let prev = Vec.with_capacity<u32>(env.decls.len())
+-    for i in 0..env.decls.len() {
+-        if env.decls[i].name == 0 { prev.push(leaner.NONE_U32); continue }
++@inline(always)
++@overflow(wrap)
++priv fn pair_key(parent: u64, leaf: u64) -> u64 { (parent * 399) ^ leaf }
++
++@inline(always)
++priv fn name_key(env: leaner.Env, n: leaner.NameNode) -> u64 {
++    if n.is_str() { tail_key(env.name_strs[n.str_idx()]) } else { env.name_num(n) }
++}
++
++priv fn slot_key(root: str, s: NameSlot) -> u64 {
++    if s.numeric is .Some(v) { v } else { tail_key(root[s.lo..s.hi]) }
++}
++
++priv fn plain_key(root: str) -> u64 {
++    let start = root.len()
++    while start > 0 && root.byte(start - 1) != '.' { start -= 1 }
++    let parent = if start == 0 { 0u64 } else { bucket(root[..start - 1]) }
++    pair_key(parent, tail_key(root[start..]))
++}
++
++priv fn index_snapshot(move env: leaner.Env, move stats: leaner.CheckStats) -> Snapshot {
++    let size = 1024u64
++    while size * 2 < env.decls.len() && size < 4096 { size *= 2 }
++    let heads = Vec.filled<u32>(size, leaner.NONE_U32)
++    let prev = Vec.filled<u32>(env.decls.len(), leaner.NONE_U32)
++    for i in 0..env.decls.len() {
++        if env.decls[i].name == 0 { continue }
+@@ -212,2 +236,3 @@
+-        let slot = if n.is_str() { bucket(env.name_strs[n.str_idx()]) } else { env.name_num(n) & 4095 }
+-        prev.push(heads[slot])
++        let parent = if n.pre == 0 { 0u64 } else { name_key(env, env.names[n.pre.to_u64()]) }
++        let slot = pair_key(parent, name_key(env, n)) & (size - 1)
++        prev[i] = heads[slot]
+@@ -222,3 +247,4 @@
+-        let tail = parts[parts.len()-1]
+-        let slot = if tail.numeric is .Some(v) { v & 4095 } else { bucket(root[tail.lo..tail.hi]) }
+-        let j = snap.heads[slot]
++        let last = parts.len() - 1
++        let parent = if last == 0 { 0u64 } else { slot_key(root, parts[last - 1]) }
++        let slot = pair_key(parent, slot_key(root, parts[last]))
++        let j = snap.heads[slot & (snap.heads.len() - 1)]
+@@ -232 +258 @@
+-    let j = snap.heads[bucket(root)]
++    let j = snap.heads[plain_key(root) & (snap.heads.len() - 1)]

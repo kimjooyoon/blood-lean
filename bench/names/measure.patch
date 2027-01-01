@@ -1,0 +1,53 @@
+--- a/src/dispatch.blood
++++ b/src/dispatch.blood
+@@ -3,2 +3,2 @@
+-const CONTROL_TOOLS: str = ".build/dispatch"
+-const DISPATCH_TOOLS: str = ".build/stride"
++const CONTROL_TOOLS: str = ".build/stride"
++const DISPATCH_TOOLS: str = ".build/names"
+@@ -43 +43,3 @@
+-              "stride/Stride.lean", "arena/replay-input.sh", "arena/library.sh", "arena/replay-merged.json", "standings.json"] {
++              "stride/Stride.lean", "names/build.mk", "names/Makefile", "names/audit_entry.blood", "names/audit.blood",
++              "names/time.patch", "names/index.patch", "names/measure.patch", "names/NameIndex.lean", "names/gate.blood",
++              "names/public.json", "names/local.json"] {
+@@ -51,3 +53,2 @@
+-    for exe in ["$CONTROL_TOOLS/variant", "$DISPATCH_TOOLS/variant", "$CONTROL_TOOLS/blood-lean",
+-                "$DISPATCH_TOOLS/blood-lean", "$DISPATCH_TOOLS/lab", REF,
+-                "$DISPATCH_TOOLS/arena"] {
++    for exe in ["$DISPATCH_TOOLS/control", "$DISPATCH_TOOLS/variant", "$CONTROL_TOOLS/blood-lean",
++                "$DISPATCH_TOOLS/blood-lean", REF] {
+@@ -62 +63,2 @@
+-    cmd.args = ["-l","$path/variant","visit",module.clone(),"$workers",alternate.clone()]
++    let exe = if path == CONTROL_TOOLS { "$DISPATCH_TOOLS/control" } else { "$DISPATCH_TOOLS/variant" }
++    cmd.args = ["-l",move exe,"visit",module.clone(),"$workers",alternate.clone()]
+@@ -160 +162 @@
+-        study.groups.len() == pins.groups.len() && study.cli_mcp == 2 && study.binaries.len() == 7 &&
++        study.groups.len() == pins.groups.len() && study.cli_mcp == 2 && study.binaries.len() == 5 &&
+@@ -164 +166 @@
+-    let out = "module\tworkers\tdecls\troots\tpairs\twins\tpair_ppm\truns\tlean_ns\tcontrol_ns\tcandidate_ns\tcontrol_p90\tcandidate_p90\tlean_x\tcontrol_rss\tcandidate_rss\tcontrol_peak\tcandidate_peak\tcontrol_retired\tcandidate_retired\n"
++    let out = "module\tworkers\tdecls\troots\tpairs\twins\tpair_ppm\truns\tlean_ns\tcontrol_ns\tcandidate_ns\tcontrol_p90\tcandidate_p90\tlean_x\tcontrol_rss\tcandidate_rss\tcontrol_peak\tcandidate_peak\tcontrol_retired\tcandidate_retired\tcontrol_index_ns\tcandidate_index_ns\tindex_ppm\tcontrol_bytes\tcandidate_bytes\n"
+@@ -177,0 +180,2 @@
++            let indexes = Vec.new<u64>()
++            let revised = Vec.new<u64>()
+@@ -185,0 +190,2 @@
++                name_index(p.control.row, false, mut indexes)?
++                name_index(p.candidate.row, true, mut revised)?
+@@ -197 +203,3 @@
+-            out.push("${g.module}\t$width\t${g.lean.checked}\t${pin.roots}\t$DISPATCH_ROUNDS\t$wins\t${median(ratios)}\t$n\t$baseline\t${a.times[n/2]}\t${b.times[n/2]}\t${a.times[p90]}\t${b.times[p90]}\t$ratio\t${a.rss}\t${b.rss}\t${a.peak}\t${b.peak}\t${median(a.retired)}\t${median(b.retired)}\n")
++            let x = median(indexes)
++            let y = median(revised)
++            out.push("${g.module}\t$width\t${g.lean.checked}\t${pin.roots}\t$DISPATCH_ROUNDS\t$wins\t${median(ratios)}\t$n\t$baseline\t${a.times[n/2]}\t${b.times[n/2]}\t${a.times[p90]}\t${b.times[p90]}\t$ratio\t${a.rss}\t${b.rss}\t${a.peak}\t${b.peak}\t${median(a.retired)}\t${median(b.retired)}\t$x\t$y\t${y * 1_000_000 / x}\t${g.pairs[0].control.row.index_bytes}\t${g.pairs[0].candidate.row.index_bytes}\n")
+@@ -209,2 +217 @@
+-    if args[0] == "node" && key != "Chain" && key != "Budget" { return stride_node(key)? }
+-    if args[0] == "extra" { return stride_extra(key)? }
++    if args[0] == "node" && key != "Chain" && key != "Budget" { return name_node(key)? }
+@@ -213 +220,2 @@
+-    if args[0] == "gate" { return stride_gate(pins)? }
++    if args[0] == "faults" { return name_faults(pins)? }
++    if args[0] == "gate" { return name_gate(pins)? }
+@@ -216 +224 @@
+-        let file = if node { "bench/stride/wtn.json" } else { key.clone() }
++        let file = if node { "bench/names/wtn.json" } else { key.clone() }
+@@ -222 +230 @@
+-    stride_proof()?
++    name_proof()?

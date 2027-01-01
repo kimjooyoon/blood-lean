@@ -1,0 +1,164 @@
+namespace blood_lean
+
+priv fn name_node(key: str) -> str fails { Failure } {
+    return match key {
+        "root" => r#"{"v":1,"makefile":"bench/names/Makefile","opt_in":true,"next":["names","names-check","names-study","names-table","names-gate","verify-names"]}"#,
+        "names" => r#"{"bin":".build/names/blood-lean","base":"stride","modes":["cli","mcp"],"next":["index","training"]}"#,
+        "index" => r#"{"key":["parent","leaf"],"str":["length","first","middle","last"],"number":"u64","slots":[1024,2048,4096],"identity":"full typed path","payload":"4*(slots+decls)","next":["names-check"]}"#,
+        "training" => r#"{"source":"public Golden","decls":2330,"per_binary":true,"stale":0,"input":"48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11"}"#,
+        "names-check" => r#"{"targets":["names-proof","names-audit","names-local"],"rows":["bench/names/public.json","bench/names/local.json"],"probes":"sum of visited nodes for one exact query per declaration","next":["proof"]}"#,
+        "proof" => r#"{"path":"bench/names/NameIndex.lean","scope":["exact search through one slot","reverse insertion","typed segment distinction","array sizes"],"runtime_proved":false}"#,
+        "names-study" => r#"{"host":"Darwin arm64","env":["WTN","WTN_ZYME"],"workers":[8,10],"per_module_worker":{"pairs":16,"fresh_per_process":11},"bins":["control","variant","stride-cli","names-cli","kernel-ref"],"cache":false,"next":["names-table"]}"#,
+        "names-table" => r#"{"inputs":["wtn","repeat"],"stat":"upper_median","reference":"Lean.Kernel.Environment.addDeclCore","times_ns":["validate_all","index_snapshot","attest"],"index_ns":["index_snapshot","attest"],"excluded":["parse","compare_roots"],"memory":"max process","next":["Chain","Budget","names-gate"]}"#,
+        "names-gate" => r#"{"pairs_per_cell":32,"ppm":"candidate/control","faster":"majority of paired medians and lower pooled median in both runs","index_faster":"same criteria on subset","goal":"full recheck 10000x Lean both runs"}"#,
+        "verify-names" => r#"{"reports":["wtn.tsv","repeat.tsv","gate.json"],"local_wtn_required":false,"fresh":"names-study"}"#,
+        _ => { fail Failure { label:"dispatch_node" } },
+    }
+}
+
+priv fn name_index(v: Rechecks, changed: bool, mut out: Vec<u64>) fails { Failure } {
+    let slots = if !changed || v.checked > 4096 { 4096u64 } else if v.checked > 2048 { 2048u64 } else { 1024u64 }
+    ensure(v.index_ns.len() == RECHECK_REPS && v.index_bytes == (v.checked + slots) * 4, "dispatch_index")?
+    for i in 0..RECHECK_REPS {
+        ensure(v.index_ns[i] > 0 && v.index_ns[i] < v.recheck_ns[i], "dispatch_index_clock")?
+        out.push(v.index_ns[i])
+    }
+}
+
+priv fn name_read(file: str, pins: SupportStudy) -> DispatchStudy
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let raw = std.sys.Fs.read_regular_bounded_nofollow("bench/names/$file.json", 262144)?
+    let record = std.json.decode<DispatchStudy>(std.text.from_utf8_lossy(raw.view_of()))?
+    let _ = dispatch_table(record, pins, "")?
+    record
+}
+
+priv fn name_proof() needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    for f in ["bench/stride/Stride.lean","bench/names/NameIndex.lean"] {
+        let _ = invoke("lean", ["-DwarningAsError=true",f.clone()], 0)?
+    }
+}
+
+priv fn name_faults(pins: SupportStudy) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let r = name_read("wtn", pins)?
+    for i in 0u64..12 {
+        let x = r.clone()
+        if i == 0 { x.cli_mcp -= 1 }
+        if i == 1 { x.harness_sha256 = "bad" }
+        if i == 2 { x.binaries[0] = r.binaries[1].clone() }
+        if i == 3 { x.groups[0].mutants -= 1 }
+        if i == 4 { x.groups[1].pairs[0].candidate.row.index_ns = [] }
+        if i == 5 { x.groups[0].pairs[0].control.row.index_ns[0] = 0 }
+        if i == 6 { x.groups[1].pairs[1].control.row.index_bytes -= 4 }
+        if i == 7 { x.groups[0].pairs[0].candidate.row.index_bytes += 4 }
+        if i == 8 { x.groups[0].pairs[1].candidate.row.checked -= 1 }
+        if i == 9 { x.groups[0].pairs[0].candidate.row.index_ns[0] = r.groups[0].pairs[0].candidate.row.recheck_ns[0] }
+        if i == 10 { x.groups[0].pairs[0].candidate.row.reference_sha256 = "bad" }
+        if i == 11 { x.groups[0].pairs[1].control.row.roots -= 1 }
+        let rejected = try { let _ = dispatch_table(x, pins, "")?; false } catch {
+            Failure { .. } => true,
+            e => { fail e },
+        }
+        ensure(rejected, "dispatch_fault_$i")?
+    }
+    r#"{"valid":1,"invalid":12}"#
+}
+
+@derive(std.Json)
+struct NameCell {
+    module: str,
+    workers: u64,
+    pairs: u64 = 0,
+    wins: u64 = 0,
+    ties: u64 = 0,
+    pair_ppm: u64 = 0,
+    index_wins: u64 = 0,
+    index_ppm: u64 = 0,
+    index_faster: bool = true,
+    process_insn_ppm: u64 = 0,
+    peak_bytes: Vec<u64> = [],
+    target_ns: Vec<u64> = [],
+    candidate_ns: Vec<u64> = [],
+    faster: bool = true,
+    lower_work: bool = true,
+    goal: bool = true,
+}
+
+priv fn name_cell(a: DispatchGroup, b: DispatchGroup, width: u64) -> NameCell fails { Failure } {
+    let row = NameCell { module:a.module.clone(), workers:width }
+    let ratios = Vec.new<u64>()
+    let costs = Vec.new<u64>()
+    let index_ratios = Vec.new<u64>()
+    let control_peak = 0u64
+    let candidate_peak = 0u64
+    for k in 0u64..2 {
+        let g = if k == 0 { a } else { b }
+        let left = Vec.new<u64>()
+        let right = Vec.new<u64>()
+        let wins = 0u64
+        let work_wins = 0u64
+        let root_wins = 0u64
+        let before = Vec.new<u64>()
+        let after = Vec.new<u64>()
+        for i in 0..g.pairs.len() {
+            let (n, _) = dispatch_order(i)
+            if n != width { continue }
+            let p = g.pairs[i]
+            let x = median(p.control.row.recheck_ns)
+            let y = median(p.candidate.row.recheck_ns)
+            for t in p.control.row.recheck_ns { left.push(t) }
+            for t in p.candidate.row.recheck_ns { right.push(t) }
+            name_index(p.control.row, false, mut before)?
+            name_index(p.candidate.row, true, mut after)?
+            let u = median(p.control.row.index_ns)
+            let v = median(p.candidate.row.index_ns)
+            if v < u { root_wins += 1 }
+            index_ratios.push(v * 1_000_000 / u)
+            if y < x { wins += 1 }
+            if y == x { row.ties += 1 }
+            if p.candidate.retired < p.control.retired { work_wins += 1 }
+            ensure(p.candidate.retired <= std.u64.MAX / 1_000_000, "dispatch_retired")?
+            ratios.push(y * 1_000_000 / x)
+            costs.push(p.candidate.retired * 1_000_000 / p.control.retired)
+            control_peak = std.num.max(control_peak, p.control.peak_bytes)
+            candidate_peak = std.num.max(candidate_peak, p.candidate.peak_bytes)
+        }
+        let lean = median(g.lean.kernel_ns)
+        let took = median(right)
+        row.target_ns.push(lean / GOAL_X)
+        row.candidate_ns.push(took)
+        row.pairs += DISPATCH_ROUNDS
+        row.wins += wins
+        row.index_wins += root_wins
+        row.index_faster = row.index_faster && root_wins * 2 > DISPATCH_ROUNDS && median(after) < median(before)
+        row.faster = row.faster && wins * 2 > DISPATCH_ROUNDS && took < median(left)
+        row.lower_work = row.lower_work && work_wins * 2 > DISPATCH_ROUNDS
+        row.goal = row.goal && reaches_goal(lean, took)
+    }
+    row.pair_ppm = median(ratios)
+    row.index_ppm = median(index_ratios)
+    row.process_insn_ppm = median(costs)
+    row.peak_bytes = [control_peak,candidate_peak]
+    row
+}
+
+priv fn name_gate(pins: SupportStudy) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    name_proof()?
+    let a = name_read("wtn", pins)?
+    let b = name_read("repeat", pins)?
+    ensure(a.binaries == b.binaries && a.cpu == b.cpu && a.os == b.os, "dispatch_rebuild")?
+    let cells = Vec.new<NameCell>()
+    for j in 0..a.groups.len() {
+        ensure(a.groups[j].lean.kernel_ns != b.groups[j].lean.kernel_ns, "dispatch_duplicate_lean")?
+        for i in 0..a.groups[j].pairs.len() {
+            ensure(a.groups[j].pairs[i].control.row.index_ns != b.groups[j].pairs[i].control.row.index_ns &&
+                a.groups[j].pairs[i].candidate.row.index_ns != b.groups[j].pairs[i].candidate.row.index_ns &&
+                a.groups[j].pairs[i].control.row.recheck_ns != b.groups[j].pairs[i].control.row.recheck_ns &&
+                a.groups[j].pairs[i].candidate.row.recheck_ns != b.groups[j].pairs[i].candidate.row.recheck_ns, "dispatch_duplicate_visit")?
+        }
+        for n in [8u64,10u64] { cells.push(name_cell(a.groups[j], b.groups[j], n)?) }
+    }
+    std.json.encode(cells)
+}
