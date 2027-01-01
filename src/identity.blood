@@ -225,7 +225,7 @@ priv fn compare_core(a: Snapshot, b: Snapshot, roots: Vec<str>, mut c: Compare) 
 }
 
 priv fn compare_files(left: str, right: str, roots: Vec<str>) -> Reply
-    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } {
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } {
     try {
         let a = open_snapshot(left)?
         let b = open_snapshot(right)?

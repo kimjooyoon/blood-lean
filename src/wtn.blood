@@ -40,7 +40,15 @@ priv fn inventory(module: str, source: str, target: str) -> Vec<str> fails { Fai
 }
 
 @derive(std.Json)
+struct SourceUsage {
+    roots: Vec<str>,
+    kinds: Vec<str>,
+}
+
+@derive(std.Json)
 struct Corpus {
+    syntax_used: u64,
+    syntax_covered: u64,
     module: str,
     source_sha256: str,
     export_sha256: str,
@@ -173,13 +181,25 @@ struct Source {
     target: str,
 }
 
-priv fn corpus(tmp: str, input: Source, tools: str, bench: bool) -> str
-    needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, leaner.Pages }
+priv fn corpus(tmp: str, input: Source, tools: str, bench: bool, mut kinds: Set<str>) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
     let source = std.sys.Fs.read_text(input.file)?
     let module = input.module.clone()
     let target = input.target.clone()
     let roots = inventory(module, source, target)?
+    let src = "$tmp/$module.lean"
+    std.sys.write_text(src, source)?
+    let usage = std.json.decode<SourceUsage>(invoke("/usr/bin/env", ["-u","LEAN_PATH",EXPORTER,"--usage",module.clone(),src.clone()], 0)?)?
+    ensure(usage.roots.len() == roots.len() && !usage.kinds.is_empty(), "source_shape")?
+    for name in roots { ensure(usage.roots.contains(name), "source_inventory")? }
+    let pinned = std.json.decode<Vec<str>>(std.sys.Fs.read_text("tests/fixtures/syntax.json")?)?
+    let matched = 0u64
+    for kind in usage.kinds {
+        ensure(pinned.contains(kind), "missing_golden $kind")?
+        let _ = kinds.insert(kind.clone())
+        matched += 1
+    }
     let hash = hex32(std.crypto.sha256(source))
     let key = hex32(std.crypto.sha256("pack2 $hash $tools ${std.json.encode(roots)}"))
     let hit = prepare(tmp, module, source, roots, key)?
@@ -209,13 +229,12 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool) -> str
     }
     let data = Corpus { module: module.clone(), source_sha256: hash, export_sha256: hex32(std.crypto.sha256(bytes.view_of())),
                         bytes: bytes.len(), roots: roots.len(), checked, edges, cache_hit: hit,
-                        cli_ns: elapsed, rejected_mutants: 3 }
+                        cli_ns: elapsed, rejected_mutants: 3, syntax_used: usage.kinds.len(), syntax_covered: matched }
     if !bench { return std.json.encode(data) }
     let reps = 9u64
     control[0] = path.clone()
     control[1] = "$reps"
     let baseline = std.json.decode<LeanTiming>(invoke(REF, control, 0)?)?
-    let src = "$tmp/$module.lean"
     let alternate = "$tmp/$module-reversed.ndjson"
     std.sys.write_text(src, source)?
     let export: Vec<str> = ["-u", "LEAN_PATH", "BLOOD_LEAN_EXPORT=$EXPORTER", BIN, "pack", src, alternate.clone()]
@@ -244,19 +263,20 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool) -> str
 }
 
 priv fn wtn(tmp: str, bench: bool) -> str
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
     if !std.sys.Fs.exists(STORE)? { std.sys.Fs.create_dir_mode(STORE, 448)? }
     let lean = invoke("lean", ["--version"], 0)?.trim()
     let tools = "${file_key(EXPORTER)?} $lean"
     let chain = std.sys.Env.var("WTN") ?? "../wtn"
     let budget = std.sys.Env.var("WTN_ZYME") ?? "../wtn-zyme"
-    let a = corpus(tmp, Source { file: "$chain/spec/lean/Chain.lean", module: "Chain", target: "Chain.safe" }, tools, bench)?
-    let b = corpus(tmp, Source { file: "$budget/proof/Budget.lean", module: "Budget", target: "Budget.cumulative" }, tools, bench)?
+    let kinds = Set.new<str>()
+    let a = corpus(tmp, Source { file: "$chain/spec/lean/Chain.lean", module: "Chain", target: "Chain.safe" }, tools, bench, mut kinds)?
+    let b = corpus(tmp, Source { file: "$budget/proof/Budget.lean", module: "Budget", target: "Budget.cumulative" }, tools, bench, mut kinds)?
     if !bench { return "[$a,$b]" }
     let cpu = invoke("sysctl", ["-n","machdep.cpu.brand_string"], 0)?.trim()
     let os = invoke("sw_vers", ["-productVersion"], 0)?.trim()
     let compiler = invoke(".tools/blood/blood", ["--version"], 0)?.trim()
-    let header = r#"{"v":1,"unit":"ns","goal":1000,"stat":"median","reference":"Lean.Kernel.Environment.addDeclCore in export order + roots","candidate":"leaner.run_env + index + roots","parse":"separate per iteration","worker_profile":"instrumented, seven independent probes, medians, excluded from speedup","branch_audit":"default loader, three serial rechecks outside timing","branch_serial":"same checks with serial loader","proof_cache":false,"agent":"in-process MCP JSON-RPC with LF, both snapshots prechecked, one graph call per distinct reachable declaration (first page), term and universe on each side versus one compare call, no handshake","identity":"same source, reversed root order, both verified, excluded from speedup""#
-    "$header,\"src_sha256\":\"${source_key()?}\",\"macos\":${std.json.encode(os)},\"cpu\":${std.json.encode(cpu)},\"compiler\":${std.json.encode(compiler)},\"lean\":${std.json.encode(lean)},\"samples\":[$a,$b]}"
+    let header = r#"{"v":1,"unit":"ns","goal":1000,"stat":"median","reference":"Lean.Kernel.Environment.addDeclCore in export order + roots","candidate":"leaner.validate_all + index + roots","parse":"separate per iteration","worker_profile":"instrumented, seven independent probes, medians, excluded from speedup","branch_audit":"default loader, three serial rechecks outside timing","branch_serial":"same checks with serial loader","proof_cache":false,"agent":"in-process MCP JSON-RPC with LF, both snapshots prechecked, one graph call per distinct reachable declaration (first page), term and universe on each side versus one compare call, no handshake","identity":"same source, reversed root order, both verified, excluded from speedup""#
+    "$header,\"syntax\":{\"baseline\":\"tests/fixtures/syntax.json\",\"distinct\":${kinds.len()},\"uncovered\":0},\"src_sha256\":\"${source_key()?}\",\"macos\":${std.json.encode(os)},\"cpu\":${std.json.encode(cpu)},\"compiler\":${std.json.encode(compiler)},\"lean\":${std.json.encode(lean)},\"samples\":[$a,$b]}"
 }

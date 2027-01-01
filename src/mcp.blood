@@ -86,7 +86,7 @@ priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>, 
             loop {
                 let .Some(elem) = it.next_elem()? else { break }
                 let key = elem.as_str()?
-                if roots.len() >= 256 || !is_name(key) || !names.insert(key.clone()) { return rpc_error(id, -32602, "roots") }
+                if roots.len() >= 256 || !is_name(key, true) || !names.insert(key.clone()) { return rpc_error(id, -32602, "roots") }
                 roots.push(move key)
             }
             if roots.is_empty() { return rpc_error(id, -32602, "roots") }

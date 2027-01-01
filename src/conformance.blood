@@ -1,0 +1,112 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct EnvResult {
+    decision: str,
+    code: str = "",
+    checked: u64 = 0,
+    theorems: u64 = 0,
+    workers: u64 = 0,
+    deep: bool = false,
+}
+
+priv fn judge_env(file: str, arena: bool, serial: bool) -> EnvResult
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError } {
+    try {
+        let env = if serial { leaner.parse_ndjson(std.sys.Fs.read(file)?)? } else { read_env(file)? }
+        let workers = if serial { 1u64 } else { worker_count(env) }
+        let cfg = policy(workers)
+        if arena { cfg.permit_all_axioms = true }
+        let result = leaner.validate_all(move env, move cfg)?
+        let stats = move result.stats
+        if stats.total_decls != result.env.decls.len() { return EnvResult { decision: "unknown", code: "count" } }
+        EnvResult { decision: "accept", checked: stats.total_decls, theorems: stats.thms_checked, workers: if result.deep { 1 } else { workers }, deep: result.deep }
+    } catch {
+        leaner.KernelError { kind, msg } => {
+            let reply = kernel_problem(leaner.KernelError.make(kind, msg))
+            EnvResult { decision: if reply.status == "rejected" { "reject" } else { "unknown" }, code: kind.clone() }
+        },
+        e => { fail e },
+    }
+}
+
+@derive(std.Json)
+struct LibraryBatch {
+    owner: str,
+    modules: u64,
+    roots: u64,
+    checked: u64,
+    theorems: u64,
+    axioms: Vec<str>,
+}
+
+@derive(std.Json)
+struct LibraryMatch {
+    inventory: LibraryBatch,
+    kernel: NativeCount,
+    blood: EnvResult,
+    export_sha256: str,
+}
+
+priv fn library_batch(tmp: str, owner: str, roots: u64) -> LibraryMatch
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
+    let file = "$tmp/$owner.ndjson"
+    let summary = "$tmp/$owner.json"
+    let cmd = std.sys.command("/usr/bin/env")
+    cmd.args = ["-u","LEAN_PATH",EXPORTER,"--library",owner.clone(),summary.clone()]
+    cmd.stdout = .File { path: file.clone() }
+    if run_tool(mut cmd, "library") is .Some(err) { fail Failure { label: err.detail } }
+    let inventory = std.json.decode<LibraryBatch>(std.sys.Fs.read_text(summary)?)?
+    ensure(inventory.owner == owner && inventory.roots == roots && inventory.modules > 0, "inventory_$owner")?
+    let export_sha256 = file_key(file)?
+    let kernel = std.json.decode<NativeCount>(invoke(REF, ["--environment",file.clone()], 0)?)?
+    let blood = std.json.decode<EnvResult>(invoke(".build/blood-lean-lab", ["env",file.clone()], 0)?)?
+    ensure(file_key(file)? == export_sha256, "changed_$owner")?
+    std.sys.Fs.remove(file)?
+    ensure(blood.decision == "accept" && blood.checked == inventory.checked && kernel.checked == inventory.checked
+        && blood.theorems == inventory.theorems && kernel.theorems == inventory.theorems
+        && blood.theorems >= roots, "disagreement_$owner")?
+    LibraryMatch { inventory: move inventory, kernel, blood: move blood, export_sha256 }
+}
+
+priv fn depth_test(tmp: str) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
+    let file = ".build/arena-$ARENA/good/perf/beta-ladder.ndjson"
+    let gold = "$GOLD/kernel.ndjson"
+    field_is(invoke(BIN, ["replay",gold.clone(),"Golden.α₀"], 0)?, "status", "verified")?
+    let name = r#"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"compare","arguments":{"roots":["Golden.α₀"]}}}"#
+    let reply = exchange(["mcp",gold.clone(),gold.clone()], "$INIT\n$READY\n$name\n", 0)?
+    ensure(reply.contains("same_statement"), "unicode_root")?
+    let target = "beta_ladder"
+    field_is(invoke(BIN, ["replay",file.clone(),target.clone()], 0)?, "status", "verified")?
+    let src = std.sys.Fs.read_text(file)?
+    let changed = src.replace(r#""arg":4278,"fn":4277"#, r#""arg":43,"fn":4277"#)
+    ensure(changed != src, "deep_mutant")?
+    let bad = "$tmp/invalid.ndjson"
+    std.sys.write_text(bad, changed)?
+    field_is(invoke(BIN, ["replay",bad.clone(),target.clone()], 1)?, "code", "TypeMismatch")?
+    let cmd = std.sys.command(REF)
+    cmd.args = ["--environment",bad.clone()]
+    std.sys.timeout(mut cmd, 30_000_000_000)
+    let res = std.sys.Process.run_status(cmd)?
+    ensure(res.status == (.Code { code: 1 }) && res.stderr.contains("(kernel) application type mismatch"), "deep_oracle")?
+    let denied = ".build/arena-$ARENA/good/tutorial/035_letRed.ndjson"
+    field_is(invoke(BIN, ["replay",denied,target], 1)?, "code", "UnpermittedAxiom")?
+}
+
+priv fn conformance(tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let small = golden(true)?
+    let forms = Set.new<str>()
+    let latest = round_test(ARENA, "all", mut forms)?
+    let earlier = round_test("2026-09", "all", mut forms)?
+    depth_test(tmp)?
+    let batches = Vec.new<LibraryMatch>()
+    batches.push(library_batch(tmp, "Init", 45589)?)
+    batches.push(library_batch(tmp, "Std", 34804)?)
+    batches.push(library_batch(tmp, "Lean", 9416)?)
+    let head = r#"{"v":1,"library_source":"Lean 4.34.1 import Init, Std, Lean grouped by module owner including generated and private theorems","overlap":"dependency closures overlap, roots disjoint","reference":"ordered Kernel.Environment.addDeclCore, all declarations","arena_scope":"archived downloadable good/bad only, allow typed axioms, no sum across rounds","controls":["deep application type mismatch","restricted deployment axioms"]"#
+    "$head,\"src_sha256\":\"${source_key()?}\",\"golden\":$small,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
+}

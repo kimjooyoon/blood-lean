@@ -44,7 +44,7 @@ priv fn write_reply(r: Reply) needs { std.sys.Stdio } fails { std.sys.IoError } 
 }
 
 priv fn dispatch(args: Vec<str>) -> Reply
-    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages } {
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages } {
     if args.len() == 2 && (args[0] == "check" || args[0] == "plan" || args[0] == "emit") {
         let input = try {
             if args[1] == "-" { std.sys.Stdio.read_all_bytes(16_777_216)?.to_str()? }
@@ -65,7 +65,7 @@ priv fn dispatch(args: Vec<str>) -> Reply
         if pack && !args[2].ends_with(".ndjson") { return problem("cli", "expected_ndjson", args[2]) }
         let roots = args.slice(if pack { 3 } else { 2 }, args.len())
         for name in roots {
-            if !is_name(name) { return problem("cli", "bad_target", name) }
+            if !is_name(name, true) { return problem("cli", "bad_target", name) }
         }
         if args[0] == "replay" { return replay(args[1], roots) }
         return verify(args[1], roots, if pack { args[2].clone() } else { "" })
@@ -74,7 +74,7 @@ priv fn dispatch(args: Vec<str>) -> Reply
 }
 
 priv fn cli(args: Vec<str>) -> u8
-    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, leaner.Pages }
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError } {
     if args.is_empty() || (args[0] == "graph" && args.len() <= 2) {
         let page = if args.len() == 2 { node(args[1]) } else { node("root") }
@@ -120,7 +120,7 @@ priv fn cli(args: Vec<str>) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, leaner.Pages } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
         try { cli(std.os.args())? } catch { std.sys.IoError { .. } => 2 }
     }
 }

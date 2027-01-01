@@ -1,0 +1,58 @@
+namespace leaner
+
+struct Recheck {
+    env: Env,
+    cfg: CheckConfig,
+    stats: CheckStats,
+    engine: InOrder,
+}
+
+pub struct Validated {
+    pub env: Env,
+    pub stats: CheckStats,
+    pub deep: bool,
+}
+
+fn retry_deep(move input: Recheck) -> Result<Validated, KernelError> {
+    try {
+        let engine = move input.engine
+        let total = input.env.decls.len()
+        for i in 0..total {
+            if engine.run(input.env, i, i + 1, input.cfg)? != i + 1 { fail KernelError.make("InternalError", "deep coverage") }
+        }
+        engine.hc[0].second.give_back()
+        input.stats.gave_up = engine.hc[0].gave_up
+        .Ok(Validated { env: move input.env, stats: move input.stats, deep: true })
+    } catch {
+        e => .Err(KernelError.make(e.kind, e.msg)),
+    }
+}
+
+pub fn validate_all(move env: Env, move cfg: CheckConfig) -> Validated
+    needs { std.sys.Threads, std.tasks.Tasks, Pages } fails { KernelError } {
+    cfg.retry_depth = cfg.max_depth == DEFAULT_TC_DEPTH
+    try {
+        let stats = run_env(env, cfg)?
+        return Validated { env: move env, stats: move stats, deep: false }
+    } catch {
+        e => {
+            if !cfg.retry_depth || e.kind != "ResourceLimit" || !e.msg.ends_with("max typechecker recursion depth exceeded") {
+                fail KernelError.make(e.kind, e.msg)
+            }
+        },
+    }
+    let opts = std.sys.Thread.Options { stack_bytes: .Some(64 * 1024 * 1024) }
+    cfg.retry_depth = false
+    cfg.num_threads = 1
+    cfg.max_depth = 16_384
+    let stats = validate_env(env, cfg, true)?
+    let engine = InOrder.new(env, cfg)?
+    let arg = Recheck { env: move env, cfg: move cfg, stats: move stats, engine: move engine }
+    let .Ok(handle) = std.sys.Thread.spawn(move arg, opts, retry_deep) else {
+        fail KernelError.make("ResourceLimit", "deep stack unavailable")
+    }
+    match std.sys.Thread.join(move handle) {
+        .Ok(r) => move r,
+        .Err(e) => { fail KernelError.make(e.kind, e.msg) },
+    }
+}

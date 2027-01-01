@@ -31,6 +31,8 @@ test "agent graph" {
             }
         }
     }
+    assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
+    assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
     assert seen.contains("math")
     assert seen.contains("implementation") && seen.contains("preludes")
     assert seen.contains("workers") && seen.contains("memo") && seen.contains("lanes")
@@ -57,6 +59,8 @@ test "closed arithmetic fragment" {
 
 test "typed root segments" {
     assert is_name("Outer.a_b2'")
+    assert is_name("Golden.α₀", true) && !is_name("Golden.α₀")
+    assert !is_name("A.«B.C»", true) && !is_name("α..β", true)
     for bad in ["", ".", "x.", ".y", "x..y", "a.23", "x.@", "x/y"] { assert !is_name(bad) }
     assert bucket("A.a_b2") == bucket("B.a_b2")
 }
@@ -97,4 +101,19 @@ test "bound tool capabilities" {
         }
     }
     assert count == 1
+}
+
+test "syntax cover bounds" {
+    let rows: Vec<Witness> = [Witness { root: "a", kinds: ["0","1"] },
+                Witness { root: "b", kinds: ["1","2"] },
+                Witness { root: "c", kinds: ["2","3"] },
+                Witness { root: "d", kinds: ["3"] }]
+    let chosen = Vec.new<u64>()
+    let s = cover(rows, mut chosen)
+    assert s.linked == 4 && s.forced == 1 && s.lower_bound == 2 && s.selected == 2
+    assert chosen[0] == 0 && chosen[1] == 2
+    let dup: Vec<Witness> = [Witness { root: "x", kinds: ["p"] }, Witness { root: "y", kinds: ["p"] }]
+    let alt = Vec.new<u64>()
+    let d = cover(dup, mut alt)
+    assert d.forced == 0 && d.lower_bound == 1 && d.selected == 1
 }

@@ -22,12 +22,11 @@ pub fn policy(workers: u64) -> leaner.CheckConfig {
 }
 
 pub fn measure(file: str, reps: u64, workers: u64, roots: Vec<str>, reference_file: str) -> Timing
-    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
     let start = std.perf.now_ns()
     let data = std.sys.Fs.read(reference_file)?
     let read = std.perf.now_ns()
     let reference = decode_snapshot(data)?
-    let cfg = policy(workers)
     let report = Timing { checked: reference.count, exprs: reference.env.base_exprs.len(), workers,
                           reference_read_ns: read - start, load_ns: [], roots_ns: [], kernel_ns: [], identity_ns: [],
                           interface_decls: 0, fallback: .None }
@@ -35,11 +34,12 @@ pub fn measure(file: str, reps: u64, workers: u64, roots: Vec<str>, reference_fi
         let from = std.perf.now_ns()
         let env = read_env(file)?
         let t = std.perf.now_ns()
-        let stats = leaner.run_env(env, cfg)?
+        let result = leaner.validate_all(move env, policy(workers))?
+        let stats = move result.stats
         let checked = std.perf.now_ns()
-        if stats.total_decls != env.decls.len() || stats.total_decls != reference.count { fail leaner.KernelError.make("Count", "") }
+        if stats.total_decls != result.env.decls.len() || stats.total_decls != reference.count { fail leaner.KernelError.make("Count", "") }
         if workers == 1 { report.fallback = .Some(stats.gave_up) }
-        let candidate = index_snapshot(move env, move stats)
+        let candidate = index_snapshot(move result.env, move stats)
         let ok = attest(candidate, roots)
         let indexed = std.perf.now_ns()
         if ok.status != "verified" { fail leaner.KernelError.make("Root", ok.detail) }

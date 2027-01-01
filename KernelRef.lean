@@ -24,7 +24,7 @@ private def insert (env : Kernel.Environment) (d : Declaration) : IO Kernel.Envi
   | .ok e => return e
   | .error ex => throw <| IO.userError (← ex.toMessageData {} |>.toString)
 
-private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) : IO Kernel.Environment := do
+private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) (mutate : Bool) : IO Kernel.Environment := do
   let m := data.constMap
   let mut env := start
   for n in data.constOrder do
@@ -33,7 +33,13 @@ private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) : I
     | .axiomInfo x => env ← insert env (.axiomDecl x)
     | .defnInfo x => env ← insert env (.defnDecl x)
     | .opaqueInfo x => env ← insert env (.opaqueDecl x)
-    | .thmInfo x => env ← insert env (.thmDecl x)
+    | .thmInfo x =>
+      if mutate then
+        let bad := Declaration.thmDecl { x with value := x.type }
+        match env.addDeclCore 0 0 bad (cancelTk? := none) with
+        | .error (.declTypeMismatch ..) => pure ()
+        | _ => throw <| IO.userError s!"expected type mismatch {n}"
+      env ← insert env (.thmDecl x)
     | .quotInfo _ => if n == `Quot then env ← insert env .quotDecl
     | .inductInfo x =>
       if (env.find? n).isSome then continue
@@ -52,7 +58,7 @@ private def ordered (data : Export.ExportedEnv) (start : Kernel.Environment) : I
       unless x == v do throw <| IO.userError s!"recursor {n}"
   return env
 
-private def check (data : Export.ExportedEnv) (roots : List Name) (direct : Bool) : IO Nat := do
+private def check (data : Export.ExportedEnv) (roots : List Name) (direct : Bool) (mutate := false) : IO Nat := do
   let t ← IO.monoNanosNow
   let clean ← mkEmptyEnvironment
   let m := data.constMap
@@ -62,12 +68,24 @@ private def check (data : Export.ExportedEnv) (roots : List Name) (direct : Bool
       throw <| IO.userError s!"axiom {k}"
     if let .quotInfo _ := ci then
       unless quotient.contains k do throw <| IO.userError s!"unexpected quotient {k}"
-  let env ← if direct then ordered data clean.toKernelEnv else
+  let env ← if direct then ordered data clean.toKernelEnv mutate else
     clean.toKernelEnv.replay (quotient.tail.foldl (fun acc n => acc.erase n) m)
   validate m env roots
   return (← IO.monoNanosNow) - t
 
 def main (args : List String) : IO Unit := do
+  if let [mode, path] := args then
+    unless mode == "--environment" || mode == "--golden" do throw <| IO.userError "mode"
+    let mutate := mode == "--golden"
+    let data ← IO.FS.withFile path .read fun f => Export.parseStream (.ofHandle f)
+    unless data.constMap.size == data.constOrder.size do throw <| IO.userError "duplicate"
+    let _ ← check data [] true mutate
+    let mut theorems := 0
+    for (_, ci) in data.constMap do
+      if ci.isTheorem then theorems := theorems + 1
+    IO.println (Json.mkObj [("checked", toJson data.constMap.size), ("theorems", toJson theorems),
+        ("mutants", toJson (if mutate then theorems else 0))]).compress
+    return
   let path :: count :: targets := args | throw <| IO.userError "file iterations roots"
   let some n := count.toNat? | throw <| IO.userError "iterations"
   let roots := targets.map String.toName

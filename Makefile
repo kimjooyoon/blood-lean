@@ -1,5 +1,10 @@
 BIN := .build/blood-lean
 LAB := .build/blood-lean-lab
+FAST := .build/blood-lean-test
+GOLD := .build/golden/sha256
+TUTORIAL := .build/arena-2026-12/sha256
+CATEGORY ?= term
+OFFSET ?= 0
 BLOOD := .tools/blood/blood
 KERNEL := vendor/leaner/package.blood
 EXPORT := .lake/build/bin/blood-lean-export
@@ -9,7 +14,7 @@ SOURCES := $(wildcard src/*.blood) package.blood package.lock workspace.blood Ma
 FLAGS := --release --opt 3 --lto full --offline
 DIST := .build/blood-lean-macos-arm64
 
-.PHONY: all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
+.PHONY: golden unit case syntax conformance all bootstrap export smoke test wtn bench kernel-bench kernel-gate agent-gate report dist
 all: $(BIN)
 
 bootstrap: $(BLOOD) $(KERNEL)
@@ -17,7 +22,7 @@ bootstrap: $(BLOOD) $(KERNEL)
 $(BLOOD): scripts/blood.sh
 	@test -x $@ || sh scripts/blood.sh
 
-$(KERNEL): scripts/kernel.sh scripts/arm64.patch scripts/lanes.blood scripts/preludes.blood scripts/branches.blood
+$(KERNEL): scripts/kernel.sh scripts/arm64.patch scripts/lanes.blood scripts/preludes.blood scripts/branches.blood scripts/depth.blood
 	sh scripts/kernel.sh
 	touch $@
 
@@ -27,6 +32,35 @@ $(BIN): $(SOURCES) $(BLOOD) $(KERNEL)
 
 $(LAB): $(BIN) $(SOURCES)
 	$(BLOOD) build blood_lean.lab.main $(FLAGS) -o $@
+
+$(FAST): $(SOURCES) $(BLOOD) $(KERNEL)
+	mkdir -p .build
+	$(BLOOD) build blood_lean.lab.main --release --opt 1 --offline -o $@
+
+$(GOLD): scripts/golden.sh tests/Golden.lean tests/fixtures/syntax.json $(EXPORT) $(REF)
+	sh scripts/golden.sh
+
+.build/arena-%/sha256: scripts/arena.sh
+	sh scripts/arena.sh "$*"
+
+golden: $(FAST) $(GOLD) $(TUTORIAL)
+	cd .build/golden && shasum -a 256 -c -s sha256
+	$(FAST) golden
+
+unit: $(FAST) $(GOLD)
+	cd .build/golden && shasum -a 256 -c -s sha256
+	$(FAST) unit "$(QUERY)"
+
+case: $(FAST) $(TUTORIAL)
+	$(FAST) case "$(ID)"
+
+syntax: $(FAST) $(GOLD)
+	$(FAST) syntax "$(CATEGORY)" "$(OFFSET)"
+
+conformance: $(LAB) $(GOLD) $(TUTORIAL) .build/arena-2026-09/sha256
+	cd .build/golden && shasum -a 256 -c -s sha256
+	$(LAB) conformance > .build/conformance.json
+	cp .build/conformance.json bench/conformance.json
 
 export: $(EXPORT)
 
@@ -41,19 +75,21 @@ $(REF): $(LAKE) KernelRef.lean
 smoke: $(LAB)
 	$(LAB) smoke
 
-test: smoke export $(REF)
+test: smoke $(GOLD) $(TUTORIAL) export $(REF)
 	$(BLOOD) test --release --offline
+	$(LAB) golden
 	$(LAB) test
 	$(BIN) verify tests/Laws.lean BL.eliminate BL.round BL.negate
 
-wtn: $(LAB) $(EXPORT) $(REF)
+wtn: $(LAB) $(EXPORT) $(REF) $(GOLD)
 	$(LAB) wtn
 
 bench: $(LAB)
 	$(LAB) bench > .build/results.json
 	cp .build/results.json bench/results.json
 
-kernel-bench: $(LAB) $(EXPORT) $(REF)
+kernel-bench: $(LAB) $(EXPORT) $(REF) $(GOLD) $(TUTORIAL)
+	$(LAB) golden > .build/golden-result.json
 	$(LAB) kernel > .build/kernel.json
 	cp .build/kernel.json bench/kernel.json
 

@@ -1,0 +1,302 @@
+namespace blood_lean
+
+const GOLD: str = ".build/golden"
+const ARENA: str = "2026-12"
+
+@derive(std.Json)
+struct Decisions {
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    false_accept: u64 = 0,
+    false_reject: u64 = 0,
+    unknown: u64 = 0,
+    deep: u64 = 0,
+    parse_rejections: u64 = 0,
+    missed: Vec<str> = [],
+}
+
+priv fn round_test(round: str, group: str, mut forms: Set<str>) -> Decisions
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError } {
+    let dir = ".build/arena-$round"
+    let tutorial = group != "all"
+    let entries = std.sys.Fs.read_text("$dir/list")?
+    let sha = std.crypto.Sha256.new()
+    let score = Decisions {}
+    let good = 0u64
+    let bad = 0u64
+    for key in entries.lines() {
+        if tutorial && !key.contains("/tutorial/") { continue }
+        ensure((key.starts_with("good/") || key.starts_with("bad/")) && !key.contains("..") && key.ends_with(".ndjson"), "arena_path")?
+        let file = "$dir/$key"
+        sha.update("${file_key(file)?}  $key\n")
+        let ok = key.starts_with("good/")
+        if ok { good += 1 } else { bad += 1 }
+        if group != "all" && group != "tutorial" && !key.contains("/tutorial/${group}_") { continue }
+        let r = judge_env(file, true, false)?
+        if r.deep { score.deep += 1 }
+        if ok && r.decision == "accept" {
+            score.accepted += 1
+            if key.contains("/tutorial/001_") {
+                let env = leaner.parse_ndjson(std.sys.Fs.read(file)?)?
+                ensure(env.decls.len() == 1 && env.decls[0].kind == leaner.DECL_DEF
+                    && env.decls[0].hint_kind == leaner.HINT_OPAQUE, "hint")?
+                let _ = forms.insert("Lean.ReducibilityHints.opaque")
+            }
+        } else if !ok && r.decision == "reject" {
+            score.rejected += 1
+            if r.code == "parse" { score.parse_rejections += 1 }
+            if key.contains("/tutorial/140_") || key.contains("/tutorial/141_") {
+                ensure(r.code == "UnsafeDecl", "safety")?
+                let name = if key.contains("/tutorial/140_") { "unsafe" } else { "partial" }
+                ensure(std.sys.Fs.read_text(file)?.contains("\"safety\":\"$name\""), "safety_input")?
+                let _ = forms.insert("Lean.DefinitionSafety.$name")
+            }
+        } else {
+            if r.decision == "unknown" { score.unknown += 1 }
+            else if ok { score.false_reject += 1 }
+            else { score.false_accept += 1 }
+            score.missed.push("$key ${r.decision} ${r.code}")
+        }
+    }
+    let digest = if tutorial { "f11d1e18f7e604efbf2de77d65093adc58875f210385d6ca0b68fffdde538378" }
+        else if round == ARENA { "5a6c139b6b44774a6a4ae7f23840a6aa70c82f840fc79bfecfef5bb260b2704e" }
+        else { "bde7da4a6bd0f82b29357deb52b6d123e5cf2c3a0722bb64eabca4af42256b46" }
+    ensure(hex32(sha.finish()) == digest, "arena_digest")?
+    ensure(good == (if tutorial { 94 } else if round == ARENA { 140 } else { 122 })
+        && bad == (if tutorial { 47 } else if round == ARENA { 98 } else { 71 }), "arena_count")?
+    ensure(score.accepted + score.rejected + score.missed.len() > 0, "empty_selection")?
+    ensure(score.missed.is_empty(), std.json.encode(score))?
+    move score
+}
+
+@derive(std.Json)
+struct SyntaxCount {
+    category: str,
+    registered: u64,
+    seen: u64,
+}
+
+@derive(std.Json)
+struct Grammar {
+    categories: Vec<SyntaxCount>,
+    registered: u64,
+    seen: u64,
+}
+
+@derive(std.Json)
+struct GoldIndex {
+    lean: str,
+    forms: Vec<str>,
+    grammar: Grammar,
+    roots: Vec<str>,
+}
+
+@derive(Copy, std.Json)
+struct NativeCount {
+    checked: u64,
+    theorems: u64,
+    mutants: u64,
+}
+
+@derive(std.Json)
+struct Witness {
+    root: str,
+    kinds: Vec<str>,
+}
+
+priv fn witnesses() -> Vec<Witness> needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode<Vec<Witness>>(std.sys.Fs.read_text("$GOLD/witnesses.json")?)?
+}
+
+@derive(Copy, std.Json)
+struct Selection {
+    linked: u64,
+    forced: u64,
+    lower_bound: u64,
+    selected: u64,
+}
+
+priv fn cover(rows: Vec<Witness>, mut chosen: Vec<u64>) -> Selection {
+    let all = Set.new<str>()
+    let repeated = Set.new<str>()
+    for row in rows {
+        for k in row.kinds {
+            if !all.insert(k.clone()) { let _ = repeated.insert(k.clone()) }
+        }
+    }
+    let seen = Set.new<str>()
+    for i in 0..rows.len() {
+        for k in rows[i].kinds {
+            if repeated.contains(k) { continue }
+            chosen.push(i)
+            for v in rows[i].kinds { let _ = seen.insert(v.clone()) }
+            break
+        }
+    }
+    let forced = chosen.len()
+    let bound = forced
+    loop {
+        let best = 0u64
+        let at = 0u64
+        for i in 0..rows.len() {
+            let gain = 0u64
+            for k in rows[i].kinds { if !seen.contains(k) { gain += 1 } }
+            if gain > best { at = i; best = gain }
+        }
+        if best == 0 { break }
+        if chosen.len() == forced { bound += (all.len() - seen.len() + best - 1) / best }
+        chosen.push(at)
+        for k in rows[at].kinds { let _ = seen.insert(k.clone()) }
+    }
+    Selection { linked: seen.len(), forced, lower_bound: bound, selected: chosen.len() }
+}
+
+priv fn golden_unit(query: str) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError, std.json.Bad } {
+    let rows = witnesses()?
+    for row in rows {
+        if row.root != query && !row.kinds.contains(query) { continue }
+        let snap = open_snapshot("$GOLD/kernel.ndjson")?
+        let .Some(i) = lookup(snap, row.root) else { fail Failure { label: "not_found" } }
+        ensure(negative_cases(mut snap.env, [i])? == 1, "unit_mutant")?
+        return "{\"root\":${std.json.encode(row.root)},\"checked\":${snap.count},\"mutation\":\"TypeMismatch\"}"
+    }
+    fail Failure { label: "no_witness" }
+}
+
+priv fn negative_cases(mut env: leaner.Env, only: Vec<u64>) -> u64
+    needs { std.tasks.Tasks, leaner.Pages } fails { Failure } {
+    let cfg = policy(1)
+    let n = 0u64
+    for i in 0..env.decls.len() {
+        if !only.is_empty() && !only.contains(i) { continue }
+        let d = env.decls[i]
+        if d.kind != leaner.DECL_THM { continue }
+        env.decls[i].value_expr = d.type_expr
+        let rejected = try {
+            let _ = leaner.run_env(env, cfg)?
+            false
+        } catch { e => e.kind == "TypeMismatch" }
+        env.decls[i].value_expr = d.value_expr
+        if !rejected { fail Failure { label: "negative ${env.name_to_str(d.name)}" } }
+        n += 1
+    }
+    n
+}
+
+priv fn mark_forms(env: leaner.Env, mut seen: Set<str>) fails { Failure } {
+    let decls = ["axiomInfo","defnInfo","opaqueInfo","thmInfo","quotInfo","inductInfo","ctorInfo","recInfo"]
+    let quot = ["type","ctor","lift","ind"]
+    let hints = ["opaque","abbrev","regular"]
+    let names = ["anonymous","str","num"]
+    let levels = ["zero","succ","max","imax","param"]
+    let exprs = ["bvar","fvar","sort","const","app","lam","forallE","letE","lit","lit","lit","proj"]
+    let binders = ["default","implicit","strictImplicit","instImplicit"]
+    let tags = 0u64
+    let modes = 0u64
+    for n in env.names { tags |= 1u64 << n.kind().to_u64() }
+    for i in 0..names.len() { if (tags & (1u64 << i)) != 0 { let _ = seen.insert("Lean.Name.${names[i]}") } }
+    tags = 0
+    for l in env.base_levels { tags |= 1u64 << l.tag.to_u64() }
+    for i in 0..levels.len() { if (tags & (1u64 << i)) != 0 { let _ = seen.insert("Lean.Level.${levels[i]}") } }
+    tags = 0
+    for e in env.base_exprs {
+        tags |= 1u64 << e.tag.to_u64()
+        if e.tag == leaner.EXPR_LAM || e.tag == leaner.EXPR_FORALL {
+            modes |= 1u64 << leaner.expr_binder_info(e).to_u64()
+        }
+    }
+    for i in 0..exprs.len() { if (tags & (1u64 << i)) != 0 { let _ = seen.insert("Lean.Expr.${exprs[i]}") } }
+    for i in 0..binders.len() { if (modes & (1u64 << i)) != 0 { let _ = seen.insert("Lean.BinderInfo.${binders[i]}") } }
+    ensure((tags & 0x700) == 0x700, "small_big_string")?
+    let _ = seen.insert("Lean.Literal.natVal")
+    let _ = seen.insert("Lean.Literal.strVal")
+    for d in env.decls {
+        let _ = seen.insert("Lean.ConstantInfo.${decls[d.kind.to_u64()]}")
+        if d.kind == leaner.DECL_QUOT { let _ = seen.insert("Lean.QuotKind.${quot[d.quot_kind.to_u64()]}") }
+        if d.kind == leaner.DECL_DEF {
+            let _ = seen.insert("Lean.ReducibilityHints.${hints[d.hint_kind.to_u64()]}")
+            if d.safety == leaner.SAFETY_SAFE { let _ = seen.insert("Lean.DefinitionSafety.safe") }
+        }
+    }
+}
+
+priv fn forbidden_terms(mut seen: Set<str>) needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, Failure } {
+    let input = std.sys.Fs.read_text(ID_FILE)?
+    for form in ["Expr.fvar", "Expr.mvar", "Level.mvar"] {
+        let line = if form == "Expr.fvar" { r#"{"fvar":0,"ie":0}"# }
+            else if form == "Expr.mvar" { r#"{"ie":0,"mvar":0}"# }
+            else { "{\"il\":1,\"mvar\":0}\n{\"ie\":0,\"sort\":1}" }
+        let data = input.replace(r#"{"ie":0,"sort":0}"#, line)
+        let rejected = try {
+            let _ = leaner.parse_ndjson(std.bytes.of_str(data))?
+            false
+        } catch { e => e.kind == "parse" }
+        ensure(rejected, form)?
+        let _ = seen.insert("Lean.$form")
+    }
+}
+
+priv fn golden(full: bool) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, leaner.KernelError, std.json.Bad } {
+    let fixture = "$GOLD/kernel.ndjson"
+    let source = file_key("tests/Golden.lean")?
+    ensure(source == std.sys.Fs.read_text("$GOLD/source")?.trim(), "stale_golden")?
+    let index = std.json.decode<GoldIndex>(std.sys.Fs.read_text("$GOLD/index.json")?)?
+    let oracle = std.json.decode<NativeCount>(std.sys.Fs.read_text("$GOLD/oracle.json")?)?
+    let raw = std.sys.Fs.read_text(fixture)?
+    let snapshot = decode_snapshot(std.bytes.of_str(raw))?
+    ensure(index.roots.len() >= 58 && index.roots.contains("Golden.α₀") && attest(snapshot, index.roots).status == "verified", "golden_roots")?
+    let theorems = 0u64
+    for d in snapshot.env.decls { if d.kind == leaner.DECL_THM { theorems += 1 } }
+    ensure(snapshot.count == oracle.checked && theorems == oracle.theorems, "oracle_count")?
+    let rows = witnesses()?
+    let chosen = Vec.new<u64>()
+    let selection = cover(rows, mut chosen)
+    let all = Set.new<str>()
+    let ids = Vec.new<u64>()
+    for i in 0..rows.len() {
+        let row = rows[i]
+        ensure(index.roots.contains(row.root), "root_link")?
+        for k in row.kinds { let _ = all.insert(k.clone()) }
+        if !chosen.contains(i) { continue }
+        let .Some(j) = lookup(snapshot, row.root) else { fail Failure { label: "root_index" } }
+        ids.push(j)
+    }
+    ensure(rows.len() == index.roots.len() && selection.linked == all.len() && selection.linked >= 130 && !ids.is_empty(), "cover")?
+    ensure(selection.lower_bound <= selection.selected && ids.len() == selection.selected, "selection")?
+    let rejected = if full { negative_cases(mut snapshot.env, [])? } else { negative_cases(mut snapshot.env, ids)? }
+    ensure(theorems == oracle.mutants && rejected == (if full { theorems } else { chosen.len() }), "mutants")?
+    let seen = Set.new<str>()
+    mark_forms(snapshot.env, mut seen)?
+    if raw.contains(r#""mdata":{"#) { let _ = seen.insert("Lean.Expr.mdata") }
+    let tutorial = round_test(ARENA, "tutorial", mut seen)?
+    forbidden_terms(mut seen)?
+    let missing = Vec.new<str>()
+    for form in index.forms { if !seen.contains(form) { missing.push(form.clone()) } }
+    ensure(missing.is_empty() && index.forms.len() == seen.len(), "forms ${std.json.encode(missing)}")?
+    ensure(index.grammar.seen >= 147 && index.grammar.registered >= index.grammar.seen, "syntax_count")?
+    let head = r#"{"v":1,"arena":"2026-12/tutorial","scope":"constructor witnesses and loaded command/term/tactic node usage","forms":{"positive":40,"policy":2,"invalid_wire":3}"#
+    "$head,\"selection\":${std.json.encode(selection)},\"full\":$full,\"rejected_mutants\":$rejected,\"lean\":${std.json.encode(index.lean)},\"source_sha256\":\"$source\",\"export_sha256\":\"${hex32(std.crypto.sha256(raw))}\",\"bytes\":${raw.len()},\"roots\":${index.roots.len()},\"oracle\":${std.json.encode(oracle)},\"covered\":${seen.len()},\"inventory\":${index.forms.len()},\"grammar\":${std.json.encode(index.grammar)},\"tutorial\":${std.json.encode(tutorial)}}"
+}
+
+priv fn syntax_page(category: str, offset: u64) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(category == "command" || category == "term" || category == "tactic", "category")?
+    let input = std.sys.Fs.read_text("$GOLD/$category.ndjson")?
+    let skipped = 0u64
+    let rows = Vec.new<str>()
+    for line in input.lines() {
+        let item = std.json.Cursor.new(line)
+        if item.field("seen")?.as_bool()? { continue }
+        if skipped < offset { skipped += 1; continue }
+        if rows.len() >= 6 { break }
+        rows.push(item.field("kind")?.as_str()?)
+    }
+    "{\"category\":\"$category\",\"offset\":$offset,\"missing\":${std.json.encode(rows)}}"
+}
