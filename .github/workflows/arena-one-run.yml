@@ -1,0 +1,28 @@
+name: Arena preflight
+on:
+  push:
+    branches: [arena-preflight-5bae479]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 5bae479db033831b308dda58f6b5b9c97d242f6e
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - run: sh bench/arena/build.sh pgo
+      - run: |
+          set -eu
+          sh scripts/arena.sh 2027-01-01
+          export IN=.build/arena-2027-01-01/good/init-prelude.ndjson
+          sh -c 'exec .build/round/arena "$IN"'
+          export IN=.build/arena-2027-01-01/bad/bad-prelude/forged-bool-swapped-beq-false.ndjson
+          rc=0; sh -c 'exec .build/round/arena "$IN"' || rc=$?
+          test "$rc" = 1
+          export IN=missing
+          rc=0; sh -c 'exec .build/round/arena "$IN"' || rc=$?
+          test "$rc" = 2
