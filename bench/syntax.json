@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "revision": "06cc7d8317a6009ff4998ef4066ef4e7e063e1a3",
-  "src_sha256": "6a45dd1531b69bb6a98990c9770826f40da4548a78462bdf29d3864e8b9bb2ec",
+  "revision": "c934fcd3c51fe23c036d4037ed063205b06317f0",
+  "src_sha256": "a3bf969e56f091758ba53e836bf10719b5c960d5cb5bde54579671a9f920a91a",
   "lean": "4.34.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
   "cpu": "Apple M4",
@@ -25,26 +25,26 @@
   "samples": {
     "golden": {
       "wall_s": [0.11,0.11,0.11,0.11,0.11],
-      "peak_rss_bytes": [52150272,52199424,52494336,52510720,52346880],
+      "peak_rss_bytes": [52183040,52183040,52183040,52346880,52346880],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Golden.lean golden",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 3.28,
-        "peak_rss_bytes": 1601175552
+        "wall_s": 6.24,
+        "peak_rss_bytes": 1600749568
       }
     },
     "surface": {
-      "wall_s": [0.44,0.45,0.44,0.44,0.44],
-      "peak_rss_bytes": [68501504,69402624,67960832,67960832,64782336],
+      "wall_s": [0.44,0.44,0.45,0.45,0.45],
+      "peak_rss_bytes": [64077824,65617920,67633152,65437696,67862528],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Surface.lean surface",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 11.7,
-        "peak_rss_bytes": 1356726272
+        "wall_s": 11.83,
+        "peak_rss_bytes": 1356972032
       }
     }
   },
@@ -127,8 +127,7 @@
     "macros": "https://lean-lang.org/doc/reference/latest/Notations-and-Macros/Macros/",
     "simproc": "https://lean-lang.org/doc/api/Init/Simproc.html",
     "reference": "https://lean-lang.org/doc/reference/latest/External-Kernels/",
-    "hash_consing": "https://usr.lmf.cnrs.fr/~jcf/ftp/publis/hash-consing2.pdf",
-    "simd": "https://15721.courses.cs.cmu.edu/spring2018/papers/21-vectorization1/p1493-polychroniou.pdf"
+    "input_structure": "https://havrikov.github.io/publications/ase2019_havrikov.pdf"
   },
   "table_comparison": {
     "measure": "/usr/bin/time -l .build/blood-lean-test surface",
@@ -138,12 +137,12 @@
     "scope": "same input and fresh process, byte-identical JSON checks, no make overhead",
     "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
     "default": {
-      "wall_s": [0.51,0.51,0.5,0.5,0.51],
-      "peak_rss_bytes": [112001024,109625344,109821952,109559808,109903872]
+      "wall_s": [0.51,0.52,0.51,0.51,0.51],
+      "peak_rss_bytes": [112115712,109658112,112115712,112295936,112050176]
     },
     "compact": {
-      "wall_s": [0.37,0.37,0.37,0.37,0.37],
-      "peak_rss_bytes": [68206592,68026368,68288512,68190208,64782336]
+      "wall_s": [0.38,0.38,0.38,0.37,0.37],
+      "peak_rss_bytes": [67911680,68108288,67387392,66945024,64421888]
     }
   },
   "memo_comparison": {
@@ -344,6 +343,229 @@
       "scope": "proof swaps rejected by Lean reference and serial and parallel Blood rechecks",
       "support": [4,5,9,13,17],
       "depth": [7,8,11,15,16,62,63,64,65,128]
+    }
+  },
+  "additional_categories": {
+    "coverage": "Init outside command, term and tactic. Projected syntax trees and lexical results. No claim of semantic completeness.",
+    "fixture": "tests/fixtures/categories.ndjson",
+    "fixture_sha256": "c3f8750a75d63830ce5e2ce276f2c39066f4f08e9be19acdc62e03b34b46fae4",
+    "fixture_bytes": 20801,
+    "cache_bytes": 48930,
+    "inputs": 102,
+    "parser": 299,
+    "direct_in_golden": 16,
+    "lexical": 4,
+    "unit_checks": 34,
+    "links": {
+      "scope": "additional registrations present in Golden or Surface before expansion, theorem commands first",
+      "units": 34,
+      "theorem": 23,
+      "other_command": 11,
+      "parser_only": 265
+    },
+    "pages": {
+      "command": ".build/blood-lean-test syntax {category} {offset} all {view}",
+      "views": [
+        "parser",
+        "direct",
+        "lexical"
+      ],
+      "offset": "0 then next until null",
+      "count": 99,
+      "total_bytes_with_lf": 21840,
+      "max_bytes_excluding_lf": 427,
+      "distinct_all_categories": 915
+    },
+    "cost": {
+      "measure": "/usr/bin/time -l make -s categories",
+      "cache": "Lean data prepared once, fresh Blood comparison of pinned ordered kinds and parents with inventory and irredundancy checks",
+      "rounds": 5,
+      "wall_s": [0.01,0.01,0.01,0.01,0.01],
+      "peak_rss_bytes": [2949120,2949120,2949120,2949120,2949120],
+      "regenerate": {
+        "measure": "/usr/bin/time -l make -s -W tests/fixtures/categories.ndjson categories",
+        "rounds": 1,
+        "same_digests": true,
+        "wall_s": 0.23,
+        "peak_rss_bytes": 396525568
+      }
+    },
+    "by_category": [
+      {
+        "category": "attr",
+        "registered": 40,
+        "inputs": 40,
+        "theorem": 0,
+        "other_command": 1,
+        "parser_only": 39
+      },
+      {
+        "category": "binderPred",
+        "registered": 11,
+        "inputs": 11,
+        "theorem": 3,
+        "other_command": 0,
+        "parser_only": 8
+      },
+      {
+        "category": "conv",
+        "registered": 58,
+        "inputs": 7,
+        "theorem": 3,
+        "other_command": 0,
+        "parser_only": 55
+      },
+      {
+        "category": "doElem",
+        "registered": 28,
+        "inputs": 5,
+        "theorem": 7,
+        "other_command": 4,
+        "parser_only": 17
+      },
+      {
+        "category": "grind",
+        "registered": 62,
+        "inputs": 9,
+        "theorem": 2,
+        "other_command": 0,
+        "parser_only": 60
+      },
+      {
+        "category": "grind_filter",
+        "registered": 13,
+        "inputs": 1,
+        "theorem": 0,
+        "other_command": 0,
+        "parser_only": 13
+      },
+      {
+        "category": "grind_ref",
+        "registered": 3,
+        "inputs": 3,
+        "theorem": 0,
+        "other_command": 0,
+        "parser_only": 3
+      },
+      {
+        "category": "level",
+        "registered": 7,
+        "inputs": 3,
+        "theorem": 0,
+        "other_command": 0,
+        "parser_only": 7
+      },
+      {
+        "category": "prec",
+        "registered": 9,
+        "inputs": 2,
+        "theorem": 1,
+        "other_command": 0,
+        "parser_only": 8
+      },
+      {
+        "category": "prio",
+        "registered": 8,
+        "inputs": 2,
+        "theorem": 1,
+        "other_command": 0,
+        "parser_only": 7
+      },
+      {
+        "category": "rawStx",
+        "registered": 0,
+        "inputs": 0,
+        "theorem": 0,
+        "other_command": 0,
+        "parser_only": 0
+      },
+      {
+        "category": "rcasesPat",
+        "registered": 6,
+        "inputs": 1,
+        "theorem": 4,
+        "other_command": 0,
+        "parser_only": 2
+      },
+      {
+        "category": "rintroPat",
+        "registered": 2,
+        "inputs": 1,
+        "theorem": 1,
+        "other_command": 0,
+        "parser_only": 1
+      },
+      {
+        "category": "structInstFieldDecl",
+        "registered": 2,
+        "inputs": 2,
+        "theorem": 1,
+        "other_command": 0,
+        "parser_only": 1
+      },
+      {
+        "category": "stx",
+        "registered": 18,
+        "inputs": 3,
+        "theorem": 0,
+        "other_command": 2,
+        "parser_only": 16
+      },
+      {
+        "category": "sym_discharger",
+        "registered": 4,
+        "inputs": 3,
+        "theorem": 0,
+        "other_command": 0,
+        "parser_only": 4
+      },
+      {
+        "category": "sym_dsimp_field",
+        "registered": 3,
+        "inputs": 3,
+        "theorem": 0,
+        "other_command": 1,
+        "parser_only": 2
+      },
+      {
+        "category": "sym_dsimproc",
+        "registered": 10,
+        "inputs": 1,
+        "theorem": 0,
+        "other_command": 1,
+        "parser_only": 9
+      },
+      {
+        "category": "sym_simp_field",
+        "registered": 4,
+        "inputs": 4,
+        "theorem": 0,
+        "other_command": 1,
+        "parser_only": 3
+      },
+      {
+        "category": "sym_simproc",
+        "registered": 11,
+        "inputs": 1,
+        "theorem": 0,
+        "other_command": 1,
+        "parser_only": 10
+      }
+    ],
+    "graph": {
+      "command": "env -i PATH=/empty .build/blood-lean-macos-arm64/blood-lean graph {node}",
+      "comparison": "same binary via MCP tools/call graph without snapshot, extracted content",
+      "node_bytes_excluding_lf": {
+        "syntax": 656,
+        "categories": 667,
+        "category-list": 320,
+        "wtn": 517
+      },
+      "disagreements": 0
+    },
+    "unit_bytes_excluding_lf": {
+      "max": 130,
+      "count": 34
     }
   }
 }
