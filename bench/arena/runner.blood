@@ -10,6 +10,8 @@ pub fn main() -> u8 {
                 blood_lean.arena_submission(args[1], args[2])?
             } else if args.len() == 4 && args[0] == "--corpus" {
                 blood_lean.arena_corpus(args[1], args[2], args[3])?
+            } else if args.len() == 3 && args[0] == "--readers" {
+                blood_lean.arena_readers(args[1], args[2])?
             } else if args.len() == 3 && args[0] == "--memory" {
                 blood_lean.arena_memory(args[1], args[2])?
             } else if args.len() == 2 && args[0] == "--memory-table" {

@@ -15,9 +15,24 @@ struct ArenaPhases {
     traces: Vec<leaner.Schedule>,
 }
 
-pub fn arena_phases(file: str, digest: str) -> str
+@derive(std.Json)
+struct ReaderProbe {
+    policy: str,
+    measurement: ArenaPhases,
+}
+
+priv fn load_candidate(file: str) -> leaner.Env
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, Failure } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let .Some(env) = leaner.try_parallel(fd, 8) else { fail Failure { label:"parallel_unavailable" } }
+    move env
+}
+
+pub fn arena_phases(file: str, digest: str, reader: str) -> str
     needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages }
     fails { std.sys.IoError, leaner.KernelError, Failure } {
+    ensure(reader.is_empty() || reader == "default" || reader == "parallel8", "reader_policy")?
     ensure(file_key(file)? == digest, "input_changed")?
     let parse = Vec.new<u64>()
     let traces = Vec.new<leaner.Schedule>()
@@ -26,7 +41,7 @@ pub fn arena_phases(file: str, digest: str) -> str
     let expressions = 0u64
     for i in 0..3 {
         let t = std.perf.now_ns()
-        let env = read_env(file)?
+        let env = if reader == "parallel8" { load_candidate(file)? } else { read_env(file)? }
         parse.push(std.perf.now_ns() - t)
         let n = worker_count(env)
         if i == 0 {
@@ -47,5 +62,6 @@ pub fn arena_phases(file: str, digest: str) -> str
     let report = ArenaPhases { source_sha256: source_key()?, input_sha256:digest.clone(),
         workers, declarations, expressions, read_median_ns:median(parse), read_ns:move parse,
         medians:worker_profile(traces), traces:move traces }
-    std.json.encode(report)
+    if reader.is_empty() { return std.json.encode(report) }
+    std.json.encode(ReaderProbe { policy:reader.clone(), measurement:move report })
 }

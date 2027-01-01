@@ -162,11 +162,12 @@ $(PHASES): $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/Makefile bench/arena/phases
 	cp bench/arena/phases.blood bench/arena/trace.blood bench/arena/layout.blood "$$temp/src/"; \
 	(cd "$$temp" && "$$root/$(BLOOD)" build blood_lean.phases.main $(FLAGS) -o "$$root/$@") >&2
 
-.PHONY: phases layout memory
+.PHONY: phases layout memory readers
 export SUITE
 memory: local-inputs peers $(STANDINGS)
-phases layout: $(PHASES)
-phases layout memory:
+readers: $(STANDINGS)
+phases layout readers: $(PHASES)
+phases layout memory readers:
 	@set -eu; stage=$$(mktemp -d .build/arena-phases.XXXXXXXX); trap 'rm -rf "$$stage"' EXIT; \
 	suite=$${SUITE:-cslib}; \
 	sha=$$(jq -er --arg n "$$suite" '.missing[] | select(.name == $$n) | .sha256' bench/standings.json); \
@@ -176,6 +177,8 @@ phases layout memory:
 	else sh bench/arena/library.sh "$$suite" "$$stage" >&2; fi; \
 	if test "$@" = memory; then \
 	    $(STANDINGS) --memory "bench/arena/$$suite/corpus.json" "$$input/good/$$suite.ndjson"; \
+	elif test "$@" = readers; then \
+	    $(STANDINGS) --readers "$$input/good/$$suite.ndjson" "$$sha"; \
 	else $(PHASES) $(if $(filter layout,$@),--layout,) "$$input/good/$$suite.ndjson" "$$sha"; fi
 
 .PHONY: layout-archive verify-layout

@@ -1,0 +1,58 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct ReaderSample {
+    policy: str,
+    read_ns: Vec<u64>,
+    median_read_ns: u64,
+    median_kernel_ns: u64,
+    max_rss_bytes: u64,
+    peak_footprint_bytes: u64,
+}
+
+@derive(std.Json)
+struct ReaderStudy {
+    official: bool = false,
+    experimental: bool = true,
+    instrumented: bool = true,
+    executable_sha256: str,
+    source_sha256: str,
+    input_sha256: str,
+    declarations: u64,
+    expressions: u64,
+    workers: u64,
+    samples: Vec<ReaderSample> = [],
+}
+
+pub fn arena_readers(file: str, digest: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let exe = ".build/blood-lean-phases"
+    let study = ReaderStudy { executable_sha256:file_key(exe)?, source_sha256:source_key()?,
+        input_sha256:digest.clone(), declarations:0, expressions:0, workers:0 }
+    for policy in ["default", "parallel8"] {
+        let cmd = std.sys.command("/usr/bin/time")
+        cmd.args = ["-l", exe.clone(), "--reader", policy.clone(), file.clone(), digest.clone()]
+        std.sys.timeout(mut cmd, 300_000_000_000)
+        let run = std.sys.Process.run_status(cmd)?
+        let .Code { code } = run.status else { fail Failure { label:"reader_interrupted $policy" } }
+        ensure(code == 0, "reader_failed $policy")?
+        let probe = std.json.decode<ReaderProbe>(run.stdout)?
+        let data = probe.measurement
+        ensure(probe.policy == policy && !data.official && data.instrumented && data.source_sha256 == study.source_sha256 &&
+               data.input_sha256 == digest && data.traces.len() == 3 && data.read_ns.len() == 3 &&
+               data.read_median_ns == median(data.read_ns), "reader_input")?
+        if study.samples.is_empty() {
+            study.declarations = data.declarations
+            study.expressions = data.expressions
+            study.workers = data.workers
+        }
+        ensure(study.declarations == data.declarations && study.expressions == data.expressions &&
+               study.workers == data.workers, "reader_scope")?
+        study.samples.push(ReaderSample { policy:policy.clone(), read_ns:data.read_ns.clone(),
+            median_read_ns:data.read_median_ns, median_kernel_ns:data.medians.instrumented_ns,
+            max_rss_bytes:read_counter(run.stderr, " maximum resident set size")?,
+            peak_footprint_bytes:read_counter(run.stderr, " peak memory footprint")? })
+    }
+    ensure(study.executable_sha256 == file_key(exe)?, "binary_changed")?
+    "${std.json.encode(study)}\n"
+}
