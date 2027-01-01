@@ -73,7 +73,39 @@ private def check (data : Export.ExportedEnv) (roots : List Name) (direct : Bool
   validate m env roots
   return (← IO.monoNanosNow) - t
 
+private def pairOracle (path manifest : String) : IO Unit := do
+  let data ← IO.FS.withFile path .read fun f => Export.parseStream (.ofHandle f)
+  unless data.constMap.size == data.constOrder.size do throw <| IO.userError "duplicate"
+  let report ← IO.ofExcept <| Json.parse (← IO.FS.readFile manifest)
+  let roots : Array String ← IO.ofExcept <| report.getObjValAs? (Array String) "roots"
+  unless roots.size > 0 && roots.size ≤ 256 && roots.toList.eraseDups.length == roots.size do
+    throw <| IO.userError "pair roots"
+  let env ← ordered data (← mkEmptyEnvironment).toKernelEnv false
+  validate data.constMap env (roots.toList.map String.toName)
+  let testName := `bloodLeanPairTrial
+  if (env.find? testName).isSome then throw <| IO.userError "test declaration collision"
+  let thms : Array TheoremVal ← roots.mapM fun s => do
+    let some (ConstantInfo.thmInfo x) := data.constMap[s.toName]? | throw <| IO.userError "not a theorem"
+    pure x
+  let mut rows := #[]
+  for target in thms do
+    let mut row := ""
+    for donor in thms do
+      if donor.levelParams.length != target.levelParams.length then
+        row := row.push '-'
+        continue
+      let levels := target.levelParams.map mkLevelParam
+      let value := donor.value.instantiateLevelParams donor.levelParams levels
+      let test := Declaration.thmDecl { target with name := testName, all := [testName], value }
+      match env.addDeclCore 0 0 test (cancelTk? := none) with
+      | .ok _ => row := row.push '1'
+      | .error (.declTypeMismatch ..) => row := row.push '0'
+      | .error ex => throw <| IO.userError (← ex.toMessageData {} |>.toString)
+    rows := rows.push row
+  IO.println (Json.mkObj [("roots", toJson roots), ("rows", toJson rows)]).compress
+
 def main (args : List String) : IO Unit := do
+  if let ["--pairs", path, manifest] := args then return ← pairOracle path manifest
   if let [mode, path] := args then
     unless mode == "--environment" || mode == "--golden" do throw <| IO.userError "mode"
     let mutate := mode == "--golden"

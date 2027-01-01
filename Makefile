@@ -4,6 +4,7 @@ FAST := .build/blood-lean-test
 GOLD := .build/golden/sha256
 TUTORIAL := .build/arena-2026-12/sha256
 CATEGORY ?= term
+ROUTE ?= all
 OFFSET ?= 0
 BLOOD := .tools/blood/blood
 KERNEL := vendor/leaner/package.blood
@@ -55,7 +56,7 @@ case: $(FAST) $(TUTORIAL)
 	$(FAST) case "$(ID)"
 
 syntax: $(FAST) $(GOLD)
-	$(FAST) syntax "$(CATEGORY)" "$(OFFSET)"
+	$(FAST) syntax "$(CATEGORY)" "$(OFFSET)" "$(ROUTE)"
 
 conformance: $(LAB) $(GOLD) $(TUTORIAL) .build/arena-2026-09/sha256
 	cd .build/golden && shasum -a 256 -c -s sha256
@@ -80,6 +81,7 @@ test: smoke $(GOLD) $(TUTORIAL) export $(REF)
 	$(LAB) golden
 	$(LAB) test
 	$(BIN) verify tests/Laws.lean BL.eliminate BL.round BL.negate
+	$(BIN) verify tests/Golden.lean Golden.branch.node 'Golden.«branch.node»' 'Golden.«증명 이름»' 'Golden.«123»'
 
 wtn: $(LAB) $(EXPORT) $(REF) $(GOLD)
 	$(LAB) wtn

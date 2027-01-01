@@ -363,3 +363,18 @@ fn audit_lookup() -> bool {
     }
     true
 }
+
+pub fn probe_bad_body(mut env: Env, i: u64, cfg: CheckConfig) -> bool
+    needs { Pages } {
+    if i >= env.decls.len() || env.decls[i].kind != DECL_THM || !env.regions.list.is_empty() { return false }
+    let tc = TypeChecker.new(env)
+    let hc = fast_engine(env, cfg, Hc2.off())
+    let d = env.decls[i]
+    env.decls[i].value_expr = d.type_expr
+    let rejected = try {
+        check_single_decl(mut tc, mut hc[0], env, i.to_u32(), cfg)?
+        false
+    } catch { e => e.kind == "TypeMismatch" }
+    env.decls[i].value_expr = d.value_expr
+    rejected
+}

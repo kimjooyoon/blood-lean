@@ -36,7 +36,7 @@ cp scripts/lanes.blood scripts/preludes.blood scripts/branches.blood scripts/dep
     cd "$stage/lib/src"
     sed -i '' 's/ needs { Pages }//g' byte_array.blood primitives.blood hc.blood branches.blood tc.blood recursor.blood inductive.blood preludes.blood
 )
-expected=786137f00fbb7db37767a35bce42f24547f57ca92e50f57b257faa59dfe6b775
+expected=f06697c290ba25557f14c7d59f235ac7e869cc686a6ca0fe52800aeae0b10e71
 if test "$(fingerprint_leaner "$stage/lib")" != "$expected"; then
     echo "leaner: patch fingerprint mismatch" >&2
     exit 1

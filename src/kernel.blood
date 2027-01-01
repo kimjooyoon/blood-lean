@@ -1,6 +1,6 @@
 namespace blood_lean
 
-priv fn is_name(s: str, unicode: bool = false) -> bool {
+priv fn plain_name(s: str, unicode: bool) -> bool {
     if unicode && (s.contains("«") || s.contains("»")) { return false }
     let start = true
     for i in 0..s.len() {
@@ -15,6 +15,105 @@ priv fn is_name(s: str, unicode: bool = false) -> bool {
         }
     }
     !start && s.len() <= 256
+}
+
+@derive(Copy)
+struct NameSlot {
+    lo: u64,
+    hi: u64,
+    numeric: Option<u64> = .None,
+}
+
+priv fn open_quote(s: str, at: u64) -> bool {
+    at + 1 < s.len() && s.byte(at) == 0xc2 && s.byte(at+1) == 0xab
+}
+
+priv fn close_quote(s: str, at: u64) -> bool {
+    at + 1 < s.len() && s.byte(at) == 0xc2 && s.byte(at+1) == 0xbb
+}
+
+priv fn segments(root: str) -> Option<Vec<NameSlot>> {
+    if root.is_empty() || root.len() > 256 { return .None }
+    let parts = Vec.new<NameSlot>()
+    let i = 0u64
+    while i < root.len() {
+        let lo = i
+        if open_quote(root, i) {
+            i += 2
+            while i < root.len() && !close_quote(root, i) {
+                if root.byte(i) < 32 || root.byte(i) == 127 { return .None }
+                i += 1
+            }
+            if i == root.len() { return .None }
+            parts.push(NameSlot { lo: lo+2, hi: i })
+            i += 2
+        } else {
+            let numeric = root.byte(i) >= '0' && root.byte(i) <= '9'
+            while i < root.len() && root.byte(i) != '.' {
+                if numeric && (root.byte(i) < '0' || root.byte(i) > '9') { return .None }
+                i += 1
+            }
+            if i == lo { return .None }
+            let word = root[lo..i]
+            if numeric {
+                let value = try { std.num.parse_u64(word)? } catch {
+                    std.Overflow { .. } | std.Malformed { .. } => { return .None },
+                }
+                parts.push(NameSlot { lo, hi: i, numeric: .Some(value) })
+            } else {
+                if !plain_name(word, true) { return .None }
+                parts.push(NameSlot { lo, hi: i })
+            }
+        }
+        if i == root.len() { break }
+        if root.byte(i) != '.' || i+1 == root.len() { return .None }
+        i += 1
+    }
+    .Some(move parts)
+}
+
+priv fn is_name(s: str, unicode: bool = false) -> bool {
+    plain_name(s, unicode) || (unicode && segments(s).is_some())
+}
+
+priv fn matches_path(env: leaner.Env, name: u32, root: str, parts: Vec<NameSlot>) -> bool {
+    let id = name
+    let k = parts.len()
+    while k > 0 && id != 0 {
+        k -= 1
+        let slot = parts[k]
+        let node = env.names[id.to_u64()]
+        if slot.numeric is .Some(v) {
+            if node.is_str() || env.name_num(node) != v { return false }
+        } else if !node.is_str() || root[slot.lo..slot.hi] != env.name_strs[node.str_idx()] {
+            return false
+        }
+        id = node.pre
+    }
+    k == 0 && id == 0
+}
+
+priv fn show_name(env: leaner.Env, id: u32) -> str {
+    if id == 0 { return "[anonymous]" }
+    let ids = Vec.new<u32>()
+    let n = id
+    while n != 0 {
+        ids.push(n)
+        n = env.names[n.to_u64()].pre
+    }
+    let i = ids.len()
+    let out = ""
+    while i > 0 {
+        i -= 1
+        if !out.is_empty() { out.push(".") }
+        let node = env.names[ids[i].to_u64()]
+        if node.is_str() {
+            let word = env.name_strs[node.str_idx()]
+            if plain_name(word, true) && !word.contains(".") { out.push(word) }
+            else { out.push("«$word»") }
+        } else { out.push("${env.name_num(node)}") }
+    }
+    move out
 }
 
 priv fn matches(env: leaner.Env, name: u32, root: str) -> bool {
@@ -99,18 +198,28 @@ priv fn index_snapshot(move env: leaner.Env, move stats: leaner.CheckStats) -> S
     for i in 0..4096 { heads.push(leaner.NONE_U32) }
     let prev = Vec.with_capacity<u32>(env.decls.len())
     for i in 0..env.decls.len() {
+        if env.decls[i].name == 0 { prev.push(leaner.NONE_U32); continue }
         let n = env.names[env.decls[i].name.to_u64()]
-        if n.is_str() {
-            let slot = bucket(env.name_strs[n.str_idx()])
-            prev.push(heads[slot])
-            heads[slot] = i.to_u32()
-        } else { prev.push(leaner.NONE_U32) }
+        let slot = if n.is_str() { bucket(env.name_strs[n.str_idx()]) } else { env.name_num(n) & 4095 }
+        prev.push(heads[slot])
+        heads[slot] = i.to_u32()
     }
     Snapshot { env: move env, heads: move heads, prev: move prev, count: stats.total_decls, axioms: move stats.axiom_names }
 }
 
 priv fn lookup(snap: Snapshot, root: str) -> Option<u64> {
-    if !is_name(root, true) { return .None }
+    if !plain_name(root, true) {
+        let .Some(parts) = segments(root) else { return .None }
+        let tail = parts[parts.len()-1]
+        let slot = if tail.numeric is .Some(v) { v & 4095 } else { bucket(root[tail.lo..tail.hi]) }
+        let j = snap.heads[slot]
+        while j != leaner.NONE_U32 {
+            let i = j.to_u64()
+            if matches_path(snap.env, snap.env.decls[i].name, root, parts) { return .Some(i) }
+            j = snap.prev[i]
+        }
+        return .None
+    }
     let j = snap.heads[bucket(root)]
     while j != leaner.NONE_U32 {
         let i = j.to_u64()

@@ -216,7 +216,7 @@ priv fn compare_core(a: Snapshot, b: Snapshot, roots: Vec<str>, mut c: Compare) 
                 candidate = "ref/${b.env.find_decl_id(d.y)}"
             }
             return Reply { status: "rejected", engine: "identity", code: "different_structure",
-                           detail: a.env.name_to_str(d.x), checked: c.visited.len(),
+                           detail: show_name(a.env, d.x), checked: c.visited.len(),
                            reference, candidate, action: "graph" }
         }
     }

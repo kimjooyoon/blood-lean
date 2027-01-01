@@ -25,7 +25,7 @@ priv fn refs(env: leaner.Env, expr: u32, tag: str, mut edges: Vec<str>) {
         let e = env.base_exprs[i]
         if e.tag == leaner.EXPR_CONST || e.tag == leaner.EXPR_PROJ {
             if names.insert(e.a) {
-                let name = env.name_to_str(e.a)
+                let name = show_name(env, e.a)
                 edges.push("$tag/$name")
             }
             if e.tag == leaner.EXPR_PROJ { todo.push(e.c) }
@@ -48,7 +48,7 @@ priv fn decl_page(snapshot: Snapshot, root: str, start: u64) -> str {
 priv fn by_id(snapshot: Snapshot, j: u64, start: u64) -> str {
     if j >= snapshot.count { return r#"{"error":"decl_id"}"# }
     let d = snapshot.env.decls[j]
-    let root = snapshot.env.name_to_str(d.name)
+    let root = show_name(snapshot.env, d.name)
     let edges = Vec.new<str>()
     refs(snapshot.env, d.type_expr, "type", mut edges)
     let value: Option<str> = .None
@@ -93,7 +93,7 @@ priv fn level_node(env: leaner.Env, i: u64) -> str {
     if i >= env.base_levels.len() { return r#"{"error":"level_id"}"# }
     let u = env.base_levels[i]
     let t = if u.tag == leaner.LVL_ZERO { Term { kind: "zero" } }
-        else if u.tag == leaner.LVL_PARAM { Term { kind: "param", name: env.name_to_str(u.a) } }
+        else if u.tag == leaner.LVL_PARAM { Term { kind: "param", name: show_name(env, u.a) } }
         else if u.tag == leaner.LVL_SUCC { Term { kind: "succ", args: ["level/${u.a}"] } }
         else { Term { kind: if u.tag == leaner.LVL_IMAX { "imax" } else { "max" },
                       args: ["level/${u.a}", "level/${u.b}"] } }
@@ -107,9 +107,9 @@ priv fn expression_node(env: leaner.Env, i: u64) -> str {
         Term { kind: "app", args: [expr_link(e.a), expr_link(e.b)] }
     } else if e.tag == leaner.EXPR_LAM || e.tag == leaner.EXPR_FORALL {
         Term { kind: if e.tag == leaner.EXPR_LAM { "lam" } else { "forall" },
-               name: env.name_to_str(e.a), args: [expr_link(e.b), expr_link(e.c)] }
+               name: show_name(env, e.a), args: [expr_link(e.b), expr_link(e.c)] }
     } else if e.tag == leaner.EXPR_LET {
-        Term { kind: "let", name: env.name_to_str(e.a),
+        Term { kind: "let", name: show_name(env, e.a),
                args: [expr_link(e.b), expr_link(e.c), expr_link(e.d)] }
     } else if e.tag == leaner.EXPR_CONST {
         if e.c > 24 { return r#"{"error":"level_limit"}"# }
@@ -118,11 +118,11 @@ priv fn expression_node(env: leaner.Env, i: u64) -> str {
             let level = env.base_us_pool[e.b.to_u64() + j]
             args.push("level/$level")
         }
-        Term { kind: "const", name: env.name_to_str(e.a), args: move args }
+        Term { kind: "const", name: show_name(env, e.a), args: move args }
     } else if e.tag == leaner.EXPR_BVAR {
         Term { kind: "bvar", index: .Some(e.a.to_u64()) }
     } else if e.tag == leaner.EXPR_PROJ {
-        Term { kind: "proj", name: env.name_to_str(e.a), index: .Some(e.b.to_u64()), args: [expr_link(e.c)] }
+        Term { kind: "proj", name: show_name(env, e.a), index: .Some(e.b.to_u64()), args: [expr_link(e.c)] }
     } else if e.tag == leaner.EXPR_SORT {
         Term { kind: "sort", args: ["level/${e.a}"] }
     } else if e.tag == leaner.EXPR_LIT_NAT_SMALL {

@@ -41,19 +41,38 @@ private partial def theoremNames (s : Syntax) (ns : Array Name) : Array Name :=
     ns.push (`Golden ++ s[1][0].getId)
   else s.getArgs.foldl (fun a arg => theoremNames arg a) ns
 
+private def dispatch (env : Environment) (cat k : Name) : String × List Name := Id.run do
+  let macros := (Elab.macroAttribute.getEntries env k).map (·.declName)
+  let elaborators := match cat with
+    | `term => (Elab.Term.termElabAttribute.getEntries env k).map (·.declName)
+    | `command => (Elab.Command.commandElabAttribute.getEntries env k).map (·.declName)
+    | _ => (Elab.Tactic.tacticElabAttribute.getEntries env k).map (·.declName)
+  let group := match macros.isEmpty, elaborators.isEmpty with
+    | true, true => "other"
+    | false, true => "macro"
+    | true, false => "elab"
+    | false, false => "both"
+  return (group, macros ++ elaborators)
+
 private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePath)
     (cmds : Array Syntax) (roots : Array Name) : IO Json := do
   let mut cats := #[]
   let mut visited : NameSet := {}
   let mut registered : NameSet := {}
+  let mut routes := #[]
   for cat in [`command, `term, `tactic] do
     let some spec := Parser.getParserCategory? env cat | throw <| IO.userError s!"category {cat}"
     let kinds := spec.kinds.foldl (fun ks k _ => ks.push k) (#[] : Array Name)
     let hit := kinds.filter (seen.contains ·)
     for k in kinds do registered := registered.insert k
     for k in hit do visited := visited.insert k
-    let rows := (kinds.qsort Name.quickLt).map fun k =>
-      (Json.mkObj [("kind", toJson k.toString), ("seen", toJson (seen.contains k))]).compress
+    let mut rows := #[]
+    for k in kinds.qsort Name.quickLt do
+      let (route, ds) := dispatch env cat k
+      let used := seen.contains k
+      routes := routes.push (route, used)
+      rows := rows.push (Json.mkObj [("kind", toJson k.toString), ("seen", toJson used),
+        ("route", toJson route), ("handlers", toJson (ds.map Name.toString))]).compress
     IO.FS.writeFile (dir / s!"{cat}.ndjson") (String.intercalate "\n" rows.toList ++ "\n")
     cats := cats.push <| Json.mkObj [("category", toJson cat.toString),
       ("seen", toJson hit.size), ("registered", toJson kinds.size)]
@@ -76,7 +95,10 @@ private def inventory (env : Environment) (seen : NameSet) (dir : System.FilePat
     witnesses := witnesses.push <| Json.mkObj [("root", toJson n.toString), ("kinds", toJson ks)]
   unless linked.toList.length == roots.size do throw <| IO.userError "missing link"
   IO.FS.writeFile (dir / "witnesses.json") ((Json.arr witnesses).compress ++ "\n")
-  return Json.mkObj [("categories", .arr cats), ("seen", toJson visited.toList.length),
+  let groups := #["macro", "elab", "both", "other"].map fun route =>
+    let rs := routes.filter (·.1 == route)
+    Json.mkObj [("route", toJson route), ("registered", toJson rs.size), ("seen", toJson (rs.filter (·.2)).size)]
+  return Json.mkObj [("categories", .arr cats), ("routes", .arr groups), ("seen", toJson visited.toList.length),
     ("registered", toJson registered.toList.length)]
 
 private def kernelKinds : IO (Array String) := do
@@ -100,9 +122,10 @@ private def exampleSource (path : String) (mod : Name) (target : Option System.F
     throw <| IO.userError "source elaboration"
   let env := st.commandState.env
   let syntaxKinds := st.commands.foldl (fun ks s => visitSyntax s ks) ({} : NameSet)
+  let explicitRoots := if target.isSome then st.commands.foldl (fun ns s => theoremNames s ns) #[] else #[]
   let mut roots := #[]
   for (n, c) in env.constants.map₂ do
-    if c.isTheorem && n.getPrefix == mod then roots := roots.push n
+    if c.isTheorem && (n.getPrefix == mod || explicitRoots.contains n) then roots := roots.push n
   let names := roots.qsort Name.quickLt
   if names.isEmpty then throw <| IO.userError "no roots"
   let some dir := target | do

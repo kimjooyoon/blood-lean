@@ -18,6 +18,7 @@ priv fn list_tools(loaded: bool, paired: bool) -> str {
     let data = r#"{"tools":[{"name":"graph","description":"One node. Start at root.","inputSchema":{"type":"object","properties":{"node":{"type":"string"},"start":{"type":"integer","minimum":0},"side":{"enum":["reference","candidate"]}},"additionalProperties":false}},{"name":"check","description":"Check Lean Nat inequalities. Arithmetic only.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"plan","description":"Nat goal to proof suffix or counterexample.","inputSchema":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":false}},{"name":"emit","description":"Generate a checked theorem. See graph emit.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"le":{"type":"array","items":{"type":"array","items":{"type":"integer"}}},"goal":{"type":"array","items":{"type":"integer"}}},"required":["name","le","goal"],"additionalProperties":false}}"#
     if loaded {
         data.push(r#",{"name":"replay","description":"Require a theorem in the kernel-checked startup snapshot.","inputSchema":{"type":"object","properties":{"root":{"type":"string"}},"required":["root"],"additionalProperties":false}}"#)
+        data.push(r#",{"name":"defeq","description":"Compare theorem types by computation within the checked reference. One verdict per donor. See graph defeq.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"donors":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256}},"required":["target","donors"],"additionalProperties":false}}"#)
     }
     if paired {
         data.push(r#",{"name":"compare","description":"Compare statements and definitions on both checked snapshots.","inputSchema":{"type":"object","properties":{"root":{"type":"string"},"roots":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256,"uniqueItems":true}},"oneOf":[{"required":["root"]},{"required":["roots"]}],"additionalProperties":false}}"#)
@@ -53,6 +54,7 @@ priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>, 
         "check" | "plan" => valid_keys(args, ["source"])?,
         "emit" => valid_keys(args, ["name", "le", "goal"])?,
         "replay" => valid_keys(args, ["root"])?,
+        "defeq" => valid_keys(args, ["target","donors"])?,
         "compare" => valid_keys(args, ["root", "roots"])?,
         _ => false,
     }
@@ -75,6 +77,20 @@ priv fn tool_call(id: str, params: std.json.Cursor, snapshot: Option<Snapshot>, 
         arith(args.field("source")?.as_str()?, name == "plan")
     } else if name == "emit" {
         emit_program(std.text.from_utf8_lossy(args.raw()?))
+    } else if name == "defeq" {
+        let .Some(snap) = snapshot else { return rpc_error(id, -32602, "no_snapshot") }
+        let target = args.field("target")?.as_str()?
+        if !is_name(target, true) { return rpc_error(id, -32602, "target") }
+        let values = args.field("donors")?
+        let donors = Vec.new<str>()
+        loop {
+            let .Some(elem) = values.next_elem()? else { break }
+            let key = elem.as_str()?
+            if donors.len() >= 256 || !is_name(key, true) { return rpc_error(id, -32602, "donors") }
+            donors.push(move key)
+        }
+        if donors.is_empty() { return rpc_error(id, -32602, "donors") }
+        defeq_row(snap, target, donors)
     } else if name == "compare" {
         let .Some(a) = snapshot else { return rpc_error(id, -32602, "no_snapshot") }
         let .Some(b) = candidate else { return rpc_error(id, -32602, "no_candidate") }

@@ -70,6 +70,31 @@ priv fn library_batch(tmp: str, owner: str, roots: u64) -> LibraryMatch
     LibraryMatch { inventory: move inventory, kernel, blood: move blood, export_sha256 }
 }
 
+priv fn conversion_test() needs { std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
+    let gold = "$GOLD/kernel.ndjson"
+    let mixed = invoke(BIN, ["defeq",gold.clone(),"Golden.atId","Golden.atImplicit","Golden.atOpaque",
+        "Golden.«branch.node»","Golden.branch.node","Golden.«증명 이름»","Golden.α₀"], 1)?
+    field_is(mixed, "code", "not_defeq")?
+    field_is(mixed, "verdicts", "10101-")?
+    field_is(invoke(BIN, ["defeq",gold.clone(),"Golden.atSort","Golden.atSortAlias"], 0)?, "verdicts", "1")?
+    field_is(invoke(BIN, ["defeq",gold.clone(),"Golden.atSort","Golden.atMax"], 1)?, "code", "universe_arity")?
+    field_is(invoke(BIN, ["defeq",gold.clone(),"Golden.atMax","Golden.max","Golden.atRight"], 1)?, "verdicts", "10")?
+    field_is(invoke(BIN, ["defeq",gold.clone(),"Golden.atId","Golden.alter"], 1)?, "code", "missing_theorem")?
+    field_is(invoke(BIN, ["replay",gold.clone(),"Golden.«branch.node"], 2)?, "code", "bad_target")?
+    for q in ["Golden.«branch.node»","Golden.branch.node","Golden.«123»","Golden.«a.b».«c d»"] {
+        field_is(invoke(BIN, ["edges",gold.clone(),"decl/$q"], 0)?, "node", q)?
+    }
+    let req = r#"{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"defeq","arguments":{"target":"Golden.atProp","donors":["Golden.«123»","Golden.«a.b».«c d»","Golden.atLogic"]}}}"#
+    let reply = exchange(["mcp",gold], "$INIT\n$READY\n$req\n", 0)?
+    let stream = std.json.Cursor.new(reply)
+    let _ = stream.next_doc()?
+    let .Some(row) = stream.next_doc()? else { fail Failure { label: "defeq_mcp" } }
+    let content = row.field("result")?.field("content")?
+    let .Some(item) = content.next_elem()? else { fail Failure { label: "defeq_content" } }
+    field_is(item.field("text")?.as_str()?, "verdicts", "110")?
+}
+
 priv fn depth_test(tmp: str) needs { std.sys.Fs, std.sys.Process }
     fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad } {
     let file = ".build/arena-$ARENA/good/perf/beta-ladder.ndjson"
@@ -102,11 +127,50 @@ priv fn conformance(tmp: str) -> str
     let forms = Set.new<str>()
     let latest = round_test(ARENA, "all", mut forms)?
     let earlier = round_test("2026-09", "all", mut forms)?
+    conversion_test()?
     depth_test(tmp)?
     let batches = Vec.new<LibraryMatch>()
     batches.push(library_batch(tmp, "Init", 45589)?)
     batches.push(library_batch(tmp, "Std", 34804)?)
     batches.push(library_batch(tmp, "Lean", 9416)?)
-    let head = r#"{"v":1,"library_source":"Lean 4.34.1 import Init, Std, Lean grouped by module owner including generated and private theorems","overlap":"dependency closures overlap, roots disjoint","reference":"ordered Kernel.Environment.addDeclCore, all declarations","arena_scope":"archived downloadable good/bad only, allow typed axioms, no sum across rounds","controls":["deep application type mismatch","restricted deployment axioms"]"#
+    let head = r#"{"v":1,"library_source":"Lean 4.34.1 import Init, Std, Lean grouped by module owner including generated and private theorems","overlap":"dependency closures overlap, roots disjoint","reference":"ordered Kernel.Environment.addDeclCore, all declarations","arena_scope":"archived downloadable good/bad only, allow typed axioms, no sum across rounds","controls":["deep application type mismatch","restricted deployment axioms","typed name components","universe position","opaque boundary","CLI and MCP conversion"],"pairs":"Lean addDeclCore with transplanted proof vs Blood definitional equality, directed, same snapshot, distinct arities excluded""#
     "$head,\"src_sha256\":\"${source_key()?}\",\"golden\":$small,\"arena\":{\"2026-09\":${std.json.encode(earlier)},\"2026-12\":${std.json.encode(latest)}},\"libraries\":${std.json.encode(batches)}}"
+}
+
+@derive(std.Json)
+struct PairOracle {
+    roots: Vec<str>,
+    rows: Vec<str>,
+}
+
+@derive(Copy, std.Json)
+struct PairStats {
+    self_checks: u64 = 0,
+    accepted_swaps: u64 = 0,
+    rejected_swaps: u64 = 0,
+    arity_mismatch: u64 = 0,
+}
+
+priv fn audit_pairs(snap: Snapshot, roots: Vec<str>, lines: str) -> PairStats
+    fails { std.json.Bad, Failure } {
+    let ref = std.json.decode<PairOracle>(lines)?
+    let n = roots.len()
+    ensure(n > 0 && ref.roots.len() == n && ref.rows.len() == n, "matrix_size")?
+    let counts = PairStats {}
+    for i in 0..n {
+        let target = roots[i]
+        ensure(ref.roots[i] == target && ref.rows[i].len() == n, "matrix_order")?
+        let r = defeq_row(snap, target, roots)
+        ensure(r.verdicts.len() == n, "matrix $target ${r.code} ${r.detail}")?
+        for j in 0..n {
+            let b = r.verdicts.byte(j)
+            let a = ref.rows[i].byte(j)
+            if a != b { fail Failure { label: "matrix $target ${roots[j]} oracle=$a blood=$b" } }
+            if i == j { ensure(b == '1', "reflexivity")?; counts.self_checks += 1 }
+            else if b == '1' { counts.accepted_swaps += 1 }
+            else if b == '0' { counts.rejected_swaps += 1 }
+            else { ensure(b == '-', "verdict")?; counts.arity_mismatch += 1 }
+        }
+    }
+    counts
 }

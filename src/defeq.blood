@@ -1,0 +1,56 @@
+namespace blood_lean
+
+priv fn convertible(mut tc: leaner.TypeChecker, env: leaner.Env, lhs: leaner.DeclEntry,
+                    rhs: leaner.DeclEntry) -> bool fails { leaner.KernelError } {
+    let n = lhs.lparams_len.to_u64()
+    let i = lhs.lparams_off.to_u64()
+    let j = rhs.lparams_off.to_u64()
+    let params = env.decl_lparams_pool.view_of()[i..i+n]
+    tc.reset(std.u32.MAX, params)
+    let right = rhs.type_expr
+    if n > 0 {
+        let names = env.decl_lparams_pool.view_of()[j..j+n]
+        let levels = Vec.with_capacity<u32>(n)
+        for p in params { levels.push(tc.ls.mk_param(env, p)) }
+        right = tc.es.subst_level_params(mut tc.ls, env, right, names, levels.view_of())
+    }
+    tc.is_def_eq(env, right, lhs.type_expr)?
+}
+
+priv fn defeq_row(snapshot: Snapshot, target: str, donors: Vec<str>) -> Reply {
+    if donors.is_empty() || donors.len() > 256 { return problem("defeq", "shape", "") }
+    let missing = Reply { engine: "defeq", status: "rejected", code: "missing_theorem", detail: target.clone() }
+    let .Some(i) = lookup(snapshot, target) else { return missing }
+    let lhs = snapshot.env.decls[i]
+    if lhs.kind != leaner.DECL_THM { return missing }
+    let tc = leaner.TypeChecker.new(snapshot.env)
+    let verdicts = ""
+    let checks = 0u64
+    let all = true
+    for donor in donors {
+        missing.detail = donor.clone()
+        let .Some(j) = lookup(snapshot, donor) else { return missing }
+        let rhs = snapshot.env.decls[j]
+        if rhs.kind != leaner.DECL_THM { return missing }
+        if lhs.lparams_len != rhs.lparams_len {
+            verdicts.push("-")
+            all = false
+            continue
+        }
+        let ok = try {
+            convertible(mut tc, snapshot.env, lhs, rhs)?
+        } catch { e => { return problem("defeq", e.kind, donor) } }
+        checks += 1
+        if ok { verdicts.push("1") }
+        else { verdicts.push("0"); all = false }
+    }
+    Reply { engine: "defeq", status: if all { "verified" } else { "rejected" },
+            code: if all { "definitionally_equal" } else if verdicts.contains("0") { "not_defeq" } else { "universe_arity" },
+            checked: checks, targets: .Some(donors.len()), verdicts: move verdicts }
+}
+
+priv fn defeq_file(file: str, target: str, donors: Vec<str>) -> Reply
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } {
+    try { defeq_row(open_snapshot(file)?, target, donors) }
+    catch { e => kernel_problem(e) }
+}

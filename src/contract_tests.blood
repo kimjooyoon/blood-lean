@@ -33,7 +33,7 @@ test "agent graph" {
     }
     assert seen.contains("golden") && seen.contains("syntax") && seen.contains("equivalence")
     assert seen.contains("arena") && seen.contains("depth") && seen.contains("selection")
-    assert seen.contains("math")
+    assert seen.contains("defeq") && seen.contains("math")
     assert seen.contains("implementation") && seen.contains("preludes")
     assert seen.contains("workers") && seen.contains("memo") && seen.contains("lanes")
     assert seen.contains("branches") && seen.contains("sharing")
@@ -60,7 +60,11 @@ test "closed arithmetic fragment" {
 test "typed root segments" {
     assert is_name("Outer.a_b2'")
     assert is_name("Golden.α₀", true) && !is_name("Golden.α₀")
-    assert !is_name("A.«B.C»", true) && !is_name("α..β", true)
+    assert is_name("A.«B.C»", true) && !is_name("α..β", true)
+    assert is_name("«A.B».«한 글».«123».456", true) && is_name("N.«»", true)
+    for bad in ["A.«B", "A.«B»C", "A.B»", "A.«x».", "A.1a", "«x».«y»..z", "A.18446744073709551616"] {
+        assert !is_name(bad, true)
+    }
     for bad in ["", ".", "x.", ".y", "x..y", "a.23", "x.@", "x/y"] { assert !is_name(bad) }
     assert bucket("A.a_b2") == bucket("B.a_b2")
 }
@@ -88,6 +92,8 @@ test "complete bounded search and truncation" {
 }
 
 test "bound tool capabilities" {
+    assert !list_tools(false, false).contains("\"defeq\"")
+    assert list_tools(true, false).contains("\"defeq\"")
     assert !list_tools(false, false).contains("\"compare\"")
     assert !list_tools(true, false).contains("\"compare\"")
     let doc = std.json.Cursor.new(list_tools(true, true))

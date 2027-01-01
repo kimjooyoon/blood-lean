@@ -24,6 +24,7 @@ pub struct Reply {
     @std.Json(omit_empty) reference: str = "",
     @std.Json(omit_empty) candidate: str = "",
     @std.Json(omit_empty) proof: str = "",
+    @std.Json(omit_empty) verdicts: str = "",
     @std.Json(omit_empty) witness: Vec<Binding> = [],
 }
 
@@ -55,6 +56,9 @@ priv fn dispatch(args: Vec<str>) -> Reply
         }
         if args[0] == "emit" { return emit_program(input) }
         return arith(input, args[0] == "plan")
+    }
+    if args.len() >= 4 && args[0] == "defeq" {
+        return defeq_file(args[1], args[2], args.slice(3, args.len()))
     }
     if args.len() >= 4 && args[0] == "compare" {
         return compare_files(args[1], args[2], args.slice(3, args.len()))

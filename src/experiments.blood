@@ -95,7 +95,7 @@ priv fn mcp_test() needs { std.sys.Process } fails { std.sys.IoError, std.Malfor
             ensure(row.field("id")?.as_u64()? == count, "mcp_id")?
             if count == 1 {
                 let tools = res.field("tools")?
-                for name in ["graph","check","plan","emit","replay","compare"] {
+                for name in ["graph","check","plan","emit","replay","defeq","compare"] {
                     let .Some(tool) = tools.next_elem()? else { fail Failure { label: "missing_tool" } }
                     ensure(tool.field("name")?.as_str()? == name, "tools_list")?
                 }
@@ -113,6 +113,12 @@ priv fn mcp_test() needs { std.sys.Process } fails { std.sys.IoError, std.Malfor
         count += 1
     }
     ensure(count == 5, "frames")?
+    let q = r#"{"jsonrpc":"2.0","id":91,"method":"tools/call","params":{"name":"defeq","arguments":{"target":"bl_identity","donors":["bl_identity"]}}}"#
+    let yes = exchange(["mcp", ID_FILE], "$INIT\n$READY\n$q\n", 0)?
+    ensure(yes.contains("definitionally_equal"), "self_defeq")?
+    let empty = q.replace(r#"["bl_identity"]"#, "[]")
+    let no = exchange(["mcp", ID_FILE], "$INIT\n$READY\n$empty\n", 0)?
+    ensure(no.contains("-32602"), "empty_donors")?
     let req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compare","arguments":"#
     let many = "$INIT\n$READY\n"
     for args in [r#"{"roots":["bl_identity"]}"#,r#"{"roots":[]}"#,
@@ -164,8 +170,11 @@ priv fn experiment(args: Vec<str>, tmp: str) -> str
         let forms = Set.new<str>()
         return std.json.encode(round_test(if local_case { ARENA } else { args[1].clone() }, if local_case { args[1].clone() } else { "all" }, mut forms)?)
     }
-    if args.len() == 3 && args[0] == "syntax" {
-        return syntax_page(args[1], std.num.parse_u64(args[2]) ?? 0)?
+    if (args.len() == 3 || args.len() == 4) && args[0] == "syntax" {
+        let n = try { std.num.parse_u64(args[2])? } catch {
+            std.Overflow { .. } | std.Malformed { .. } => { fail Failure { label: "offset" } },
+        }
+        return syntax_page(args[1], n, if args.len() == 4 { args[3].clone() } else { "all" })?
     }
     if args.len() == 2 && (args[0] == "gate" || args[0] == "agent-gate" || args[0] == "report") {
         return benchmark_gate(args[1], args[0])?

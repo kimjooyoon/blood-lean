@@ -47,6 +47,7 @@ struct SourceUsage {
 
 @derive(std.Json)
 struct Corpus {
+    pairs: PairStats,
     syntax_used: u64,
     syntax_covered: u64,
     module: str,
@@ -215,6 +216,9 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool, mut kinds: Set<
     let doc = std.json.Cursor.new(result)
     let checked = doc.field("checked")?.as_u64()?
     ensure(checked == snapshot.count && std.text.from_utf8_lossy(doc.field("roots")?.raw()?) == std.json.encode(roots), "inventory")?
+    let manifest = "$tmp/$module.json"
+    std.sys.write_text(manifest, "{\"roots\":${std.json.encode(roots)}}")?
+    let pairs = audit_pairs(snapshot, roots, invoke(REF, ["--pairs",path.clone(),manifest], 0)?)?
     let edges = edge_count(snapshot, target)?
     let bad = "$tmp/$module-bad.ndjson"
     args[1] = bad.clone()
@@ -227,7 +231,7 @@ priv fn corpus(tmp: str, input: Source, tools: str, bench: bool, mut kinds: Set<
         field_is(rejected, "code", "TypeMismatch")?
         let _ = invoke(REF, control, 1)?
     }
-    let data = Corpus { module: module.clone(), source_sha256: hash, export_sha256: hex32(std.crypto.sha256(bytes.view_of())),
+    let data = Corpus { pairs, module: module.clone(), source_sha256: hash, export_sha256: hex32(std.crypto.sha256(bytes.view_of())),
                         bytes: bytes.len(), roots: roots.len(), checked, edges, cache_hit: hit,
                         cli_ns: elapsed, rejected_mutants: 3, syntax_used: usage.kinds.len(), syntax_covered: matched }
     if !bench { return std.json.encode(data) }

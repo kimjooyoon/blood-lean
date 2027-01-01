@@ -264,4 +264,162 @@ theorem symmetric (p q : Prop) (hp : p) (e : p ↔ q) : q := by
 
 end
 
+section
+
+universe w z
+
+def alter (n : Nat) : Nat := n + 0
+
+theorem atId (n : Nat) : n = n := by
+  guard_target =ₛ n = n
+  apply_rfl
+
+theorem atDelta (a : Nat) : alter a = a := by
+  delta alter
+  rfl
+
+theorem atLet (x : Nat) : (let a := x; (fun y => y) a) = x := show x = x from rfl
+theorem atIota (n : Nat) : first (.fork (.tip n) (.tip 0)) = n := by rfl'
+theorem atProj (n : Nat) : (n, 0).fst = n := by with_reducible rfl
+theorem atQuot (x : Nat) :
+    Quot.lift id (fun a b (h : a = b) => h) (Quot.mk Eq x) = x := by rfl
+theorem atOpaque (x : Nat) : tokenNat x = tokenNat x := by
+  fail_if_success unfold tokenNat
+  rfl
+theorem atSucc (x : Nat) : x.succ = x.succ := by
+  first | rfl | fail
+theorem atImplicit {n : Nat} : n = n := by
+  with_unfolding_all rfl
+
+theorem atProp (p : Prop) (h : p) : p := by
+  guard_hyp h : p
+  exact h
+
+theorem atPropLet (s : Prop) : s → (have t := s; t) := by
+  intro h
+  change s
+  apply_assumption
+
+theorem atLogic (p : Prop) : p → True ∧ p := by
+  intro h
+  refine' And.intro _ h
+  exact True.intro
+
+theorem atSort (X : Sort w) (y : X) : y = y := by
+  with_reducible_and_instances rfl
+
+theorem atSortAlias (T : Sort z) (a : T) : @id.{z} T a = a := by
+  change a = a
+  with_unfolding_none rfl
+
+theorem atMax (A : Type w) (B : Type z) : (A × B) = (A × B) := by
+  exact Eq.refl _
+
+theorem atRight (A : Type w) (B : Type z) : (B × A) = (B × A) := by
+  exact Eq.refl _
+
+theorem atFun (f : Nat → Nat) : (fun n => f n) = f := by
+  ext a
+  rfl
+
+theorem atFunPlain (g : Nat → Nat) : g = g := by
+  try rfl
+  done
+
+theorem atPair (p : Nat × Bool) : (p.1, p.2) = p := by
+  cases p
+  rename_i a b
+  rfl
+
+theorem atPairPlain (p : Nat × Bool) : p = p := by
+  generalize p = q
+  rfl
+
+theorem atProof (p : Prop) (h _k : p) : h = h := by rfl
+
+theorem atNumber : 3 + 2 = 5 := by decide +kernel
+theorem atNumberPlain : (5 : Nat) = 5 := by cbv
+theorem atWide : (18446744073709551617 : Nat) = 18446744073709551617 := by decide
+theorem atString : "증명🍂" = "증명🍂" := by decide
+
+end
+
+section
+
+theorem «branch.node» (n : Nat) : n = n := by
+  show n = n
+  exact atId n
+
+theorem branch.node (n : Nat) : n + 1 = n.succ := by
+  change n.succ = n.succ
+  exact «branch.node» n.succ
+
+theorem «증명 이름» (k : Nat) : k = k := by
+  apply «branch.node»
+
+theorem «123» (p : Prop) : p → p := by
+  exact fun h => h
+
+theorem «a.b».«c d» (p : Prop) (h : p) : p := by
+  replace h := «123» p h
+  exact h
+
+theorem parallel (p q : Prop) (h : p) (g : q) : q ∧ p := by
+  constructor
+  rotate_left
+  any_goals assumption
+
+theorem invert (x y : Nat) (e : some x = some y) : x = y := by
+  injection e
+
+theorem rewriteChain (x y z : Nat) (h₁ : x = y) (h₂ : z = y) : x = z := by
+  rewrite [h₁, h₂]
+  rfl
+
+theorem rewriteType (P : Nat → Prop) (x y : Nat) (e : x = y) (h : P y) : P x := by
+  rwa [e]
+
+theorem cast (x y : Nat) (h : x = y) : (x : Int) = y := by
+  exact_mod_cast h
+
+theorem guard (n : Nat) : (n + 2) - 1 = n.succ := by
+  set_option maxHeartbeats 100000 in
+    omega
+
+theorem lifted (p q : Prop) (a : p) (f : p → q) : q := by
+  have k := f a
+  clear f a
+  exact k
+
+theorem localInstance : (letI : Inhabited Nat := ⟨5⟩; default : Nat) = 5 := by
+  letI : Inhabited Nat := ⟨5⟩
+  rfl
+
+theorem casts (p : Prop) (h : p) : (haveI : Nonempty p := ⟨h⟩; Classical.choice (α := p) inferInstance) = h := by
+  haveI : Nonempty p := ⟨h⟩
+  rfl
+
+theorem natAC (a b c : Nat) : a + (b + c) = c + (a + b) := by
+  ac_rfl
+
+theorem natAlias (n : Nat) : n = n :=
+  suffices n = n from this
+  rfl
+
+theorem charCode : 'A'.toNat = 65 := by decide
+theorem constructed : s!"{2}" = "2" := by decide
+theorem boolIf : (bif (false ^^ true) then true else false) = (2 != 3) := by decide
+theorem range : (2 <= 3 ∧ 3 >= 2) ∧ (3 ∣ 6) := by
+  exact ⟨⟨by decide, by decide⟩, 2, rfl⟩
+theorem shift : ((~~~(1 : UInt8)) &&& 1) = 0 := by decide
+theorem vector : (7#5 + 1#5) = 8#5 := by decide
+theorem pipelineSome : (some 1 <&> Nat.succ) = (some Nat.succ <*> some 1) := rfl
+theorem seqLeft : (some 1 <* some 2) = (some 2 *> some 1) := rfl
+theorem bindRev : (some =<< some 2) = ((some >=> some) 2) := rfl
+theorem bindComp : ((some <=< some) 3) = some 3 := rfl
+theorem ifOption (x : Nat) : (if let some n := some x then n else 0) = x := rfl
+theorem viaDo (x : Nat) : (do let n ← some x; return n : Option Nat) = some x := rfl
+
+end
+
 end Golden
