@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "revision": "1d58a90efe00b50e33f9bd354e04355b901e262d",
-  "src_sha256": "5a0d729a0cc5535ef35a457f586e1f169b9fa33e418d8072f9af160bc7f8aefb",
+  "revision": "06cc7d8317a6009ff4998ef4066ef4e7e063e1a3",
+  "src_sha256": "6a45dd1531b69bb6a98990c9770826f40da4548a78462bdf29d3864e8b9bb2ec",
   "lean": "4.34.1",
   "compiler": "blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)",
   "cpu": "Apple M4",
@@ -24,51 +24,27 @@
   },
   "samples": {
     "golden": {
-      "wall_s": [
-        0.11,
-        0.11,
-        0.11,
-        0.11,
-        0.11
-      ],
-      "peak_rss_bytes": [
-        54804480,
-        54984704,
-        54804480,
-        54804480,
-        54804480
-      ],
+      "wall_s": [0.11,0.11,0.11,0.11,0.11],
+      "peak_rss_bytes": [52150272,52199424,52494336,52510720,52346880],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Golden.lean golden",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 3.24,
-        "peak_rss_bytes": 1601028096
+        "wall_s": 3.28,
+        "peak_rss_bytes": 1601175552
       }
     },
     "surface": {
-      "wall_s": [
-        0.44,
-        0.44,
-        0.45,
-        0.44,
-        0.44
-      ],
-      "peak_rss_bytes": [
-        68665344,
-        69468160,
-        70795264,
-        71024640,
-        71630848
-      ],
+      "wall_s": [0.44,0.45,0.44,0.44,0.44],
+      "peak_rss_bytes": [68501504,69402624,67960832,67960832,64782336],
       "regenerate": {
         "measure": "/usr/bin/time -l make -s -W tests/Surface.lean surface",
         "rounds": 1,
         "cache": "prebuilt tools, regenerate this Lean fixture and reference data, compare all generated file digests",
         "same_digests": true,
-        "wall_s": 11.71,
-        "peak_rss_bytes": 1359413248
+        "wall_s": 11.7,
+        "peak_rss_bytes": 1356726272
       }
     }
   },
@@ -140,10 +116,7 @@
       "roots": 257,
       "append": "Nat.add_zero",
       "reference": ".lake/build/bin/kernel-ref --pairs .build/surface/kernel.ndjson {extended_manifest}",
-      "donor_chunks": [
-        256,
-        1
-      ],
+      "donor_chunks": [256,1],
       "responses": 514,
       "disagreements": 0
     }
@@ -153,7 +126,9 @@
     "mutations": "https://www.isa.us.es/sites/default/files/segura16-tr.pdf",
     "macros": "https://lean-lang.org/doc/reference/latest/Notations-and-Macros/Macros/",
     "simproc": "https://lean-lang.org/doc/api/Init/Simproc.html",
-    "reference": "https://lean-lang.org/doc/reference/latest/External-Kernels/"
+    "reference": "https://lean-lang.org/doc/reference/latest/External-Kernels/",
+    "hash_consing": "https://usr.lmf.cnrs.fr/~jcf/ftp/publis/hash-consing2.pdf",
+    "simd": "https://15721.courses.cs.cmu.edu/spring2018/papers/21-vectorization1/p1493-polychroniou.pdf"
   },
   "table_comparison": {
     "measure": "/usr/bin/time -l .build/blood-lean-test surface",
@@ -163,36 +138,212 @@
     "scope": "same input and fresh process, byte-identical JSON checks, no make overhead",
     "export_sha256": "d05018364593b4ede793f1c48e6e9087ec3f97e59b1e56d4ad723a1cfb5077cf",
     "default": {
-      "wall_s": [
-        0.55,
-        0.55,
-        0.55,
-        0.54,
-        0.58
-      ],
-      "peak_rss_bytes": [
-        132038656,
-        129040384,
-        130400256,
-        129499136,
-        132071424
-      ]
+      "wall_s": [0.51,0.51,0.5,0.5,0.51],
+      "peak_rss_bytes": [112001024,109625344,109821952,109559808,109903872]
     },
     "compact": {
-      "wall_s": [
-        0.37,
-        0.37,
-        0.37,
-        0.37,
-        0.38
-      ],
-      "peak_rss_bytes": [
-        70959104,
-        70959104,
-        71778304,
-        71974912,
-        71565312
-      ]
+      "wall_s": [0.37,0.37,0.37,0.37,0.37],
+      "peak_rss_bytes": [68206592,68026368,68288512,68190208,64782336]
+    }
+  },
+  "memo_comparison": {
+    "baseline": {
+      "revision": "54ed65462624e7df48f3d50674720ebb5c6ba21d",
+      "src_sha256": "5a0d729a0cc5535ef35a457f586e1f169b9fa33e418d8072f9af160bc7f8aefb",
+      "entry_bytes": 64,
+      "load_limit": "1/2"
+    },
+    "candidate": {
+      "revision": "06cc7d8317a6009ff4998ef4066ef4e7e063e1a3",
+      "src_sha256": "6a45dd1531b69bb6a98990c9770826f40da4548a78462bdf29d3864e8b9bb2ec",
+      "entry_bytes": 32,
+      "load_limit": "5/8"
+    },
+    "measure": "/usr/bin/time -l .build/blood-lean-lab profile .build/wtn/{module}.ndjson 9 {workers} {roots...}",
+    "inputs": "same WTN exports, every top-level theorem in source order, both standalone replay replies byte-identical",
+    "order": "six rounds, Chain then Budget, one then eight workers, baseline first on odd rounds",
+    "kernel_ns": "validate_all + index + roots, fresh environment each time, excludes loading and identity, median over all 54 observations",
+    "memory": "peak RSS bytes of each entire profile command including loading, reference snapshot and identity",
+    "samples": [
+      {
+        "module": "Chain",
+        "export_sha256": "ae3ac46456e7047683fe406bc1068f44cdb772df9a396ba9c3801f88202d9d33",
+        "workers": 1,
+        "checked": 1931,
+        "roots": 17,
+        "baseline": {
+          "kernel_ns": [
+            [12103583,11082917,11331209,10611875,10619791,10621583,10237709,10588417,11191042],
+            [11531750,10772459,10499042,11068125,10568708,10544167,10454000,10966667,10771542],
+            [12039833,10507375,11109792,10958083,10921208,11645250,31895417,39582917,11389875],
+            [11884625,11100709,10730834,10824125,10438750,10650250,10479875,10554041,10329250],
+            [11849875,10518708,10185917,10577667,10662416,12092334,11574000,11607458,11179208],
+            [11753792,11116083,10807084,10500083,10869416,10467250,10806458,10396167,10202708]
+          ],
+          "peak_rss_bytes": [97189888,96436224,99549184,96108544,96567296,96501760],
+          "median_ns": 10806771,
+          "median_rss_bytes": 96534528
+        },
+        "candidate": {
+          "kernel_ns": [
+            [10298417,9980709,9692875,9826083,9547209,9051542,9340416,9267417,9557167],
+            [10565000,9837333,10169542,10694709,10211834,9800792,9502791,9914750,9432500],
+            [11161917,10587459,10562500,21330375,10464958,9809250,10354958,10315167,10324167],
+            [10444250,9610750,9813292,9352667,9753625,9955000,10222958,10300166,9802333],
+            [10663958,10231833,10315500,10060834,10287875,10390209,10731375,10498667,9829625],
+            [11130166,11466625,10303000,10808167,9830500,10386958,10525875,10601000,10163417]
+          ],
+          "peak_rss_bytes": [91488256,92143616,93831168,93257728,91734016,92110848],
+          "median_ns": 10227395.5,
+          "median_rss_bytes": 92127232
+        }
+      },
+      {
+        "module": "Chain",
+        "export_sha256": "ae3ac46456e7047683fe406bc1068f44cdb772df9a396ba9c3801f88202d9d33",
+        "workers": 8,
+        "checked": 1931,
+        "roots": 17,
+        "baseline": {
+          "kernel_ns": [
+            [2689084,2662750,2699708,2566916,2515375,2632083,2571000,2490583,2471208],
+            [2780959,2697541,2706959,2733625,2588833,2492750,2537625,2546709,2591667],
+            [2716500,2717750,2658708,2682334,2705542,2639542,2683333,2561083,2685667],
+            [3041959,2745375,2634958,2576375,2584000,2801250,2710416,2604750,2660542],
+            [2707167,2700459,2788208,2663125,2719084,2651083,2671666,2562000,2699333],
+            [2934875,2792166,2857500,2703458,2944083,2789000,2981250,2688500,2703500]
+          ],
+          "peak_rss_bytes": [97157120,101515264,97239040,101171200,99794944,103186432],
+          "median_ns": 2687083.5,
+          "median_rss_bytes": 100483072
+        },
+        "candidate": {
+          "kernel_ns": [
+            [2593500,2490041,2510125,2594708,2517959,2440125,2395667,2414166,2447458],
+            [2822625,2746792,2779584,2572917,2658791,2652542,2528042,2447625,2520000],
+            [2601292,2497250,2564917,2483875,2621458,2627625,2565875,2522166,2589333],
+            [2609917,2535625,2448417,2492833,2496167,3137917,3441500,2946041,2929500],
+            [2848583,2614417,2602542,3532375,2868125,2652125,2557208,2629500,2990042],
+            [2530166,2600208,2529417,2446417,2967542,2594459,2637792,2840417,2740708]
+          ],
+          "peak_rss_bytes": [96075776,99876864,101089280,93765632,97239040,97910784],
+          "median_ns": 2594583.5,
+          "median_rss_bytes": 97574912
+        }
+      },
+      {
+        "module": "Budget",
+        "export_sha256": "8cca3cfff8ce4d58d89d461c9efff346ce06db6de08aa6566641bfafaf2fbc47",
+        "workers": 1,
+        "checked": 1594,
+        "roots": 7,
+        "baseline": {
+          "kernel_ns": [
+            [11941708,10497750,9781125,9952208,10126666,10214875,10143166,9760708,9707708],
+            [11810291,11007417,10081625,10231667,10307250,10575709,10608542,10640042,10139250],
+            [12106000,11852625,10965875,25545875,10753000,10260542,10398667,10162375,10287917],
+            [11699459,10707083,10373750,11552250,10684958,10669666,10242625,10315208,10023708],
+            [11827625,10973125,12160000,10873416,10640167,10790125,10731417,10648333,10508250],
+            [11570417,11116167,10210459,10540000,11916750,12094625,10545958,10435083,10335500]
+          ],
+          "peak_rss_bytes": [94224384,92487680,94535680,92766208,93552640,94961664],
+          "median_ns": 10592125.5,
+          "median_rss_bytes": 93888512
+        },
+        "candidate": {
+          "kernel_ns": [
+            [10589584,9050250,8605292,8637625,8914958,8847000,8514750,8730833,8726084],
+            [10507792,9332083,8766167,9976833,9466208,9536000,9308417,8572375,9083459],
+            [10356167,9284875,8952291,8915500,8952291,8762000,9182625,8991625,9069375],
+            [10176500,9452500,9183791,9146000,9547875,9210167,8955000,8752542,8788375],
+            [10414875,9440375,9244833,9583584,9293500,8675208,8328542,8734334,8759208],
+            [10604208,10029250,9229583,9527958,9772875,9195916,9238792,9664916,9240209]
+          ],
+          "peak_rss_bytes": [78168064,77807616,79839232,78381056,77774848,78725120],
+          "median_ns": 9189853.5,
+          "median_rss_bytes": 78274560
+        }
+      },
+      {
+        "module": "Budget",
+        "export_sha256": "8cca3cfff8ce4d58d89d461c9efff346ce06db6de08aa6566641bfafaf2fbc47",
+        "workers": 8,
+        "checked": 1594,
+        "roots": 7,
+        "baseline": {
+          "kernel_ns": [
+            [3037750,3009292,2481000,2910250,3055166,2840875,2937750,2933042,2940958],
+            [3110292,2873375,2920209,2894500,2972292,3414541,2876667,3535416,13880084],
+            [3105167,2989125,3408125,2992042,2876083,2955542,2798167,3254041,3473583],
+            [3494125,2983500,3053083,2900584,2855916,2949625,2789709,2860250,2801334],
+            [2964542,2916458,2591000,2875875,2858084,2875083,3245541,2841209,2961500],
+            [3111958,2983875,2405625,2980708,2807458,2948083,2854750,2851208,2875083]
+          ],
+          "peak_rss_bytes": [69992448,77414400,72122368,67911680,68976640,66568192],
+          "median_ns": 2939354,
+          "median_rss_bytes": 69484544
+        },
+        "candidate": {
+          "kernel_ns": [
+            [2955959,3154625,2916542,2556708,2728459,2904250,2779084,3477208,3252583],
+            [3018875,2928542,2935000,2747875,2977792,2409833,3600583,2882459,3059333],
+            [2952666,3398583,2860166,2461708,3045625,2786083,2993417,2876209,2808666],
+            [3010500,3228042,2823292,3030083,2929459,2815292,3021708,2776250,2878084],
+            [3148333,2937667,3188792,2854958,3367833,2861250,2304291,2908666,2830000],
+            [3122666,3166250,2416667,2383083,2794667,2766209,2765000,2869791,2786833]
+          ],
+          "peak_rss_bytes": [68222976,66715648,67862528,68337664,65929216,66027520],
+          "median_ns": 2906458,
+          "median_rss_bytes": 67289088
+        }
+      }
+    ],
+    "native": {
+      "build": "make .build/blood-lean",
+      "architecture": "arm64",
+      "table_op": "static tbl.16b lines in otool -tv .build/blood-lean across the whole executable, no runtime weighting",
+      "text_segment": "/usr/bin/size .build/blood-lean",
+      "baseline": {
+        "sha256": "7aa2b7ce9d5b7a10a5fb234893b00b8e32fe492d1bda5898a0d299e1ec74b2d5",
+        "file_bytes": 1957367,
+        "text_bytes": 1900544,
+        "tbl_16b": 1611
+      },
+      "candidate": {
+        "sha256": "6b368d0bafd36fde5ab6fe6c3334726d41485f7771b038cfdc64f445a44db0a6",
+        "file_bytes": 1874791,
+        "text_bytes": 1818624,
+        "tbl_16b": 386
+      }
+    },
+    "unit": {
+      "measure": "/usr/bin/time -l make -s memo",
+      "cache": "prebuilt test binary, new checker tables per process",
+      "wall_s": [0.01,0.01,0.01,0.01,0.01],
+      "peak_rss_bytes": [6799360,6799360,6815744,6799360,6815744],
+      "result": {
+        "entry_bytes": 32,
+        "frames": 2,
+        "masks": 8592,
+        "inline_rows": 1788,
+        "interned_rows": 6804,
+        "changed_values": 8590,
+        "rehashed_nodes": 20479
+      }
+    },
+    "controls": {
+      "measure": "make test",
+      "cases": {
+        "programs": 512,
+        "proved": 262,
+        "counterexample": 250,
+        "proof_swaps": 30,
+        "branch_mutants": 2,
+        "identity": "ok"
+      },
+      "scope": "proof swaps rejected by Lean reference and serial and parallel Blood rechecks",
+      "support": [4,5,9,13,17],
+      "depth": [7,8,11,15,16,62,63,64,65,128]
     }
   }
 }
