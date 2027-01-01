@@ -1,0 +1,106 @@
+namespace blood_lean
+
+const PAIR_ROUNDS: u64 = 8
+
+@derive(std.Json)
+struct PairedComparison {
+    method: str = "alternate before and after for each case, reverse starting order each round, include every trial, separate processes",
+    summary: str = "sum of case medians for wall and instructions, largest process peak for RSS",
+    result: KernelChange,
+    trials: Vec<MacCase>,
+}
+
+priv fn pair_median(xs: Vec<u64>) -> u64 fails { Failure } {
+    ensure(xs.len() == PAIR_ROUNDS, "pair_count")?
+    let v = xs.clone()
+    v.sort_by { a, b => a.cmp(b) }
+    ensure(v[0] > 0, "pair_counter")?
+    let i = PAIR_ROUNDS / 2
+    v[i - 1] + (v[i] - v[i - 1]) / 2
+}
+
+priv fn pair_cost(s: MacSamples, expected: u8, mut sum: KernelCosts) -> KernelCosts fails { Failure } {
+    ensure(s.exit.len() == PAIR_ROUNDS && case_status(s.exit, expected) == "correct", "pair_verdict")?
+    let t = pair_median(s.wall_ns)?
+    let count = pair_median(s.instructions)?
+    let _ = pair_median(s.max_rss)?
+    let peak = case_peak(s)
+    ensure(t <= std.u64.MAX - sum.wall_ns && count <= std.u64.MAX - sum.instructions, "counter_overflow")?
+    sum.wall_ns += t
+    sum.instructions += count
+    sum.max_rss = std.num.max(sum.max_rss, peak)
+    KernelCosts { wall_ns:t, instructions:count, max_rss:peak }
+}
+
+priv fn pair_summary(move cases: Vec<MacCase>, move result: KernelChange, board: MacBoard) -> str
+    fails { Failure } {
+    let a = KernelCosts { wall_ns:0, instructions:0, max_rss:0 }
+    let b = a
+    ensure(cases.len() == board.cases.len() && !cases.is_empty(), "pair_coverage")?
+    result.cases.clear()
+    result.command = if board.command == "make -s -f bench/arena/Makefile corpus" {
+        "make -s -f bench/arena/Makefile paired"
+    } else { "make -s -f bench/arena/Makefile paired-archive" }
+    result.repetitions = PAIR_ROUNDS
+    for i in 0..cases.len() {
+        let raw = cases[i]
+        let want = board.cases[i]
+        ensure(std.json.encode(raw.task) == std.json.encode(want.task) && raw.expected == want.expected &&
+               raw.samples.len() == 2 && raw.samples[0].checker == "before" && raw.samples[1].checker == "after", "pair_input")?
+        let x = pair_cost(raw.samples[0], raw.expected, mut a)?
+        let y = pair_cost(raw.samples[1], raw.expected, mut b)?
+        result.cases.push(costs_delta(raw.task.file, x, y))
+    }
+    result.aggregate = costs_delta("all", a, b)
+    let doc = PairedComparison { result:move result, trials:move cases }
+    "${std.json.encode(doc)}\n"
+}
+
+pub enum PairAction {
+    Run { binary: str, root: str },
+    Verify { path: str },
+}
+
+pub fn arena_paired(old: str, action: PairAction) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let before = mac_board_read(old)?
+    let current = if before.command == "make -s -f bench/arena/Makefile corpus" { "bench/arena/corpus.json" } else { "bench/arena/mac.json" }
+    let after = mac_board_read(current)?
+    let result = compare_boards(before, after, old, current)?
+    ensure(before.cases.len() == after.cases.len() && after.tests == after.cases.len(), "pair_coverage")?
+    ensure(result.baseline_source != result.candidate_source && after.source_sha256 == source_key()?, "pair_source")?
+    if action is .Verify { path:check } {
+        let bytes = std.sys.Fs.read_regular_bounded_nofollow(check, 1_048_576)?
+        let raw = std.text.from_utf8_lossy(bytes.view_of())
+        let doc = std.json.decode<PairedComparison>(raw)?
+        ensure(pair_summary(move doc.trials, move result, after)? == raw, "pair_summary")?
+        return "{\"paired\":true,\"trials\":${after.tests * PAIR_ROUNDS * 2}}\n"
+    }
+    let .Run { binary, root } = action else { fail Failure { label:"pair_command" } }
+    let cpu = invoke("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"], 0)?.trim()
+    let system = invoke("/usr/bin/sw_vers", ["-productVersion"], 0)?.trim()
+    ensure(cpu == after.computer && "macOS $system arm64" == after.system, "pair_system")?
+    let current_bin = arena_exe("blood-lean")?
+    ensure(file_key(binary)? == before.rows[0].executable_sha256 &&
+           file_key(current_bin)? == after.rows[0].executable_sha256, "pair_binary")?
+    let trials = Vec.new<MacCase>()
+    for i in 0..after.cases.len() {
+        let spec = after.cases[i]
+        let path = "$root/${spec.task.file}"
+        ensure(file_key(path)? == spec.task.sha256, "input_changed")?
+        let entry = MacCase { task:spec.task.clone(), expected:spec.expected,
+                              samples:[MacSamples { checker:"before" },MacSamples { checker:"after" }] }
+        for round in 0..PAIR_ROUNDS {
+            for j in 0u64..2 {
+                let k = (i + j + round) % 2
+                let exe = if k == 0 { binary.clone() } else { current_bin.clone() }
+                sample_argv(mut entry.samples[k], path, [move exe, path.clone()])?
+            }
+        }
+        ensure(file_key(path)? == spec.task.sha256, "input_changed")?
+        trials.push(move entry)
+    }
+    ensure(file_key(binary)? == before.rows[0].executable_sha256 &&
+           file_key(current_bin)? == after.rows[0].executable_sha256, "binary_changed")?
+    pair_summary(move trials, move result, after)?
+}

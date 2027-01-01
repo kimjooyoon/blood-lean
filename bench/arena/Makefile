@@ -65,10 +65,14 @@ controls: $(STANDINGS)
 .PHONY: delta corpus-delta
 ARENA_BASE := 6fafb2f80a9983dc8e22733d87eabd73b2b53fa3
 ARENA_HASH := d39cf4d70f283a875aa84bdc800cd7084bac503702cc8c1d1d1d1dde637841ef
-delta: ARENA_REPORT = mac.json
-corpus-delta: ARENA_REPORT = corpus.json
-corpus-delta: ARENA_HASH = 137e72b77abd6748c81f2788a79c2056ffde92976a35495f92da449a9d2012f4
-delta corpus-delta: $(STANDINGS)
+delta paired-archive verify-archive: ARENA_REPORT = mac.json
+corpus-delta paired verify-paired: ARENA_REPORT = corpus.json
+corpus-delta paired verify-paired: ARENA_HASH = 137e72b77abd6748c81f2788a79c2056ffde92976a35495f92da449a9d2012f4
+paired paired-archive: $(ARENA_BIN)
+paired-archive: .build/arena-2027-01-01/sha256
+.PHONY: paired paired-archive verify-paired verify-archive
+export BEFORE
+delta corpus-delta paired paired-archive verify-archive verify-paired: $(STANDINGS)
 	@set -eu; tmp=$$(mktemp .build/arena-baseline.XXXXXXXX); trap 'rm -f "$$tmp"' EXIT; \
 	if git cat-file -e "$(ARENA_BASE):bench/arena/$(ARENA_REPORT)" 2>/dev/null; then \
 		git show "$(ARENA_BASE):bench/arena/$(ARENA_REPORT)" >"$$tmp"; \
@@ -77,6 +81,11 @@ delta corpus-delta: $(STANDINGS)
 			https://raw.githubusercontent.com/kimjooyoon/blood-lean/$(ARENA_BASE)/bench/arena/$(ARENA_REPORT) -o "$$tmp"; \
 	fi; \
 	printf '%s  %s\n' "$(ARENA_HASH)" "$$tmp" | shasum -a 256 -c -s; \
+	case "$@" in \
+		paired|paired-archive) sh bench/arena/paired.sh "$@" "$(ARENA_BASE)" "$$tmp" "$(STANDINGS)"; exit ;; \
+		verify-paired) $(STANDINGS) --verify-paired "$$tmp" "$${FILE:-bench/arena/paired.json}"; exit ;; \
+		verify-archive) $(STANDINGS) --verify-paired "$$tmp" "$${FILE:-bench/arena/paired-archive.json}"; exit ;; \
+	esac; \
 	file=bench/arena/$(ARENA_REPORT); if test -f "$(OUT)/$(ARENA_REPORT)"; then file=$(OUT)/$(ARENA_REPORT); fi; \
 	$(STANDINGS) --delta "$$tmp" "$${FILE:-$$file}"
 

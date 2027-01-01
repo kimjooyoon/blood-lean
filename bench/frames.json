@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "revision": "8ef43490bde82ccf93b6b080050a19a3f76a841b",
-  "baseline": "b0f0f1cff0c05f58e98ddcd3e70092304e57b323",
-  "src_sha256": "638e194d54b8a073a93445b904150fc80a225e344ee8805563a4ad68c9b11bf0",
+  "revision": "f9f22958a08039338fe857b1298fbf2ce6ea4e3d",
+  "baseline": "6fafb2f80a9983dc8e22733d87eabd73b2b53fa3",
+  "src_sha256": "6911c0177c56b1cc78ada8fc65fde9add9e9566bd57b31d6a928a902bbcb1dd1",
   "source": {
     "bench/frames/Makefile": "8b0b146f714b9ee81170ffcc7285d73dd4e1f04e007311aacf18663512d4cb03",
     "bench/frames/compare.blood": "c0d24a1b3e2f86ce294910b190a8785fec8f6511ff9c746db994c906bb03aaf6",
@@ -30,7 +30,7 @@
     ]
   },
   "agent": {
-    "reachable": 67,
+    "reachable": 68,
     "max_bytes": 744,
     "frames": 512,
     "spines": 581,

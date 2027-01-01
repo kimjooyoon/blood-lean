@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "src_sha256": "638e194d54b8a073a93445b904150fc80a225e344ee8805563a4ad68c9b11bf0",
-  "revision": "8ef43490bde82ccf93b6b080050a19a3f76a841b",
+  "src_sha256": "6911c0177c56b1cc78ada8fc65fde9add9e9566bd57b31d6a928a902bbcb1dd1",
+  "revision": "f9f22958a08039338fe857b1298fbf2ce6ea4e3d",
   "baseline": "6945c1b1307d89eccd8bdb2d4644cd5fd3e37454",
   "comparison": "identical code and policy except for initial slot counts in eleven resizable maps",
   "backend": "scripts/arm64.patch + scripts/lanes.blood + scripts/branches.blood",
@@ -31,7 +31,7 @@
   "agent": {
     "command": "blood-lean graph tables",
     "reachability": "from root via next and edges, each CLI payload compared bytewise with MCP result text",
-    "reachable_nodes": 67,
+    "reachable_nodes": 68,
     "disagreements": 0,
     "max_graph_bytes": 744,
     "table_node_bytes": 549,
