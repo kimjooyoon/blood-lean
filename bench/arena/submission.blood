@@ -13,6 +13,8 @@ struct Submission {
     run: Option<str> = .None,
     status: Option<str> = .None,
     conclusion: Option<str> = .None,
+    results_rev: Option<str> = .None,
+    latest_master: Option<ArenaPublish> = .None,
     listed_rev: Option<str> = .None,
     rank: Option<u64> = .None,
     mathlib: Option<str> = .None,
@@ -63,6 +65,34 @@ priv fn read_runs(mut s: Submission, data: str) fails { std.json.Bad } {
     }
 }
 
+@derive(std.Json)
+struct ArenaPublish {
+    run: str,
+    revision: str,
+    status: str,
+    conclusion: Option<str>,
+}
+
+priv fn publication(data: str) -> Option<ArenaPublish> fails { std.json.Bad, Failure } {
+    let doc = std.json.Cursor.new(data)
+    let rows = doc.field("workflow_runs")?
+    let result: Option<ArenaPublish> = .None
+    let newest = 0u64
+    loop {
+        let .Some(r) = rows.next_elem()? else { break }
+        if r.field("event")?.as_str()? != "push" || r.field("head_branch")?.as_str()? != "master" ||
+           r.field("path")?.as_str()? != ".github/workflows/build-and-deploy.yml" { continue }
+        let id = r.field("id")?.as_u64()?
+        if id <= newest { continue }
+        newest = id
+        let revision = r.field("head_sha")?.as_str()?
+        ensure(arena_sha(revision), "publish_commit")?
+        result = .Some(ArenaPublish { run:"https://github.com/$ARENA_REPO/actions/runs/$id", revision:move revision,
+            status:r.field("status")?.as_str()?, conclusion:arena_text(r, "conclusion")? })
+    }
+    move result
+}
+
 priv fn listed(mut s: Submission, record: ArenaStanding) {
     if !s.merged || record.checker != "blood-lean" || (record.url ?? "") != CHECKER_URL { return }
     s.listed_rev = record.rev.clone()
@@ -97,7 +127,13 @@ pub fn arena_submission(id: str, dir: str) -> str
             "https://arena.lean-lang.org/results.json","-o",file.clone()], 0)?
         let tasks = Vec.new<ArenaTask>()
         let board = arena_board(file, mut tasks)?
+        s.results_rev = .Some(board.revision.clone())
         if board.ours is .Some(row) { listed(mut s, row) }
+        if !s.rank.is_some() {
+            let master = invoke("curl", ["-q","-fsSL","--max-time","20","--max-filesize","1048576",
+                "$api/actions/workflows/build-and-deploy.yml/runs?branch=master&event=push&per_page=1"], 0)?
+            s.latest_master = publication(master)?
+        }
     }
     let text = std.json.encode(s)
     ensure(text.len() < 768, "submission_size")?
@@ -110,6 +146,10 @@ priv fn submission_controls() fails { std.json.Bad, Failure } {
     let data = r#"{"workflow_runs":[{"head_sha":"other"},{"head_sha":"abc","event":"pull_request","path":".github/workflows/build-and-deploy.yml","id":2,"status":"in_progress","conclusion":null},{"head_sha":"abc","event":"pull_request","path":".github/workflows/build-and-deploy.yml","id":1,"status":"completed","conclusion":"success"}]}"#
     read_runs(mut s, data)?
     ensure((s.status ?? "") == "in_progress" && !s.conclusion.is_some(), "run_order")?
+    let pushes = r#"{"workflow_runs":[{"event":"pull_request"},{"event":"push","head_branch":"main"},{"event":"push","head_branch":"master","path":".github/workflows/build-and-deploy.yml","id":101,"head_sha":"0123456789abcdef0123456789abcdef01234567","status":"queued","conclusion":null},{"event":"push","head_branch":"master","path":".github/workflows/build-and-deploy.yml","id":100}]}"#
+    let .Some(publish) = publication(pushes)? else { fail Failure { label:"missing_publish" } }
+    ensure(publish.revision == rev && publish.status == "queued" && !publish.conclusion.is_some() &&
+           publish.run.ends_with("/101") && !publication(r#"{"workflow_runs":[]}"#)?.is_some(), "latest_publish")?
     let row = ArenaStanding { checker:"blood-lean", url:.Some(CHECKER_URL), rev:.Some(rev.clone()), rank:4 }
     listed(mut s, row)
     ensure(!s.listed_rev.is_some() && !s.rank.is_some(), "unmerged")?
