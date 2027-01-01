@@ -90,6 +90,11 @@ priv fn sample_process(mut samples: MacSamples, path: str)
 
 priv fn sample_argv(mut samples: MacSamples, path: str, args: Vec<str>)
     needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let _ = measured_run(mut samples, path, args)?
+}
+
+priv fn measured_run(mut samples: MacSamples, path: str, args: Vec<str>) -> str
+    needs { std.sys.Process } fails { std.sys.IoError, Failure } {
     let cmd = std.sys.command("/usr/bin/time")
     cmd.args.push("-l")
     for arg in args { cmd.args.push(arg.clone()) }
@@ -102,6 +107,7 @@ priv fn sample_argv(mut samples: MacSamples, path: str, args: Vec<str>)
     samples.wall_ns.push(elapsed)
     samples.max_rss.push(read_counter(run.stderr, " maximum resident set size")?)
     samples.instructions.push(read_counter(run.stderr, " instructions retired")?)
+    move run.stderr
 }
 
 priv fn case_status(codes: Vec<u8>, expected: u8) -> str {

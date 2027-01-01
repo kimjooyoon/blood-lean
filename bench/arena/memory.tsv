@@ -1,0 +1,7 @@
+suite	checker	trials	status	max_rss_bytes	peak_footprint_bytes
+cslib	blood-lean	3	correct	3020898304	3063287528
+cslib	leaner	3	error	NA	NA
+cslib	blean	3	correct	1838530560	1838746456
+mathlib	blood-lean	3	correct	3933683712	6729227440
+mathlib	leaner	3	error	NA	NA
+mathlib	blean	3	correct	3828269056	4139357368
