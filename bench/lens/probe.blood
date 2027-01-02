@@ -1,0 +1,10 @@
+namespace leaner
+
+pub const LENS_WIDTH: u64 = 46
+
+fn Hc.export_probe(h: Hc, cfg: CheckConfig, worker: u64) {
+    let offset = worker * LENS_WIDTH
+    for i in 0..44u64 { store_at(cfg.probe, offset + i, h.probe[i]) }
+    store_at(cfg.probe, offset + 44, h.gave_up)
+    store_at(cfg.probe, offset + 45, h.branches.dropped + h.nodes.len())
+}

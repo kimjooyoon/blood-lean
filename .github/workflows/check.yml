@@ -25,6 +25,8 @@ on:
       - 'bench/apart/controls.sh'
       - 'bench/apart/Controls.ndjson.gz'
       - 'bench/apart/Makefile'
+      - 'agent/build.sh'
+      - 'bench/lens/**'
       - 'bench/route/*.blood'
       - 'bench/route/Makefile'
       - 'bench/route/RouteTest.ndjson.gz'
@@ -56,6 +58,8 @@ on:
       - 'bench/apart/controls.sh'
       - 'bench/apart/Controls.ndjson.gz'
       - 'bench/apart/Makefile'
+      - 'agent/build.sh'
+      - 'bench/lens/**'
       - 'bench/route/*.blood'
       - 'bench/route/Makefile'
       - 'bench/route/RouteTest.ndjson.gz'
@@ -76,5 +80,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: bash bench/lens/verify.sh
       - run: make smoke
       - run: make -s -f bench/route/Makefile fold-smoke pipe-smoke burst-smoke route-smoke

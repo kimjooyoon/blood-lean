@@ -1,0 +1,18 @@
+namespace blood_lean.lens
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        let args = std.os.args()
+        if args.len() != 3 || (args[0] != "arena" && args[0] != "wtn") { return 2 }
+        let workers = match args[1] { "2" => 2u64, "4" => 4u64, "6" => 6u64, "8" => 8u64, _ => { return 2 } }
+        try {
+            let output = blood_lean.measure_work(args[2], workers, args[0] == "arena")?
+            std.sys.Stdio.write_out("$output\n")?
+            return 0
+        } catch {
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("io"),
+            leaner.KernelError { kind, .. } => std.sys.Stdio.eprintln(kind),
+        }
+    }
+    1
+}

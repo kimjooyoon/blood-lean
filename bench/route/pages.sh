@@ -60,7 +60,8 @@ jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --
 reference=$(jq -er '.candidate[:12]' bench/round/ci.json)
 jq -sce --rawfile history "$src/history.tsv" --arg reference "$reference" -f bench/route/score.jq \
     "$tmp/index" "$tmp/linux" "$src/linux.json" > "$tmp/combined"
-mv "$tmp/combined" "$tmp/index"
+bash bench/lens/verify.sh
+jq -sce -f bench/lens/pages.jq "$tmp/combined" bench/lens/{summary,wtn,mathlib,wire}.json > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn route_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

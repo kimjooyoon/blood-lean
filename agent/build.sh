@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 kit=$PWD/.tools/blood/blood
 profile=${2:-agent}
-case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean) ;; *) exit 2 ;; esac
+case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean|route/control) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 mkdir -p "$out"
 stage=$(mktemp -d "$out/agent.XXXXXXXX")
@@ -38,10 +38,16 @@ if test "$1" != counts; then
         verify_hashes bench/route/pages.sha256
         git apply --unidiff-zero --directory="$stage" -p1 bench/route/graph.patch
         cp bench/route/pages.blood "$stage/src/route_pages.blood"
+        verify_hashes bench/lens/agent.sha256
+        git apply --unidiff-zero --directory="$stage" -p1 bench/lens/agent.patch
+        cp bench/lens/replay.blood "$stage/src/"
+        if test "$1" != control; then
+            git apply --unidiff-zero --directory="$stage" -p1 bench/lens/slots.patch
+        fi
     fi
 fi
 case "$1" in
-    blood-lean) entry=blood_lean.main ;;
+    blood-lean|control) entry=blood_lean.main ;;
     counts)
         entry=blood_lean.fusion.main
         patch -s -f -F0 -d "$stage/vendor/leaner" -p1 <agent/observe.patch

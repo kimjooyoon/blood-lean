@@ -1,0 +1,79 @@
+namespace blood_lean
+
+@derive(std.Json)
+priv struct Segment {
+    first: u64,
+    count: u64,
+    nodes: u64,
+    clears: u64,
+    fallback: u64,
+}
+
+@derive(std.Json)
+priv struct Operations {
+    decls: u64,
+    expressions: u64,
+    workers: u64,
+    segments: Vec<Segment>,
+    support_max: Vec<u64>,
+    states: Vec<str>,
+    reads: Vec<Vec<u64>>,
+    interned: u64,
+    different_values: u64,
+    evaluated: u64,
+    short_arity_sum: u64,
+    constant_head: u64,
+    at_least_three_short: u64,
+    uncached: u64,
+    direct_arguments: u64,
+    application_reads: u64,
+    reused: u64,
+    inferred: u64,
+    inferred_arity_sum: u64,
+    with_value: u64,
+    clears: u64,
+    spines: u64,
+    probes: u64,
+    inserted: u64,
+    fallback: u64,
+    nodes: u64,
+}
+
+pub fn measure_work(file: str, workers: u64, arena: bool) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let env = read_env(file)?
+    let cfg = policy(workers)
+    cfg.permit_all_axioms = arena
+    cfg.probe = Vec.zeroed_atomic_u64(workers * leaner.LENS_WIDTH)
+    let stats = leaner.run_env(env, cfg)?
+    let segments = Vec.new<Segment>()
+    let totals = Vec.filled<u64>(leaner.LENS_WIDTH, 0)
+    for w in 0..workers {
+        let row = Vec.new<u64>()
+        for i in 0..leaner.LENS_WIDTH {
+            let v = cfg.probe[w * leaner.LENS_WIDTH + i].load(.Relaxed)
+            row.push(v)
+            totals[i] += v
+        }
+        if row[41] == 0 || row[43] != 0 || row[42] + row[41] != totals[41] {
+            fail leaner.KernelError.make("LensRange", "$w")
+        }
+        segments.push(Segment { first: row[42], count: row[41], nodes: row[45], clears: row[37], fallback: row[44] })
+    }
+    if totals[41] != env.decls.len() || totals[41] != stats.total_decls { fail leaner.KernelError.make("LensCount", "") }
+    let reads = Vec.new<Vec<u64>>()
+    for i in 0..6u64 {
+        let row = Vec.new<u64>()
+        for j in 0..4u64 { row.push(totals[i * 4 + j]) }
+        reads.push(move row)
+    }
+    let t = move totals
+    std.json.encode(Operations {
+        decls: t[41], expressions: env.base_exprs.len(), workers, segments: move segments,
+        support_max: [0, 1, 4, 6, 8, 64], states: ["miss", "type", "value", "both"], reads: move reads,
+        interned: t[24], different_values: t[25], evaluated: t[26], short_arity_sum: t[27], constant_head: t[28],
+        at_least_three_short: t[29], uncached: t[30], direct_arguments: t[31], application_reads: t[32],
+        reused: t[33], inferred: t[34], inferred_arity_sum: t[35], with_value: t[36], clears: t[37],
+        spines: t[38], probes: t[39], inserted: t[40], fallback: t[44], nodes: t[45],
+    })
+}

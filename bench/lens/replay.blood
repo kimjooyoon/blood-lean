@@ -1,0 +1,54 @@
+namespace blood_lean
+
+priv fn replay_members(snap: Snapshot, module: str) -> Reply {
+    if !is_name(module) { return problem("kernel", "bad_module", module) }
+    let names = Set.new<str>()
+    try { scope_names(snap, module, mut names)? } catch {
+        Failure { label } => { return problem("kernel", label, module) },
+    }
+    let roots = names.items()
+    if roots.is_empty() { return problem("kernel", "scope_empty", module) }
+    roots.sort()
+    attest(snap, roots)
+}
+
+priv fn replay_scope(file: str, module: str) -> Reply
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } {
+    if !is_name(module) { return problem("cli", "bad_module", module) }
+    try {
+        let snap = open_snapshot(file)?
+        replay_members(snap, module)
+    } catch {
+        e => kernel_problem(e),
+    }
+}
+
+priv fn replay_tool(id: str, snap: Snapshot, args: std.json.Cursor) -> str fails { std.json.Bad } {
+    let fields = args
+    let .Some(field) = fields.next_field()? else { return rpc_error(id, -32602, "selector") }
+    if fields.next_field()?.is_some() { return rpc_error(id, -32602, "selector") }
+    let reply = if field.key_eq("module") {
+        let module = args.field("module")?
+        if module.kind()? != .Str || !is_name(module.as_str()?) { return rpc_error(id, -32602, "module") }
+        replay_members(snap, module.as_str()?)
+    } else if field.key_eq("root") {
+        let root = args.field("root")?
+        if root.kind()? != .Str { return rpc_error(id, -32602, "root") }
+        attest(snap, [root.as_str()?])
+    } else {
+        let values = args.field("roots")?
+        if values.kind()? != .Array { return rpc_error(id, -32602, "roots") }
+        let roots = Vec.new<str>()
+        let seen = Set.new<str>()
+        loop {
+            let .Some(v) = values.next_elem()? else { break }
+            if roots.len() >= 256 || v.kind()? != .Str { return rpc_error(id, -32602, "roots") }
+            let name = v.as_str()?
+            if !is_name(name, true) || !seen.insert(name.clone()) { return rpc_error(id, -32602, "roots") }
+            roots.push(move name)
+        }
+        if roots.is_empty() { return rpc_error(id, -32602, "roots") }
+        attest(snap, roots)
+    }
+    tool_result(id, std.json.encode(reply), exit_code(reply) != 0)
+}

@@ -1,0 +1,110 @@
+namespace blood_lean
+
+const LENS_BIN: str = ".build/route/lab-trial"
+const LENS_REPS: u64 = 7
+
+@derive(std.Json)
+priv struct LensVisit {
+    workers: u64,
+    checked: u64,
+    interface_decls: u64,
+    kernel_ns: Vec<u64>,
+    roots_ns: Vec<u64>,
+    load_ns: Vec<u64>,
+    identity_ns: Vec<u64>,
+    process_instructions: u64,
+    peak_bytes: u64,
+    max_rss: u64,
+}
+
+@derive(std.Json)
+priv struct LensTrial {
+    module: str,
+    sha256: str,
+    roots: Vec<str>,
+    lean: Vec<LeanTiming> = [],
+    visits: Vec<LensVisit> = [],
+}
+
+@derive(std.Json)
+priv struct LensTiming {
+    official: bool = false,
+    cpu: str,
+    os: str,
+    compiler: str,
+    lean: str,
+    reference: str,
+    checker: str,
+    trials: Vec<LensTrial> = [],
+}
+
+priv fn lens_metric(text: str, suffix: str) -> u64 fails { Failure } {
+    for line in text.lines() {
+        if line.ends_with(suffix) {
+            let value = std.num.parse_u64(line[..line.len()-suffix.len()].trim()) ?? 0
+            if value != 0 { return value }
+        }
+    }
+    fail Failure { label: "lens_counter" }
+}
+
+priv fn lens_visit(file: str, roots: Vec<str>, workers: u64, count: u64) -> LensVisit
+    needs { std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let cmd = std.sys.command("/usr/bin/time")
+    cmd.args = ["-l", LENS_BIN, "profile", file.clone(), "$LENS_REPS", "$workers"]
+    for root in roots { cmd.args.push(root.clone()) }
+    std.sys.timeout(mut cmd, 90_000_000_000)
+    let run = std.sys.Process.run_status(cmd)?
+    ensure(run.status == (.Code { code: 0 }), "lens_exit")?
+    let t = std.json.decode<Timing>(run.stdout)?
+    ensure(t.checked == count && t.interface_decls > 0 && t.workers == workers &&
+        t.kernel_ns.len() == LENS_REPS && t.roots_ns.len() == LENS_REPS &&
+        t.identity_ns.len() == LENS_REPS && t.load_ns.len() == LENS_REPS, "lens_scope")?
+    LensVisit { workers, checked: t.checked, interface_decls: t.interface_decls, kernel_ns: move t.kernel_ns,
+        roots_ns: move t.roots_ns, load_ns: move t.load_ns, identity_ns: move t.identity_ns,
+        process_instructions: lens_metric(run.stderr, " instructions retired")?,
+        peak_bytes: lens_metric(run.stderr, " peak memory footprint")?,
+        max_rss: lens_metric(run.stderr, " maximum resident set size")? }
+}
+
+priv fn lens_reference(file: str, roots: Vec<str>, count: u64) -> LeanTiming
+    needs { std.sys.Process } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let args: Vec<str> = [file.clone(), "3"]
+    for root in roots { args.push(root.clone()) }
+    let raw = invoke(REF, args, 0)?
+    let timing = std.json.decode<LeanTiming>(raw)?
+    ensure(timing.checked == count && timing.kernel_ns.len() == 3 && timing.replay_ns.len() == 3, "lens_ref")?
+    move timing
+}
+
+pub fn lens_clock() -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure, leaner.KernelError } {
+    let result = LensTiming {
+        reference: file_key(REF)?, checker: file_key(LENS_BIN)?,
+        cpu: invoke("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"], 0)?.trim(),
+        os: invoke("/usr/bin/sw_vers", ["-productVersion"], 0)?.trim(),
+        compiler: invoke(".tools/blood/blood", ["--version"], 0)?.trim(),
+        lean: invoke("lean", ["--version"], 0)?.trim(),
+    }
+    let sequence: [u64; 6] = [0, 1, 5, 2, 4, 3]
+    for module in ["Chain", "Budget"] {
+        let file = "$STORE/$module.ndjson"
+        let digest = file_key(file)?
+        let snap = open_snapshot(file)?
+        let roots = scope_roots(snap, snap, module)?
+        let group = LensTrial { module: module.clone(), sha256: digest.clone(), roots: move roots }
+        group.lean.push(lens_reference(file, group.roots, snap.count)?)
+        for r in 0..6u64 {
+            for j in 0..6u64 {
+                let workers = 2 * (1 + (sequence[j] + r) % 6)
+                group.visits.push(lens_visit(file, group.roots, workers, snap.count)?)
+            }
+        }
+        group.lean.push(lens_reference(file, group.roots, snap.count)?)
+        ensure(file_key(file)? == digest, "lens_input")?
+        result.trials.push(move group)
+    }
+    ensure(file_key(REF)? == result.reference && file_key(LENS_BIN)? == result.checker, "lens_changed")?
+    std.json.encode(result)
+}

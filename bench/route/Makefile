@@ -86,7 +86,8 @@ route-smoke: $(RT_BIN)/smoke $(RD)/Golden.ndjson.gz $(RT)/golden.json
 	@bash $(AP)/controls.sh smoke route
 	@bash $(RT)/test.sh smoke | cmp - $(RT)/test.json
 
-$(RT_BIN)/blood-lean: $(RT_BASE) $(RT)/graph.patch $(RT)/pages.sha256 $(RT)/pages.blood $(AG_DEPS) $(PIPE)/graph.patch $(PIPE)/pages.blood $(PIPE)/pages.sha256 $(BU)/graph.patch $(BU)/pages.sha256 $(BU)/pages.blood $(NS)/graph.patch $(NS)/pages.sha256 $(NS)/pages.blood $(AP)/graph.patch $(AP)/pages.sha256 $(AP)/pages.blood
+LENS_AGENT := bench/lens/agent.sha256 bench/lens/agent.patch bench/lens/slots.patch bench/lens/replay.blood
+$(RT_BIN)/blood-lean: $(LENS_AGENT) $(RT_BASE) $(RT)/graph.patch $(RT)/pages.sha256 $(RT)/pages.blood $(AG_DEPS) $(PIPE)/graph.patch $(PIPE)/pages.blood $(PIPE)/pages.sha256 $(BU)/graph.patch $(BU)/pages.sha256 $(BU)/pages.blood $(NS)/graph.patch $(NS)/pages.sha256 $(NS)/pages.blood $(AP)/graph.patch $(AP)/pages.sha256 $(AP)/pages.blood
 	@sh agent/build.sh blood-lean route >&2
 
 .PHONY: route-pages route-dist

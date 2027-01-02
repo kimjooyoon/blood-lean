@@ -1,0 +1,22 @@
+--- a/src/graph.blood
++++ b/src/graph.blood
+@@ -16 +16 @@
+-        "replay" => r#"{"argv":["replay","FILE.ndjson","THEOREM","..."],"data":"lean4export 3.1/3.2","check":"whole export + named theorem presence","roots":"UTF-8 identifiers, numeric or «quoted.segment» components, up to 256 bytes","axioms":["propext","Classical.choice","Quot.sound"],"excludes":["source provenance","intended statement","formal kernel soundness"],"next":["compare","deps","mcp","kernel","license"]}"#,
++        "replay" => r#"{"argv":["replay","FILE.ndjson","THEOREM","..."],"scope":["replay","FILE.ndjson","--scope","MODULE"],"mcp":{"name":"replay","xor":["root","roots","module"],"snapshot":"startup","batch":[1,256],"roots":"unique, ordered","module":"direct theorems sorted by name, ASCII namespace"},"data":"lean4export 3.1/3.2","check":"whole export + named theorem presence","roots":"UTF-8 identifiers, numeric or «quoted.segment» components, up to 256 bytes","axioms":["propext","Classical.choice","Quot.sound"],"excludes":["source provenance","intended statement","formal kernel soundness"],"next":["compare","deps","mcp","kernel","license"]}"#,
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -65,0 +66,3 @@
++    if args.len() == 4 && args[0] == "replay" && args[2] == "--scope" {
++        return replay_scope(args[1], args[3])
++    }
+--- a/src/mcp.blood
++++ b/src/mcp.blood
+@@ -21 +21 @@
+-        data.push(r#",{"name":"replay","description":"Require a theorem in the kernel-checked startup snapshot.","inputSchema":{"type":"object","properties":{"root":{"type":"string"}},"required":["root"],"additionalProperties":false}}"#)
++        data.push(r#",{"name":"replay","description":"Look up theorems in the checked snapshot. Module selects direct members. See graph replay.","inputSchema":{"type":"object","properties":{"root":{"type":"string"},"roots":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256,"uniqueItems":true},"module":{"type":"string","minLength":1}},"oneOf":[{"required":["root"]},{"required":["roots"]},{"required":["module"]}],"additionalProperties":false}}"#)
+@@ -63 +63 @@
+-        "replay" => valid_keys(args, ["root"])?,
++        "replay" => valid_keys(args, ["root", "roots", "module"])?,
+@@ -141 +141 @@
+-        attest(snap, [args.field("root")?.as_str()?])
++        return replay_tool(id, snap, args)?

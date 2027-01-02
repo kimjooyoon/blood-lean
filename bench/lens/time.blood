@@ -1,0 +1,20 @@
+namespace blood_lean.clock
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        let args = std.os.args()
+        if !args.is_empty() && (args.len() != 1 || args[0] != "replay") { return 2 }
+        try {
+            let output = if args.is_empty() { blood_lean.lens_clock()? } else { blood_lean.lens_compare()? }
+            std.sys.Stdio.write_out("$output\n")?
+            return 0
+        } catch {
+            blood_lean.Failure { label } => std.sys.Stdio.eprintln(label),
+            std.json.Bad { .. } => std.sys.Stdio.eprintln("invalid_result"),
+            std.Malformed { .. } => std.sys.Stdio.eprintln("encoding"),
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("io"),
+            leaner.KernelError { kind, .. } => std.sys.Stdio.eprintln(kind),
+        }
+    }
+    1
+}

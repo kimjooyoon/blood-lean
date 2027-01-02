@@ -1,0 +1,7 @@
+--- a/src/kernel.blood
++++ b/src/kernel.blood
+@@ -185 +185,3 @@
+-    else if env.base_exprs.len() < 65536 { 4 } else { 8 }
++    else if env.base_exprs.len() < 65_536 { 4 }
++    else if env.base_exprs.len() < 131_072 && env.decls.len() >= 1024 { 10 }
++    else { 8 }

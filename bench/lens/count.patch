@@ -1,0 +1,63 @@
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -3,0 +4 @@
++    pub probe: Vec<std.sync.Atomic<u64>> = [],
+@@ -589,0 +591,5 @@
++                if !cfg.probe.is_empty() {
++                    if hc.probe[41] == 0 { hc.probe[42] = i }
++                    if i != hc.probe[42] + hc.probe[41] { hc.probe[43] += 1 }
++                    hc.probe[41] += 1
++                }
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -216,0 +217,13 @@
++    let result = h.input_key(id, m, params, fr)
++    let width = std.u64.popcount(m)
++    let n = if width == 0 { 0u64 } else if width == 1 { 1u64 } else if width <= 4 { 2u64 } else if width <= 6 { 3u64 } else if width <= 8 { 4u64 } else { 5u64 }
++    let status = (if result.ty == 0 { 0u64 } else { 1u64 }) + (if result.val == 0 { 0u64 } else { 2u64 })
++    h.probe[n * 4 + status] += 1
++    if (result.key & 3) == 2 { h.probe[24] += 1 }
++    if h.many[result.slot].a == result.key && !same_wide(h.many[result.slot], result.vals) { h.probe[25] += 1 }
++    result
++}
++
++@inline(always)
++@overflow(wrap)
++fn Hc.input_key(mut h: Hc, id: u32, m: u64, params: bool, fr: u64) -> Found {
+@@ -437,0 +451 @@
++    probe: [u64; 44] = [0; 44],
+@@ -917,0 +932 @@
++    h.probe[37] += 1
+@@ -1423,0 +1439 @@
++    h.probe[38] += 1
+@@ -1424,0 +1441 @@
++        h.probe[39] += 1
+@@ -1435,0 +1453 @@
++    h.probe[40] += 1
+@@ -2553,0 +2572,5 @@
++    h.probe[26] += 1
++    h.probe[27] += narg
++    if (flags & FLAG_CONST_HEAD) != 0 { h.probe[28] += 1 }
++    if narg >= 3 { h.probe[29] += 1 }
++    if !env.base_exprs[expr_index(e.to_u64())].cache_application(e) { h.probe[30] += 1 }
+@@ -2592,0 +2616 @@
++            h.probe[31] += 1
+@@ -2601,0 +2626 @@
++                h.probe[31] += 1
+@@ -2616,0 +2642 @@
++                h.probe[32] += 1
+@@ -2617,0 +2644 @@
++                if v != 0 { h.probe[33] += 1 }
+@@ -5445,0 +5473,3 @@
++    h.probe[34] += 1
++    h.probe[35] += i
++    if both { h.probe[36] += 1 }
+--- a/vendor/leaner/src/lanes.blood
++++ b/vendor/leaner/src/lanes.blood
+@@ -556,0 +557,6 @@
++    if !cfg.probe.is_empty() {
++        check_runs(mut buf.tc, mut buf.hc[0], env, cfg, wid, regions[wid].next, regions[wid].end,
++                   std.num.max(chunk, regions[wid].step), first_failed, failure)
++        buf.hc[0].export_probe(cfg, wid)
++        return
++    }
