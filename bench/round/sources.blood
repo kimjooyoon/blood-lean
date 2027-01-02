@@ -1,0 +1,97 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct RunMix {
+    checker: str,
+    complete: bool,
+    same: u64 = 0,
+    other: u64 = 0,
+}
+
+@derive(std.Json)
+struct PeerRuns {
+    run: str,
+    mathlib: bool = false,
+    published_rank: bool = false,
+    cases: u64,
+    complete: u64 = 0,
+    fresh_complete: u64 = 0,
+    rows: Vec<RunMix> = [],
+}
+
+priv fn ci_sources(raw: [u8], own: CiRun, board: ArenaBoard, run: str) -> str
+    fails { std.json.Bad, std.Malformed, Failure } {
+    let cursor = std.json.Cursor.new(raw)
+    let .Some(doc) = cursor.next_doc()? else { fail Failure { label:"source_document" } }
+    let results = doc.field("results")?
+    let report = PeerRuns { run:run.clone(), cases:own.perf }
+    let index = Map.new<str,u64>()
+    for entry in board.standings {
+        let k = entry.checker
+        ensure(!index.contains(k),"source_checker")?
+        let _ = index.insert(k.clone(),report.rows.len())
+        report.rows.push(RunMix { checker:k.clone(), complete:complete_check(entry) })
+    }
+    let seen = Set.new<u64>()
+    let hashes = Map.new<u64,str>()
+    loop {
+        let .Some(item) = results.next_elem()? else { break }
+        let .Some(i) = own.by_name.lookup(item.field("test")?.as_str()?) else { fail Failure { label:"source_input" } }
+        if !own.rows[i].compare { continue }
+        let .Some(k) = index.lookup(item.field("checker")?.as_str()?) else { fail Failure { label:"source_unknown" } }
+        let id = item.field("github_run_id")?.as_str()?
+        let hash = item.field("test_hash")?.as_str()?
+        ensure(!id.is_empty() && !hash.is_empty() && seen.insert(k*own.rows.len()+i),"source_duplicate")?
+        if hashes.lookup(i) is .Some(h) {
+            ensure(hash==h,"source_hash")?
+        } else { let _ = hashes.insert(i,hash.clone()) }
+        if id==run { report.rows[k].same += 1 } else { report.rows[k].other += 1 }
+    }
+    for r in report.rows {
+        ensure(r.same+r.other==own.perf && (r.checker!="blood-lean" || r.other==0),"source_coverage")?
+        if r.complete {
+            report.complete += 1
+            if r.other==0 { report.fresh_complete += 1 }
+        }
+    }
+    report.rows.sort_by { a,b => a.checker.cmp(b.checker) }
+    "${std.json.encode(report)}\n"
+}
+
+@derive(std.Json)
+struct WallBins {
+    runs: Vec<str>,
+    instruction_pct: u64 = 1,
+    causal: bool = false,
+    corrected: bool = false,
+    labels: Vec<str> = ["[15,19)","[31,35)","[63,67)","other"],
+    unit: str = "ms",
+    rows: str = "before",
+    columns: str = "after",
+    counts: Vec<Vec<u64>> = [],
+    count: u64 = 0,
+    wall_ns: Vec<u64> = [0,0],
+}
+
+priv fn bin_elapsed(ns: u64) -> u64 {
+    let ms = ns / 1000000
+    if ms>=15 && ms<19 { return 0 }
+    if ms>=31 && ms<35 { return 1 }
+    if ms>=63 && ms<67 { return 2 }
+    3
+}
+
+priv fn ci_wall_bins(d: CiDelta) -> str {
+    let out = WallBins { runs:d.runs.clone() }
+    for _ in 0u64..4 { out.counts.push([0,0,0,0]) }
+    for x in d.cases {
+        let tol = x.before / 100
+        if x.before>x.after && x.before-x.after>tol { continue }
+        if x.after>x.before && x.after-x.before>tol { continue }
+        out.counts[bin_elapsed(x.old_ns)][bin_elapsed(x.new_ns)] += 1
+        out.count += 1
+        out.wall_ns[0] += x.old_ns
+        out.wall_ns[1] += x.new_ns
+    }
+    "${std.json.encode(out)}\n"
+}

@@ -28,11 +28,13 @@ $(FR_BIN)/replay: $(FR_BASE) $(CG)/probe.sh $(CG)/replay.patch $(CG)/replay.bloo
 
 $(FR_BIN)/audit: $(FR)/audit.patch $(FR)/audit.blood $(RL)/weigh_main.blood
 $(FR_BIN)/timing: $(FR)/timing.patch
-$(FR_BIN)/audit $(FR_BIN)/timing: $(FR_BASE) $(FR)/probe.sh
+$(FR_BIN)/attempts $(FR_BIN)/extended: $(FR)/attempts.patch
+$(FR_BIN)/audit $(FR_BIN)/timing $(FR_BIN)/attempts $(FR_BIN)/extended: $(FR_BASE) $(FR)/probe.sh
 	@bash $(FR)/probe.sh $(@F)
 
 frontier-proof: congruent-proof
 	@lean -DwarningAsError=true $(FR)/Frontier.lean
+	@lean -DwarningAsError=true $(FR)/Bounds.lean
 
 frontier-audit: $(FR_BIN)/audit $(RD)/Golden.ndjson.gz
 	@bash $(FR)/audit.sh | cmp - $(FR)/audit.json
@@ -90,6 +92,7 @@ frontier-verify-data: $(RB)/compare $(FR_BIN)/measure
 	@sh $(FD)/verify-mathlib.sh frontier
 	@bash $(RL)/library.sh frontier | cmp - $(FR)/library.json
 	@bash $(FR)/timing.sh verify | cmp - $(FR)/timing.json
+	@bash $(FR)/bounds.sh | cmp - $(FR)/bounds.json
 	@bash $(FR)/summary.sh | cmp - $(FR)/summary.json
 
 verify-frontier: frontier-verify-data frontier-pages frontier-proof frontier-smoke frontier-audit
@@ -98,7 +101,10 @@ verify-frontier: frontier-verify-data frontier-pages frontier-proof frontier-smo
 frontier-dist: $(FR_BIN)/arena verify-frontier
 	@sh $(RT)/dist.sh frontier
 
-.PHONY: frontier-sample frontier-mathlib frontier-stream frontier-timing
+.PHONY: frontier-sample frontier-mathlib frontier-stream frontier-timing frontier-attempts
+frontier-attempts: $(FR_BIN)/attempts $(FR_BIN)/extended congruent-inputs
+	@bash $(FR)/attempts.sh | cmp - $(FR)/attempts.json
+
 frontier-sample: $(FR_BIN)/arena $(FR_BIN)/measure $(FR_BIN)/lab-trial $(CG_BIN)/arena $(CG_BIN)/lab-trial $(SB)/lab-trial $(REF) $(EXPORT) .build/arena-2027-01-01/sha256
 	@if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi
 	@bash bench/reserve/run.sh run frontier
@@ -115,3 +121,35 @@ frontier-stream: $(FR_BIN)/arena replay-inputs
 
 frontier-timing: $(FR_BIN)/timing congruent-inputs
 	@bash $(FR)/timing.sh run
+
+.PHONY: frontier-linux frontier-fetch frontier-peers verify-frontier-linux
+frontier-linux: $(RB)/compare
+	@sh $(RX)/node.sh frontier table
+
+frontier-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch frontier
+	@bash $(RL)/job.sh --fetch frontier
+	@bash $(FR)/sources.sh
+
+frontier-peers: $(RB)/compare
+	@cat $(FR)/peers.tsv
+
+frontier-platform: $(RB)/compare
+	@bash $(TR)/platform.sh frontier
+
+.PHONY: frontier-platform
+verify-frontier: verify-frontier-linux
+verify-frontier-linux: $(RB)/compare
+	@KEY=@all sh $(RX)/node.sh frontier table | cmp - $(FR)/inputs.tsv
+	@bash $(FS)/gap.sh "" frontier >/dev/null
+	@bash $(TR)/platform.sh frontier | cmp - $(FR)/platform.json
+	@sh $(RX)/linux.sh frontier
+	@bash $(RL)/check.sh frontier
+	@bash $(FR)/sources.sh
+	@set -eu; profile=frontier; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f $(PV)/omission.jq "$$d/linux.json" "$$d/omission.json" >/dev/null
+
+.PHONY: frontier-gap
+frontier-gap: $(RB)/compare
+	@bash $(FS)/gap.sh "" frontier

@@ -6,8 +6,11 @@ tmp=$(mktemp -d .build/frontier/pages.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
 bash "$p/summary.sh" > "$tmp/summary"
 cmp "$tmp/summary" "$p/summary.json"
-jq -sce '
-    . as [$s,$m,$c,$a,$p,$lib] |
+jq -sce --rawfile table "$p/peers.tsv" --rawfile history "$p/history.tsv" --rawfile cpu "$p/linux-cpu.tsv" \
+    -f bench/nested/arena.jq "$p"/{linux,labels,target,peak,rates}.json > "$tmp/peers"
+jq -sce -f bench/frontier/arena.jq "$tmp/peers" "$p"/{sources,gap,job}.json > "$tmp/arena"
+jq -sce --slurpfile peers "$tmp/arena" '
+    . as [$s,$m,$c,$a,$p,$lib,$b,$x,$k,$h] |
     ($s|{official,order,platform,mac,wtn,mathlib}) as $speed |
     [{id:"frontier",body:{next:[]}},
      {id:"frontier-status",body:{
@@ -22,15 +25,20 @@ jq -sce '
         changed_equality_rules:false}},
      {id:"frontier-audit",body:$a},
      {id:"frontier-clock",body:$c},
+     {id:"frontier-bounds",body:$b},
+     {id:"frontier-attempts",body:$x},
      {id:"frontier-pairs",body:$p},
+     {id:"frontier-bands",body:$k},
+     {id:"frontier-bins",body:$h},
      {id:"frontier-mathlib",body:$lib},
      {id:"frontier-branch",body:{accepted:$m.branch,rejected:$m.rejected_input,order:$s.order,
         inputs:["perf/ite-taken-branch","perf/ite-taken-branch-bad"]}},
      {id:"frontier-build",body:{verify:$s.build,test:["make","-f","bench/frontier/Makefile","frontier-check"],
         measure:["make","-f","bench/frontier/Makefile","frontier-sample"],exe:[$m.baseline,$m.candidate]}}] |
+    [.[0],$peers[0][0]]+.[1:]+$peers[0][1:] |
     .[0].body.next=map(.id)[1:] |
     if any(.[];.body|tojson|utf8bytelength>1024) then error("page_limit") else . end' \
-    "$p"/{summary,effect,timing,audit,pairs,library}.json > "$tmp/index"
+    "$p"/{summary,effect,timing,audit,pairs,library,bounds,attempts,bands,bins}.json > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn frontier_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

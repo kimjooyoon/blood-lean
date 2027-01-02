@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-fields}
-case "$profile" in fields|congruent) ;; *) exit 2 ;; esac
+case "$profile" in fields|congruent|frontier) ;; *) exit 2 ;; esac
 . bench/redex/pins.sh
 raw=.build/round/pr-$run.json
 tmp=$(mktemp -d "$out/gap.XXXXXXXX")

@@ -41,8 +41,20 @@ jq -e 'INDEX(.id) as $ix |
         worker_share:($c.rows|map(.share))}' ../index >/dev/null
 measure frontier-speed frontier-audit frontier-clock > ../score
 measure frontier-status >> ../score
+jq -e 'INDEX(.id) as $ix |
+    $ix["frontier-target"].body as $t |
+    $ix["frontier-gap"].body as $g |
+    $ix["frontier-arena"].body == ($ix["frontier-linux"].body | del(.next) + {
+        candidates:$t.candidates,complete:$t.complete,fresh_complete:$t.fresh_complete,
+        mathlib:$g.mathlib,cpu_ns:$ix["frontier-rates"].body.cpu_ns,
+        positions:{instructions:$t.instructions.position,wall_ns:$t.wall_ns.position,peak_bytes:$t.peak_bytes.position},
+        wall_peer:$g.order[1],peer_same_run:$g.same_run,need_ns:$g.must_save_ns,
+        next:["frontier-target","frontier-gap","frontier-peers-1"]})' ../index >/dev/null
+measure frontier-linux frontier-target frontier-rates frontier-gap >> ../score
+measure frontier-arena >> ../score
 jq -sce --slurpfile pages ../index '
-    if .[0].calls==3 and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes
+    def saves($n): .[0].calls==$n and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes;
+    if (.[0:2]|saves(3)) and (.[2:4]|saves(4))
     then {unit:"UTF-8",includes_handshake:false,cli:"stdout with LF",mcp:"request and reply with LF",
-        nodes:($pages[0]|length),before:.[0],after:.[1]}
+        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]}}
     else error("wire") end' ../score

@@ -1,0 +1,47 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -537,2 +537,4 @@
+     retry_depth: bool = false,
++    budget_exit: u64 = 0,
++    first_ticks: u64 = 0,
+     careful: bool,
+@@ -7137,2 +7139,4 @@
+     let code = h.attempt(env, decl, quick)
++    h.first_ticks = quick - h.steps_left()
++    h.budget_exit = if code == 6 { 1u64 } else { 0u64 }
+     if code == 6 {
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -586,2 +586,4 @@
+             }
++            hc.first_ticks = 0
++            hc.budget_exit = 0
+             let before = if cfg.trace.is_empty() { 0u64 } else { std.perf.now_ns() }
+@@ -592,2 +594,4 @@
+                     let slot = 8 + cfg.num_threads * 8 + i
++                    store_at(cfg.trace, slot + env.decls.len(), hc.budget_exit)
++                    store_at(cfg.trace, slot + env.decls.len()*2, hc.first_ticks)
+                     if cfg.trace[slot].swap((ns << 8) | (worker + 1), .Relaxed) != 0 {
+--- a/vendor/leaner/src/lanes.blood
++++ b/vendor/leaner/src/lanes.blood
+@@ -395,2 +395,5 @@
+ pub struct Lane {
++    retries: u64 = 0,
++    largest: u64 = 0,
++    max_decl: str = "",
+     entered_ns: u64,
+@@ -423,3 +426,4 @@
+     let base = 8 + n * 8
+-    cfg.trace = Vec.zeroed_atomic_u64(base + env.decls.len())
++    cfg.retry_depth = true
++    cfg.trace = Vec.zeroed_atomic_u64(base + env.decls.len()*3)
+     let start = std.perf.now_ns()
+@@ -453,2 +457,8 @@
+         lanes[k].decls += 1
++        lanes[k].retries += load_at(cfg.trace, base+env.decls.len()+i)
++        let count = load_at(cfg.trace, base+env.decls.len()*2+i)
++        if lanes[k].largest < count {
++            lanes[k].largest = count
++            lanes[k].max_decl = env.name_to_str(env.decls[i].name)
++        }
+         if ns > lanes[k].slowest_ns {

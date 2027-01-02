@@ -1,0 +1,1 @@
+{"timing":false,"scope":"first Hc.attempt per declaration","workers":8,"repeats":7,"caps":[16384,24576],"selected":16384,"rows":[{"module":"Chain","decls":1931,"code6":[0,0],"max_first_steps":[8590,8590]},{"module":"Budget","decls":1594,"code6":[2,0],"max_first_steps":[16384,22564]}]}

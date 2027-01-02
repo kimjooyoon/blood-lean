@@ -58,6 +58,8 @@ priv fn board_controls() needs { std.sys.Fs }
     ensure((compose.standings[1].blood ?? "") == COMPOSE_BLOOD, "compose_compiler")?
     let fields = score_matrix(pinned.replace(PR691_REV, FIELDS_ENTRY_REV), "", files, mut playable)?
     ensure((fields.standings[1].blood ?? "") == FIELDS_BLOOD, "fields_compiler")?
+    let frontier = score_matrix(pinned.replace(PR691_REV, FRONTIER_REV), "", files, mut playable)?
+    ensure((frontier.standings[1].blood ?? "") == FRONTIER_BLOOD, "frontier_compiler")?
     let congruent = score_matrix(pinned.replace(PR691_REV, CONGRUENT_REV), "", files, mut playable)?
     ensure((congruent.standings[1].blood ?? "") == CONGRUENT_BLOOD, "congruent_compiler")?
     let trail = score_matrix(pinned.replace(PR691_REV, TRAIL_REV), "", files, mut playable)?
