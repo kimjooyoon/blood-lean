@@ -1,0 +1,1 @@
+{"run":"53312888782","published_rank":false,"cases":51,"candidates":45,"complete":9,"position":3,"peak_bytes":185884672,"peer":"aitp","best_bytes":134959104,"cap_bytes":134959103,"selected":[{"name":"perf/grind-field-kernel-cancel","weight":185884672},{"name":"perf/magma-list-pair-n21","weight":182050816},{"name":"perf/ite-taken-branch-bad","weight":136122368}]}

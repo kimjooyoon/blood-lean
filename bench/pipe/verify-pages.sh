@@ -54,6 +54,17 @@ mkdir "$tmp/empty"
             if [[ $tag == fields ]]; then
                 sample fields-perf fields-verdict fields-wtn fields-mathlib fields-audit fields-reject
                 sample fields-result
+                sample fields-score fields-omit fields-gap fields-wtn fields-groups fields-range
+                sample fields-arena
+                jq -e 'INDEX(.id) as $p | $p["fields-arena"].body as $r |
+                  $r.pr==($p["fields-score"].body|{run,rev,matched,mathlib,correct,eligible,positions,delta:.vs[0]}) and
+                  $p["fields-groups"].body as $parts |
+                  $r.wall==($p["fields-omit"].body.wall_ns|{wins,positive_without_one,
+                    min_without_one_x:(.lower.x*10000|round/10000),
+                    accept_x:($parts.accept.wall_ns|.[0]/.[1]*10000|round/10000),
+                    reject_x:($parts.reject.wall_ns|.[0]/.[1]*10000|round/10000)}) and
+                  $r.peer==($p["fields-gap"].body|{name:.order[1],same_run,need_ns:.must_save_ns,min_cases:.min_cases_to_beat_at_peer_time}) and
+                  $r.wtn_local==($p["fields-wtn"].body|{decls,roots,vs_lean:[$p["fields-range"].body.samples[][4]],met})' ../index >/dev/null
                 jq -e 'INDEX(.id) as $p | $p["fields-speed"].body as $s | $p["fields-verdict"].body as $v |
                   $p["fields-audit"].body as $a | $p["fields-reject"].body as $b |
                   $s == {official:false,order:["compose","fields"],mac:$s.mac,wtn:$s.wtn,mathlib:$s.mathlib} and
@@ -145,13 +156,13 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
            mcp_request_bytes:($calls|split("\n")|.[$n]|size),mcp_reply_bytes:($reply|split("\n")|.[$n+1]|size)}}
      else {} end) as $group |
     ((if $tag=="fields" or $tag=="witness" or $tag=="trail" or $tag=="compose" then
-        if ($score|length)!=(if $tag=="trail" or $tag=="compose" then 6 else 4 end) or $score[2].calls!=(if $tag=="compose" or $tag=="fields" then 6 elif $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
+        if ($score|length)!=(if $tag=="trail" or $tag=="compose" or $tag=="fields" then 6 else 4 end) or $score[2].calls!=(if $tag=="compose" or $tag=="fields" then 6 elif $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
            ($score[3]|.mcp_request_bytes+.mcp_reply_bytes)>=($score[2]|.mcp_request_bytes+.mcp_reply_bytes)
         then error("result_cost") else
            {result:{before:$score[2],after:$score[3],metric:"utf8",first_id:1,includes_handshake:false}}
         end
-     else {} end) + (if $tag=="trail" or $tag=="compose" then
-        if $score[4].calls!=(if $tag=="compose" then 5 else 4 end) or $score[5].calls!=1 or
+     else {} end) + (if $tag=="trail" or $tag=="compose" or $tag=="fields" then
+        if $score[4].calls!=(if $tag=="fields" then 6 elif $tag=="compose" then 5 else 4 end) or $score[5].calls!=1 or
            ($score[5]|.mcp_request_bytes+.mcp_reply_bytes)>=($score[4]|.mcp_request_bytes+.mcp_reply_bytes)
         then error("pr_result_cost") else
            {pr_result:{before:$score[4],after:$score[5],metric:"utf8",first_id:1,includes_handshake:false}}

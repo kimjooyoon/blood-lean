@@ -79,6 +79,18 @@ jq -ec --slurpfile trace "$src/trace.json" --slurpfile work "$src/weights.json" 
           kernel_median_ns:($t.probes[1:]|map(.[2])|median)} end] as $priority |
     . + [{id:"fields-critical",body:{parallel:true,workers:8,excluded_from_speed:true,warmup:1,samples:6,
         metric:"slowest declaration per run",modules:$priority}}] | .[0].body.next=map(.id)[1:]' "$tmp/work" > "$tmp/index"
+jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --rawfile cpu "$src/linux-cpu.tsv" \
+    -f bench/nested/arena.jq "$src"/{linux,labels,target,peak,rates}.json > "$tmp/linux"
+reference=$(jq -er '.candidate[:12]' bench/round/ci.json)
+jq -sce --rawfile history "$src/history.tsv" --arg reference "$reference" -f bench/route/score.jq \
+    "$tmp/index" "$tmp/linux" "$src/linux.json" > "$tmp/scored"
+jq -ec --slurpfile omission "$src/omission.json" --slurpfile groups "$src/bands.json" 'def rename: sub("^route-";"fields-");
+    map(if (.id|startswith("route-")) then .id|=rename |
+        if (.body.next|type)=="array" then .body.next|=map(rename)
+        elif (.body.next|type)=="string" then .body.next|=rename else . end
+        else . end) + [{id:"fields-bands",body:$groups[0]},{id:"fields-omit",body:$omission[0]}] | .[0].body.next=map(.id)[1:]' "$tmp/scored" > "$tmp/detailed"
+jq -ec --slurpfile gap "$src/gap.json" --slurpfile platform "$src/platform.json" \
+    -f "$src/result.jq" "$tmp/detailed" > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn fields_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

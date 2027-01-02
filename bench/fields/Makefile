@@ -77,7 +77,7 @@ fields-check: fields-build fields-proof fields-audit fields-masks $(FS_BIN)/smok
 fields-pages: $(FS_BIN)/blood-lean $(FS_BIN)/measure $(RB)/compare
 	@bash $(PIPE)/verify-pages.sh fields | cmp - $(FS)/wire.json
 
-verify-fields: fields-pairs fields-proof fields-smoke fields-pages
+verify-fields: verify-fields-linux fields-pairs fields-proof fields-smoke fields-pages
 	@bash $(RT)/verify.sh verify fields
 	@sh $(FD)/verify-mathlib.sh fields
 	@bash $(RL)/library.sh fields | cmp - $(FS)/library.json
@@ -133,3 +133,31 @@ fields-masks: $(FS_BIN)/masks .build/arena-2027-01-01/sha256 $(RD)/Golden.ndjson
 fields-limits: bootstrap .build/arena-2027-01-01/sha256
 	@bash $(FS)/limits.sh | cmp - $(FS)/limits.json
 	@jq -c 'del(.rows)' $(FS)/limits.json
+
+.PHONY: fields-linux fields-fetch fields-peers verify-fields-linux
+fields-linux: $(RB)/compare
+	@sh $(RX)/node.sh fields table
+
+fields-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch fields
+	@bash $(RL)/job.sh --fetch fields
+
+fields-peers: $(RB)/compare
+	@cat $(FS)/peers.tsv
+
+fields-platform: $(RB)/compare
+	@bash $(TR)/platform.sh fields
+
+.PHONY: fields-platform
+verify-fields-linux: $(RB)/compare
+	@bash $(FS)/gap.sh >/dev/null
+	@bash $(TR)/platform.sh fields | cmp - $(FS)/platform.json
+	@sh $(RX)/linux.sh fields
+	@bash $(RL)/check.sh fields
+	@set -eu; profile=fields; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f $(PV)/omission.jq "$$d/linux.json" "$$d/omission.json" >/dev/null
+
+.PHONY: fields-gap
+fields-gap: $(RB)/compare
+	@bash $(FS)/gap.sh
