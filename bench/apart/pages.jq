@@ -47,7 +47,7 @@ then error("apart_scope") else
    proof:"bench/apart/Separation.lean",scope:"partial_views_of_common_normal_form",full_equivalence:false}},
  {id:"apart-basis",body:{rules:["https://lean-lang.org/doc/reference/latest/The-Type-System/","https://lean-lang.org/doc/reference/latest/The-Type-System/Inductive-Types/"],
    context:"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/67/Consolidating-Equality-in-a-Proof-Irrelevant-Universe",
-   new_equality_rule:false,propositional_disequality:false}},
+   inversion:"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/85/Definitional-Inversion-Without-Normalisation",scope:"research_context",new_equality_rule:false,propositional_disequality:false}},
  {id:"apart-cost",body:{query:"apart-speed",calls:1,metric:"utf8",cli_bytes:($speed|size),ci_bytes:($raw|utf8bytelength),
    scope:"summary_vs_two_raw_ci_batches",wire:"bench/apart/wire.json",workload_speedup:false}},
  {id:"apart-build",body:{profile:$speed.profiles,compiler:$ci.compiler,host:$ci.computer,build:[$ci.control,$ci.candidate],

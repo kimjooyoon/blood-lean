@@ -25,6 +25,10 @@ on:
       - 'bench/apart/controls.sh'
       - 'bench/apart/Controls.ndjson.gz'
       - 'bench/apart/Makefile'
+      - 'bench/route/*.blood'
+      - 'bench/route/Makefile'
+      - 'bench/route/RouteTest.ndjson.gz'
+      - 'bench/route/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -52,6 +56,10 @@ on:
       - 'bench/apart/controls.sh'
       - 'bench/apart/Controls.ndjson.gz'
       - 'bench/apart/Makefile'
+      - 'bench/route/*.blood'
+      - 'bench/route/Makefile'
+      - 'bench/route/RouteTest.ndjson.gz'
+      - 'bench/route/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -69,4 +77,4 @@ jobs:
         with:
           persist-credentials: false
       - run: make smoke
-      - run: make -s -f bench/apart/Makefile fold-smoke pipe-smoke burst-smoke apart-smoke
+      - run: make -s -f bench/route/Makefile fold-smoke pipe-smoke burst-smoke route-smoke

@@ -83,9 +83,24 @@ apart-pages: $(AP_BIN)/blood-lean $(AP_BIN)/measure
 	@bash $(PIPE)/verify-pages.sh apart | cmp - $(AP)/wire.json
 	@cat $(AP)/wire.json
 
-verify-apart: apart-pages apart-proof apart-smoke
+verify-apart: apart-pages apart-proof apart-smoke verify-apart-linux
 	@bash $(AP)/verify.sh
 	@cd $(AP) && shasum -a 256 -c -s sha256
 
 apart-dist: apart verify-apart
 	@sh $(AP)/dist.sh
+
+.PHONY: apart-linux apart-history verify-apart-linux apart-peers
+apart-linux: $(RB)/compare
+	@sh $(RX)/node.sh apart table
+
+apart-history: $(RB)/compare
+	@sh $(RX)/linux.sh apart --fetch
+	@bash $(AP)/job.sh --fetch >/dev/null
+	@KEY=history sh $(RX)/node.sh apart
+
+apart-peers: $(RB)/compare
+	@KEY=competitors sh $(RX)/node.sh apart
+
+verify-apart-linux: $(RB)/compare verify-round-focus
+	@sh $(RX)/linux.sh apart

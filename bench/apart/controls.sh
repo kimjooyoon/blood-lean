@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/apart
+profile=${2:-apart}
+case "$profile" in apart|route) ;; *) exit 2 ;; esac
+out=.build/$profile
 tmp=$(mktemp -d "$out/controls.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 if [[ ${1:-} == smoke ]]; then
@@ -67,8 +69,8 @@ raw eta 0
 unit unique 0
 CASES
 if [[ ${1:-} == smoke ]]; then exit 0; fi
-jq -sc 'if length!=12 or (map(.sha256)|unique|length)!=12 or
+jq -sc --arg profile "$profile" 'if length!=12 or (map(.sha256)|unique|length)!=12 or
     (map(select(.primary=="NumeralClash").name)!=["literal","field"]) or
     (map(select(.primary=="NeutralClash").name)!=["stuck"]) or
     (map(select(.primary=="TypeMismatch").name)!=["fallback"]) then error("controls") else
-    {engines:["lean","apart","apart-serial","shadow"],cases:.} end' "$tmp/rows"
+    {engines:["lean",$profile,($profile+"-serial"),"shadow"],cases:.} end' "$tmp/rows"

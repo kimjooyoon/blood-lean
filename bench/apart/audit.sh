@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/apart
+profile=${1:-apart}
+case "$profile" in apart|route) ;; *) exit 2 ;; esac
+out=.build/$profile
 tmp=$(mktemp -d "$out/audit.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 archive=.build/arena-2027-01-01

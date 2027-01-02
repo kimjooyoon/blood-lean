@@ -3,6 +3,7 @@ case "$profile" in
     fold) first=696@cde720ff0cf2; second=696@dfbe33bab5ce; run=53250837005 ;;
     burst) first=696@dfbe33bab5ce; second=696@c4548072e920; run=53258454229 ;;
     nested) first=696@c4548072e920; second=696@d02eb47d0554; run=53262871318 ;;
+    apart) first=696@d02eb47d0554; second=696@d594a7b643e9; run=53267220225 ;;
     *) exit 2 ;;
 esac
 d=bench/$profile

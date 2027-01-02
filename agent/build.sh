@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 kit=$PWD/.tools/blood/blood
 profile=${2:-agent}
-case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean) ;; *) exit 2 ;; esac
+case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 mkdir -p "$out"
 stage=$(mktemp -d "$out/agent.XXXXXXXX")
@@ -14,25 +14,30 @@ if test "$1" != counts; then
     verify_hashes agent/wire.sha256
     patch -s -f -F0 -d "$stage" -p1 <agent/wire.patch
     cp agent/transfers.blood "$stage/src/"
-    if test "$profile" = pipe || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart; then
+    if test "$profile" = pipe || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
         verify_hashes bench/pipe/pages.sha256
         git apply --unidiff-zero --directory="$stage" -p1 bench/pipe/graph.patch
         cp bench/pipe/pages.blood "$stage/src/"
     fi
-    if test "$profile" = burst || test "$profile" = nested || test "$profile" = apart; then
+    if test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
         verify_hashes bench/burst/pages.sha256
         git apply --unidiff-zero --directory="$stage" -p1 bench/burst/graph.patch
         cp bench/burst/pages.blood "$stage/src/burst_pages.blood"
     fi
-    if test "$profile" = nested || test "$profile" = apart; then
+    if test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
         verify_hashes bench/nested/pages.sha256
         git apply --unidiff-zero --directory="$stage" -p1 bench/nested/graph.patch
         cp bench/nested/pages.blood "$stage/src/nested_pages.blood"
     fi
-    if test "$profile" = apart; then
+    if test "$profile" = apart || test "$profile" = route; then
         verify_hashes bench/apart/pages.sha256
         git apply --unidiff-zero --directory="$stage" -p1 bench/apart/graph.patch
         cp bench/apart/pages.blood "$stage/src/apart_pages.blood"
+    fi
+    if test "$profile" = route; then
+        verify_hashes bench/route/pages.sha256
+        git apply --unidiff-zero --directory="$stage" -p1 bench/route/graph.patch
+        cp bench/route/pages.blood "$stage/src/route_pages.blood"
     fi
 fi
 case "$1" in

@@ -1,0 +1,18 @@
+namespace leaner
+
+@inline(never)
+fn Hc.force_tail(mut h: Hc, env: Env, f: u32, n: VNode, from: u32) -> u32 fails { HcStop } {
+    let lam = h.nodes[node_index(f.to_u64())]
+    if lam.tag == V_LAM && from + 1 == n.c && h.branches.enabled && !h.window.on {
+        let body = env.base_exprs[expr_index(lam.b.to_u64())]
+        if body.tag == EXPR_APP && (body.info & FV_OVER) == 0 && (body.flags & FLAG_CONST_HEAD) != 0 {
+            let top = h.sp
+            let outer = h.load((body.info & FV_REST) >> 1,lam.c)
+            h.push_stk(if (body.info & 1) == 0 { 0 } else { h.args[(n.b+from).to_u64()] })
+            let result = h.try_branch(env,lam.b,fr_more(outer,1))?
+            h.sp = top
+            if result != HC_NO { return result }
+        }
+    }
+    h.reapply(env,f,n,from)?
+}

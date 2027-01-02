@@ -1,0 +1,38 @@
+namespace leaner
+
+@inline(never)
+fn Hc.audit_route(mut h: Hc, env: Env, start: u32, out: u32) -> bool fails { HcStop } {
+    let cur = start
+    for step in 0..4u64 {
+        let app = h.nodes[node_index(cur.to_u64())]
+        if app.tag != V_APP { return false }
+        let hd = h.head_of(app)
+        if hd.tag != V_CONST { return false }
+        let d = h.node_decl(hd)?
+        if env.decls[d.to_u64()].kind != DECL_DEF { return false }
+        let c = h.cases_fn(env,d)?
+        if c < 2 { return false }
+        let f = h.cases_fns[(c-2).to_u64()]
+        if app.c < f.k || f.i >= f.k { return false }
+        let r = env.rec_infos[f.rec_info.to_u64()]
+        if r.rules_len == 1 {
+            let major = h.whnf(env,h.args[(app.b+f.i).to_u64()])?
+            let vb = h.vlen
+            for i in 0..app.c {
+                h.push_arg(if i == f.i { major } else { h.args[(app.b+i).to_u64()] })
+            }
+            cur = h.apply(env,app.a,vb)?
+        }
+        let x = h.nodes[node_index(cur.to_u64())]
+        if x.tag != V_APP || x.a != app.a || x.c != app.c { return false }
+        cur = h.cases_step(env,x,d,hd.b,f,false)?
+        if cur == HC_NO { return false }
+        if cur == out {
+            if step == 1 { h.branches.paired += 1 }
+            else if step == 3 { h.branches.four += 1 }
+            else { return false }
+            return true
+        }
+    }
+    false
+}

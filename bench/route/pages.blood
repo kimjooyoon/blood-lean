@@ -1,0 +1,14 @@
+namespace blood_lean
+
+fn route_node(key: str) -> str {
+    match key {
+        "route" => r#"{"v":1,"profile":"route","official":false,"next":["route-speed","route-classes","route-checks","route-focus","route-build","route-cost"]}"#,
+        "route-speed" => r#"{"profile":"route","official":false,"order":["apart","route"],"batches":2,"mac":{"n":51,"ns":[2332005582,1648557500],"x":1.4146,"instructions":[26458199293,20263150883],"rss":[762167296,359792640]},"wtn":{"decls":3525,"roots":24,"runs":224,"ns":[4597811,4650770],"x":0.9886,"lean_ns":370440541,"vs_lean":79.6514,"goal_x":10000,"met":false}}"#,
+        "route-classes" => r#"{"order":["apart","route"],"batches":2,"accept":{"n":43,"ns":[1875129897,1269255229],"x":1.4773,"instructions":[21381012804,15979243404],"rss":[762167296,359792640]},"reject":{"n":8,"ns":[456875686,379302271],"x":1.2045,"instructions":[5077186489,4283907480],"rss":[156319744,155992064]}}"#,
+        "route-checks" => r#"{"scope":"serial","cases":[["Chain",1577,1577,0],["Budget",2553,2553,0],["magma-list-pair-n7",61714,61714,0],["magma-list-pair-n21",622501,622501,1],["magma-list-deep-n36",848640,848640,2]],"audit":{"fired":1536985,"compared":1536985,"nested":845249,"single":30,"paired":225177,"four":225139,"split":3},"controls":[["original","original",0],["ff","ft",1],["ff","tf",1],["ff","tt",0],["ft","tf",0],["ft","tt",1],["tf","tt",1]],"proof":"bench/route/Selector.lean","scope_proof":"field_lookup_and_budget","full_equivalence":false}"#,
+        "route-focus" => r#"{"order":["apart","route"],"source":"53267220225","cols":["file","ns0","ns1","instructions0","instructions1","rss0","rss1"],"batches":[[["perf/magma-list-deep-n36",299973791,288659041,3583230372,3420269501,189431808,188530688],["perf/magma-list-pair-n21",997229833,465743875,9956427961,5301498616,762167296,359792640]],[["perf/magma-list-deep-n36",325465417,296581708,3593168488,3429585454,190087168,188612608],["perf/magma-list-pair-n21",1014072458,474254333,10006204219,5326583289,761888768,358907904]]]}"#,
+        "route-build" => r#"{"compiler":"blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)","cpu":"Apple M4","profile":["57ade1c02af6a741a0ccafb094ed355120276b87108dc5f8bc7d7fc04e749150","4423b12547e48aeb95ed1780473b30b546665ac0b24b9800e6795881b280abf7"],"input":"ee1bae6ce6d381a5a136c2753c9a9303ad84bb84132f24a2d230dbb1e39dc2a6","previous":"d594a7b643e96ff3f6adaf8b56774fc260afb49d","make":["route-check","route-audit","route-coverage","route-stream","route-dist"]}"#,
+        "route-cost" => r#"{"query":"route-speed","cli_bytes":341,"calls":1,"wire":"bench/route/wire.json","metric":"utf8"}"#,
+        _ => r#"{"error":"unknown_node","next":["route"]}"#,
+    }
+}

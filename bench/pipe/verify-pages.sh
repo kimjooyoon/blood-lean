@@ -7,6 +7,7 @@ case "$profile" in
     burst) tag=burst; query=burst-speed ;;
     nested) tag=nested; query=nested-speed ;;
     apart) tag=apart; query=apart-speed ;;
+    route) tag=route; query=route-speed ;;
     *) exit 2 ;;
 esac
 bin=$PWD/.build/$profile/blood-lean
@@ -37,8 +38,8 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
     (if $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
         mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}
-     elif $tag=="nested" then
-        ($keys|index("nested-linux")) as $n |
+     elif ($tag=="nested" or $tag=="apart") then
+        ($keys|index($tag+"-linux")) as $n |
         {arena:{query:$keys[$n],cli_bytes:($stdout|split("\n")|.[$n]|size),
            mcp_request_bytes:($calls|split("\n")|.[$n]|size),mcp_reply_bytes:($reply|split("\n")|.[$n+1]|size)}}
      else {} end) as $group |

@@ -1,0 +1,1 @@
+{"proofs":5,"steps":{"split":0,"nested":0,"single":0,"paired":4,"four":4,"fallback":0,"fired":8,"compared":8,"skipped":0,"extended":0,"max_extra":0,"inlined":8,"ignored":2,"projected":0,"confirmed":0},"cases":[["original","original",0],["ff","ft",1],["ff","tf",1],["ff","tt",0],["ft","tf",0],["ft","tt",1],["tf","tt",1]]}
