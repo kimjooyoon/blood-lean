@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/redex
+profile=${1:-redex}
+case "$profile" in redex|fold) ;; *) exit 2 ;; esac
+out=.build/$profile
 tmp=$(mktemp -d "$out/stream.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 tool=$out/arena

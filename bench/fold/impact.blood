@@ -1,0 +1,49 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct Impact {
+    name: str = "",
+    before: u64 = 0,
+    after: u64 = 0,
+    other_before: u64 = 0,
+    other_after: u64 = 0,
+    improved: u64 = 0,
+    regressed: u64 = 0,
+}
+
+fn Impact.add(mut row: Impact, name: str, a: u64, b: u64) {
+    if a > b { row.improved += 1 }
+    if a < b { row.regressed += 1 }
+    let delta = if a >= b { a-b } else { b-a }
+    let best = if row.before >= row.after { row.before-row.after } else { row.after-row.before }
+    if row.name.is_empty() || delta > best {
+        row.other_before += row.before
+        row.other_after += row.after
+        row.name = name.clone()
+        row.before = a
+        row.after = b
+    } else {
+        row.other_before += a
+        row.other_after += b
+    }
+}
+
+@derive(std.Json)
+struct Impacts {
+    cases: u64,
+    wall_ns: Impact = Impact {},
+    instructions: Impact = Impact {},
+}
+
+fn impact(run: ScratchRun) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let _ = scratch_table(run,"total")?
+    let out = Impacts { cases:run.cases.len() }
+    for p in run.cases {
+        let a = scratch_stat(p.before,p.expected,"redex")?
+        let b = scratch_stat(p.after,p.expected,TRIAL_NAME)?
+        out.wall_ns.add(p.name,a.wall,b.wall)
+        out.instructions.add(p.name,a.retired,b.retired)
+    }
+    "${std.json.encode(out)}\n"
+}

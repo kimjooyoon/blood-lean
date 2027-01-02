@@ -1,0 +1,4 @@
+--- a/src/measure.blood
++++ b/src/measure.blood
+@@ -230,0 +231 @@
++    if args[2] == "impact" { return impact(report)? }

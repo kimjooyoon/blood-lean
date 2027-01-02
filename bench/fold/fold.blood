@@ -1,0 +1,43 @@
+namespace leaner
+
+@inline(never)
+fn Hc.same_fold(mut h: Hc, env: Env, first: u32, second: u32) -> bool fails { HcStop } {
+    let head = h.nodes[node_index(first.to_u64())].a
+    if h.tag(head) != V_CONST { return false }
+    let left = first
+    let right = second
+    let base = h.tmp.len()
+    let depth = 0u64
+    while left != right && depth < 65536 {
+        let x = h.nodes[node_index(left.to_u64())]
+        let y = h.nodes[node_index(right.to_u64())]
+        if x.tag != V_APP || y.tag != V_APP || x.a != head || y.a != head || x.c != 2 || y.c != 2 { break }
+        h.step_on()?
+        let p = h.args[x.b.to_u64() + 1]
+        let q = h.args[y.b.to_u64() + 1]
+        if p != q {
+            h.tmp.push(p)
+            h.tmp.push(q)
+        }
+        depth += 1
+        left = h.args[x.b.to_u64()]
+        right = h.args[y.b.to_u64()]
+    }
+    if depth < 8 || !h.eq(env, left, right)? { return false }
+    while h.tmp.len() > base {
+        let k = h.tmp.len() - 2
+        let p = h.tmp[k]
+        let q = h.tmp[k+1]
+        h.tmp.truncate(k)
+        if !h.eq(env, p, q)? { return false }
+    }
+    true
+}
+
+@inline(never)
+fn Hc.try_fold(mut h: Hc, env: Env, a: u32, b: u32) -> bool {
+    let s = h.mark(6000000)
+    let ok = try { h.same_fold(env, a, b)? } catch { HcStop { .. } => false }
+    h.rollback(s)
+    ok
+}

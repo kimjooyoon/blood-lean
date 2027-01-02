@@ -1,0 +1,105 @@
+namespace leaner
+
+pub fn audit_join() -> u64 fails { KernelError } {
+    let env = Env.new()
+    let es = ExprStore.new(env)
+    let n = 0u64
+    for depth in 1..5u32 {
+        for index in 0..depth {
+            for width in [1u32,2,3,7,14,15,16,17] {
+                for tail in [0u32,1,3,16] {
+                    for arity in 1..5u32 {
+                        for loose in [true,false] {
+                            es.reset()
+                            let ty = es.mk_fvar(0)
+                            let fn_id = es.mk_fvar(1)
+                            let first = es.mk_bvar(arity-1)
+                            let last = es.mk_bvar(0)
+                            let path = es.mk_app(env,fn_id,first)
+                            let inner = es.mk_app(env,path,last)
+                            let target = es.nest(env,ty,inner,arity)
+                            let args: Vec<u32> = []
+                            for j in 0..depth+tail {
+                                let arg = if loose { es.mk_bvar(j+4) } else { es.mk_fvar(j+4) }
+                                args.push(if j == depth-1-index { target } else { arg })
+                            }
+                            let body = es.mk_bvar(index)
+                            for j in 0..width {
+                                let x = es.mk_bvar(j % (depth+2))
+                                let arg = if j%2 == 0 { x } else { es.mk_lam(env,0,0,ty,x) }
+                                body = es.mk_app(env,body,arg)
+                            }
+                            let head = es.nest(env,ty,body,depth)
+                            let d = depth.to_u64()
+                            let term = es.instantiate_rev(env,body,args.view_of()[0..d])
+                            let want = es.mk_app_n(env,term,args.view_of()[d..args.len()])
+                            if args.len() <= 16 && width+tail <= 16 {
+                                let pending: Vec<u32> = []
+                                let h = es.unwind_app(env,want,mut pending)
+                                if h != target { fail KernelError.make("JoinHead","$depth/$index") }
+                                let used = std.num.min(arity.to_u64(),pending.len())
+                                for _ in 0..used { h = es.get(env,h).c }
+                                let reduced = es.instantiate_rev(env,h,pending.view_of()[0..used])
+                                want = es.mk_app_n(env,reduced,pending.view_of()[used..pending.len()])
+                            }
+                            let got = es.beta_spine(env,head,args.view_of())
+                            if got != want { fail KernelError.make("Join","$depth/$index/$width/$tail/$arity") }
+                            n += 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    n
+}
+
+fn Hc.fold_step(mut h: Hc, head: u32, a: u32, b: u32) -> u32 {
+    let vals: [u32;16] = [0;16]
+    vals[0] = a
+    vals[1] = b
+    let key = hc_app_mix(hc_app_mix(hc_app_start(head),b),a)
+    h.small_spine(head,vals,2,hc_done(key))
+}
+
+pub fn audit_fold() -> u64 fails { KernelError } {
+    let env = Env.new()
+    let h = Hc.with_sizes(env,HcSizes {
+        reads:1024, nodes:256, slots:512, atoms:256, opened:256, uses:512, fields:512,
+        tab:512, ltab:512, evals:512, keep:1024, decls:0, least:0 })
+    h.max_nodes = 1000000
+    h.depth = 16
+    let op = h.mk_here(V_CONST,0,7,0,0)
+    let other = h.mk_here(V_CONST,0,8,0,0)
+    let u = h.ls.mk_param(env,1)
+    let v = h.ls.mk_param(env,2)
+    let uv = h.ls.mk_max(env,u,v)
+    let vu = h.ls.mk_max(env,v,u)
+    let x = h.mk_sort(uv)
+    let y = h.mk_sort(vu)
+    let z = h.mk_sort(u)
+    if x == y { fail KernelError.make("Fold","distinct") }
+    h.tmp.push(13)
+    let n = 0u64
+    for depth in [1u32,7,8,9,63,2048,20000] {
+        let a = x
+        for _ in 0..depth { a = h.fold_step(op,a,x) }
+        for mode in 0..7u32 {
+            let b = if mode == 1 { z } else { y }
+            for j in 0..depth {
+                let bad = (mode == 2 && j == 0) || (mode == 3 && j == depth/2) || (mode == 4 && j == depth-1)
+                let head = if mode == 5 && j == depth-1 { other } else { op }
+                b = h.fold_step(head,b,if bad { z } else { y })
+            }
+            h.set_steps(if mode == 6 { 8 } else { 2000000 })
+            if h.try_fold(env,a,b) != (depth >= 8 && mode == 0) {
+                fail KernelError.make("Fold","$depth/$mode")
+            }
+            if h.tmp.len() != 1 || h.tmp[0] != 13 || h.depth != 16 || h.steps_left() == 0 {
+                fail KernelError.make("Rollback","$depth/$mode")
+            }
+            n += 1
+        }
+    }
+    n
+}

@@ -10,19 +10,27 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
-        case "$profile" in stream|admission|quotient|redex) src=bench/$profile ;; esac
+        case "$profile" in stream|admission|quotient|redex|fold) src=bench/$profile ;; esac
         cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
         case "$profile" in
-            redex) sed 's/quotient/redex/g' bench/quotient/trial_profile.blood > "$tmp/src/trial_profile.blood" ;;
+            redex|fold) sed "s/quotient/$profile/g" bench/quotient/trial_profile.blood > "$tmp/src/trial_profile.blood" ;;
             *) cp "$src/trial_profile.blood" "$tmp/src/" ;;
         esac
-        if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient || test "$profile" = redex; then
-            if test "$profile" = quotient || test "$profile" = redex; then
+        if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient || test "$profile" = redex || test "$profile" = fold; then
+            if test "$profile" = quotient || test "$profile" = redex || test "$profile" = fold; then
                 git apply --unidiff-zero --directory="$tmp" -p1 bench/admission/controls.patch
             fi
             controls=$src/controls.patch
-            if test "$profile" = redex; then controls=bench/quotient/controls.patch; fi
+            if test "$profile" = redex || test "$profile" = fold; then controls=bench/quotient/controls.patch; fi
             git apply --unidiff-zero --directory="$tmp" -p1 < "$controls"
+            if test "$profile" = fold; then
+                for f in "$tmp/src/recheck.blood" "$tmp/src/measure.blood" "$tmp/src/trial_profile.blood"; do
+                    sed -e 's/admission/redex/g' -e 's/ADMISSION_REV/REDEX_REV/g' "$f" > "$tmp/control"
+                    mv "$tmp/control" "$f"
+                done
+                cp bench/fold/impact.blood "$tmp/src/"
+                git apply --unidiff-zero --directory="$tmp" -p1 bench/fold/impact.patch
+            fi
             pin=$PWD/$src/controls.sha256
             (cd "$tmp" && verify_hashes "$pin")
         fi
@@ -38,11 +46,12 @@ case "$1" in
                 mv "$tmp/.build/round/arena" "$out/$1"
                 exit 0 ;;
             audit)
-                case "$profile" in quotient|redex) src=bench/$profile ;; esac
+                case "$profile" in quotient|redex|fold) src=bench/$profile ;; esac
                 cp bench/scratch/audit.blood "$tmp/vendor/leaner/src/"
                 if test "$profile" != scratch; then
                     cp "$src/collisions.blood" "$tmp/vendor/leaner/src/"
                 fi
+                if test "$profile" = fold; then cp bench/redex/collisions.blood "$tmp/vendor/leaner/src/redex.blood"; fi
                 cp "$src/test.blood" "$tmp/src/"
                 entry=blood_lean.growth.main ;;
             cli)

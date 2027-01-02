@@ -1,0 +1,31 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -4435,0 +4436 @@ fn Hc.eq_patient(mut h: Hc, env: Env, a0: u32, b0: u32) -> bool fails { HcStop }
++    if a != b && h.tag(a) == V_APP && h.tag(b) == V_APP && h.nodes[node_index(a.to_u64())].c == 2 && h.try_fold(env, a, b) { return true }
+--- a/vendor/leaner/src/tc.blood
++++ b/vendor/leaner/src/tc.blood
+@@ -410 +410 @@ fn TypeChecker.is_app_of(tc: TypeChecker, env: Env, e: u32, name: u32) -> bool {
+-fn ExprStore.beta_spine(mut es: ExprStore, env: Env, head: u32, args: [u32]) -> u32 {
++fn ExprStore.beta_spine(mut es: ExprStore, env: Env, head: u32, args: [u32], join: bool = true) -> u32 {
+@@ -418,0 +419,21 @@ fn ExprStore.beta_spine(mut es: ExprStore, env: Env, head: u32, args: [u32]) ->
++    if join && i>0 && args.len()<=16 && es.get(env,body).tag==EXPR_APP {
++        let flat: [u32;16] = [0;16]
++        let k = 0u64
++        let cursor = es.get(env,body)
++        while cursor.tag==EXPR_APP && k<16 {
++            flat[k] = cursor.b
++            cursor = es.get(env,cursor.a)
++            k+=1
++        }
++        if cursor.tag==EXPR_BVAR && cursor.a.to_u64()<i && k+args.len()-i<=16 {
++            let next = args[i-1-cursor.a.to_u64()]
++            if es.get(env,next).tag==EXPR_LAM {
++                let vals: [u32;16] = [0;16]
++                for j in 0..k {
++                    vals[j]=es.instantiate_rev(env,flat[k-j-1],args[0..i])
++                }
++                for j in i..args.len() { vals[k+j-i]=args[j] }
++                return es.beta_spine(env,next,vals[0..k+args.len()-i],false)
++            }
++        }
++    }

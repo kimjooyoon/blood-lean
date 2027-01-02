@@ -44,7 +44,8 @@
         "locality",
         "admission",
         "quotient",
-        "redex"
+        "redex",
+        "fold"
       ],
       "summary": "agent-delta"
     },
@@ -709,6 +710,33 @@
         "redex-results",
         "redex-stream",
         "verify-redex-linux"
+      ]
+    },
+    "fold": {
+      "entry": [
+        "make",
+        "-s",
+        "-f",
+        "bench/fold/Makefile",
+        "fold-node"
+      ],
+      "graph": "../bench/fold/graph.json",
+      "profile": "fold",
+      "keys": [
+        "wtn",
+        "paired",
+        "budget",
+        "ci",
+        "ci/impact",
+        "ci/regressions",
+        "checks",
+        "context",
+        "graph/<key>"
+      ],
+      "check": [
+        "verify-fold",
+        "fold-results",
+        "fold-stream"
       ]
     }
   }

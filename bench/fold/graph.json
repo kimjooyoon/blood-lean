@@ -1,0 +1,168 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/fold/Makefile",
+    "fold-node"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "fold",
+      "reference": "redex",
+      "keys": [
+        "wtn",
+        "paired",
+        "process",
+        "phases",
+        "budget",
+        "kernel/<module>",
+        "ci",
+        "accepted",
+        "rejected",
+        "ci/<case>",
+        "ci/regressions",
+        "ci/impact",
+        "stream",
+        "stream/<case>",
+        "checks",
+        "context",
+        "graph/<key>"
+      ],
+      "next": [
+        "kernel",
+        "proof",
+        "evidence",
+        "sources",
+        "impact"
+      ],
+      "published_rank": false
+    },
+    "kernel": {
+      "patch": "congruence.patch",
+      "algorithm": "fold.blood",
+      "reference": "../redex/graph.json",
+      "equal": [
+        "binary application",
+        "same constant ID",
+        "convertible seeds",
+        "convertible right arguments in order"
+      ],
+      "depth": [
+        8,
+        65536
+      ],
+      "steps": "min(6000000,remaining/2)",
+      "fallback": "eq_patient",
+      "join": {
+        "head": "bound variable substituted by lambda",
+        "input_limit": 16,
+        "result_limit": 16,
+        "extra_batches": 1
+      }
+    },
+    "proof": {
+      "model": "Spine.lean",
+      "lemmas": [
+        "Fold.spine",
+        "Fold.join",
+        "Fold.rollback"
+      ],
+      "requires": [
+        "congruence",
+        "substitution distributes over application",
+        "0 <= used <= given <= remaining / 2"
+      ],
+      "reference": "../redex/Spine.lean",
+      "differential": "collisions.blood",
+      "cases": "audit.json",
+      "universal_equivalence": "unproved"
+    },
+    "evidence": {
+      "check": [
+        "verify-fold",
+        "fold-results",
+        "fold-stream"
+      ],
+      "measure": [
+        "fold-kernel",
+        "fold-ci"
+      ],
+      "wtn": {
+        "key": [
+          "kernel/Chain",
+          "kernel/Budget"
+        ],
+        "input": [
+          "kernel.json",
+          "repeat.json"
+        ],
+        "unit": "ns",
+        "scope": "kernel_recheck",
+        "pair": "matched_module_visit",
+        "phases": {
+          "combined_ns": "sum(module.median(load_ns+kernel_roots_ns+identity_ns))",
+          "source": "src/profile.blood",
+          "included": [
+            "read_env",
+            "validate_all",
+            "index_snapshot",
+            "attest",
+            "compare_roots"
+          ],
+          "excluded": [
+            "process_start",
+            "read_reference",
+            "decode_snapshot"
+          ]
+        },
+        "paired": {
+          "key": "paired",
+          "unit": "ppm",
+          "per_pair": "median(trial_ns)/median(redex_ns)-1",
+          "quartiles": "median of lower and upper halves"
+        }
+      },
+      "ci": {
+        "input": "ci.json",
+        "unit": "ns",
+        "time": "sum(median(case))",
+        "instructions": "sum(median(case))",
+        "peak_rss": "max(bytes)",
+        "platform": "darwin-arm64",
+        "official": false
+      },
+      "stream": {
+        "input": "stream.json",
+        "hash": "sha256",
+        "timed": false
+      },
+      "context": {
+        "key": "ci/regressions",
+        "unit": "bytes",
+        "tokens": false
+      }
+    },
+    "sources": {
+      "lean": "https://github.com/leanprover/lean4/blob/master/src/kernel/type_checker.cpp",
+      "related": "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/34/Efficient-Proof-Engines-with-Lambda-DAGs",
+      "arena": "https://github.com/leanprover/lean-kernel-arena/pull/696",
+      "engine": "https://adam.chlipala.net/papers/EnginePOPL27/",
+      "conversion": "https://arxiv.org/abs/2510.18418"
+    },
+    "impact": {
+      "key": "ci/impact",
+      "metric": [
+        "wall_ns",
+        "instructions"
+      ],
+      "within": "median",
+      "selected": "first argmax(abs(before-after))",
+      "other": "sum except selected",
+      "improved": "count(before>after)",
+      "regressed": "count(before<after)",
+      "test": "impact.sh"
+    }
+  }
+}

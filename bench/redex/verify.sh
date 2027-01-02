@@ -1,19 +1,21 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-profile=redex
+profile=${1:-redex}
+case "$profile" in redex|fold) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
-dir=bench/redex
+dir=bench/$profile
 tmp=$(mktemp -d "$out/verify.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 (cd "$dir" && verify_hashes sha256)
 verify_hashes "$dir/input.sha256"
+verify_hashes bench/redex/input.sha256
 verify_hashes bench/admission/input.sha256
 verify_hashes bench/stream/input.sha256
 verify_hashes agent/stack.sha256
 "$out/audit" > "$tmp/audit"
 cmp "$tmp/audit" "$dir/audit.json"
-sh "$dir/report.sh" all > "$tmp/summary"
+sh bench/redex/report.sh all "$profile" > "$tmp/summary"
 cmp "$tmp/summary" "$dir/summary.json"
 reject() {
     if "$@" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
@@ -42,4 +44,4 @@ jq -ce '
     {ns:worst("wall_ns"),instructions:worst("instructions"),peak_rss:worst("max_rss")}' "$data" > "$tmp/want"
 cmp "$tmp/want" "$tmp/regressions"
 jq -e '.nodes as $g | all(.nodes.root.next[]; $g[.] != null)' "$dir/graph.json" >/dev/null
-jq -se '.[0].nodes.redex.entry==.[1].entry' agent/graph.json "$dir/graph.json" >/dev/null
+jq -se --arg profile "$profile" '.[0].nodes[$profile].entry==.[1].entry' agent/graph.json "$dir/graph.json" >/dev/null

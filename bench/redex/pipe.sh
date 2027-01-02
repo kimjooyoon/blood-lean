@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-tool=.build/redex/arena
+profile=${1:-redex}
+case "$profile" in redex|fold) ;; *) exit 2 ;; esac
+tool=.build/$profile/arena
 input=.build/arena-2027-01-01
 good=$input/good/bugs/nat-log2-not-native.ndjson
 bad=$input/bad/bad-prelude/forged-bool-swapped-beq-false.ndjson
