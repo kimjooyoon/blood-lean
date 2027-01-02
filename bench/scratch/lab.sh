@@ -36,7 +36,11 @@ else
         cd "$stage"
         mkdir raw .build
         build --pgo generate="$PWD/raw" -o train
-        LLVM_PROFILE_FILE="$PWD/raw/kernel.profraw" ./train arena-env golden > first
+        if test "$profile" = burst; then
+            env -i LLVM_PROFILE_FILE=raw/kernel.profraw ./train --serial arena-env golden > first
+        else
+            LLVM_PROFILE_FILE="$PWD/raw/kernel.profraw" ./train arena-env golden > first
+        fi
         jq -e '.decision=="accept" and .checked==2330 and .deep==false' first >/dev/null
         xcrun llvm-profdata merge -o kernel.profdata raw/kernel.profraw
         build --pgo use="$PWD/kernel.profdata" -o lab > log 2>&1 || { cat log >&2; exit 1; }

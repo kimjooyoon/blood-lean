@@ -1,0 +1,18 @@
+namespace blood_lean
+
+fn burst_node(key: str) -> str {
+    match key {
+        "burst" => r#"{"v":1,"official":false,"profile":"burst","input":["mathlib","wtn"],"mathlib_baseline":"pipe","feed_bytes":1048576,"next":["burst-fifo","burst-stdin","burst-wtn","burst-scope","burst-checks","burst-cost","burst-method","burst-speed","burst-phases","burst-local"]}"#,
+        "burst-fifo" => r#"{"official":false,"feed":"fifo","scope":"mathlib.stream.full","profiles":["pipe","burst"],"n":4,"mean_wall_ns":[28612591979,11057034687],"elapsed_x":2.5877,"mean_instructions":[344677724784,154303301018],"instructions_x":2.2338,"max_rss_bytes":[6557253632,6438223872],"peak_footprint_bytes":[9674270848,7412802128]}"#,
+        "burst-stdin" => r#"{"official":false,"feed":"stdin","scope":"mathlib.stream.full","profiles":["pipe","burst"],"n":4,"mean_wall_ns":[13611084104,10744829916],"elapsed_x":1.2668,"mean_instructions":[153603666679,140924671039],"instructions_x":1.09,"max_rss_bytes":[6126551040,6458474496],"peak_footprint_bytes":[10164054408,7411327496]}"#,
+        "burst-wtn" => r#"{"scope":"kernel+roots","decls":3525,"roots":24,"runs":224,"pairs":32,"wins":13,"lean_ns":351334895,"fold_ns":3956083,"burst_ns":3967520,"vs_lean":88.5528,"vs_fold":0.9971,"goal_x":10000,"max_ns":35133,"meets_target":false}"#,
+        "burst-scope" => r#"{"sha256":"69b9d2463f562f5aef126a74b64629fe55922370edccbbf00540c9c25a46c290","bytes":6744548877,"cpu":"Apple M4","os":"27.3.1","compiler":"blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)","before":"bca92b8bde7208709198403f8f6c3a2bbd19e013ae6f65928789b00341e459e4","after":"93f35baf1eab81fdada96f0c96157b25acadfc57d286ee089ce98ba4faefc3dc","order":"ABBA","rounds":2,"rss_rounds":[1,2],"footprint_rounds":[1,2],"fresh_process":true,"feed_count":6433,"final_bytes":108045}"#,
+        "burst-checks" => r#"{"matched":83318,"trials":83318,"universal_equivalence":"unproved","streamed":10,"bytes":13838513753,"archive":493,"added":2,"binders":1456,"audit":{"stream":{"masks":2109440,"accepted":32,"rejected":32},"splits":160,"groups":131945}}"#,
+        "burst-cost" => r#"{"query":"burst-speed","calls":1,"cli_bytes":111,"metric":"utf8","precomputed":true,"separate":{"calls":3,"cli_bytes":856},"wtn":{"raw_files":2,"raw_bytes":52043,"cli_bytes":224}}"#,
+        "burst-method" => r#"{"input":"NDJSON","training":"std.tasks.Tasks.Deterministic","run":"std.tasks.PoolTasks","formula":"3*moves+initial=initial*4^k","scope":"consecutive_4x_growth","lean":"bench/burst/Burst.lean","targets":["burst-rebuild","burst-smoke","burst-proof","burst-kernel","burst-fifo","burst-stdin","burst-phases","burst-ci"],"makefile":"bench/burst/Makefile","reading":{"arrays":"https://arxiv.org/abs/2211.11009","alpha":"https://arxiv.org/abs/2401.02948","sharing":"https://arxiv.org/abs/1907.06101"}}"#,
+        "burst-speed" => r#"{"official":false,"wtn":{"vs_lean":88.5528,"vs_fold":0.9971},"mathlib_vs_pipe":{"fifo":2.5877,"stdin":1.2668}}"#,
+        "burst-phases" => r#"{"official":false,"pgo":false,"feed":"fifo","profiles":["pipe","burst"],"n":2,"checked":838926,"expressions":113031998,"workers":8,"mean_read_parse_ns":[23726357291,6370687458],"mean_kernel_ns":[5181702333,4617416416]}"#,
+        "burst-local" => r#"{"official":false,"mathlib":false,"profiles":["fold","burst"],"perf_cases":51,"wall_ns":[4643537331,4688811497],"wall_x":0.9903,"instructions":[53825117089,53887933590],"instructions_x":0.9988,"max_rss_bytes":[1163198464,1162936320]}"#,
+        _ => r#"{"error":"unknown_node","next":["burst"]}"#,
+    }
+}

@@ -1,35 +1,48 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-bin=$PWD/.build/pipe/blood-lean
-tmp=$(mktemp -d .build/pipe/pages.XXXXXXXX)
+profile=${1:-pipe}
+case "$profile" in
+    pipe) tag=fold; query=fold-speed ;;
+    burst) tag=burst; query=burst-speed ;;
+    *) exit 2 ;;
+esac
+bin=$PWD/.build/$profile/blood-lean
+tmp=$(mktemp -d .build/$profile/pages.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
-bash bench/pipe/pages.sh > "$tmp/built"
-cmp "$tmp/built" bench/pipe/pages.blood
-bash bench/pipe/pages.sh json > "$tmp/index"
+bash "bench/$profile/pages.sh" > "$tmp/built"
+cmp "$tmp/built" "bench/$profile/pages.blood"
+bash "bench/$profile/pages.sh" json > "$tmp/index"
 head -2 agent/messages.ndjson > "$tmp/hello"
 mkdir "$tmp/empty"
 (
     cd "$tmp/empty"
-    "$bin" graph root | jq -e '.edges.agent|index("fold")!=null' >/dev/null
+    "$bin" graph root | jq -e --arg tag "$tag" '.edges.agent|index($tag)!=null' >/dev/null
     jq -r '.[].id' ../index | while read -r id; do "$bin" graph "$id"; done > ../cli
-    jq -cn --slurpfile pages ../index '
-        ($pages[0]+[{id:"fold-none"}])|to_entries[]|
+    jq -cn --slurpfile pages ../index --arg tag "$tag" '
+        ($pages[0]+[{id:($tag+"-none")}])|to_entries[]|
         {jsonrpc:"2.0",id:(.key+1),method:"tools/call",params:{name:"graph",arguments:{node:.value.id}}}' > ../calls
     cat ../hello ../calls | "$bin" mcp > ../reply
     rc=0
-    "$bin" graph fold-none > ../failure || rc=$?
+    "$bin" graph "$tag-none" > ../failure || rc=$?
     test "$rc" = 2
 )
-jq -sce --slurpfile pages "$tmp/index" --slurpfile unknown "$tmp/failure" --slurpfile cli "$tmp/cli" \
+jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --slurpfile unknown "$tmp/failure" --slurpfile cli "$tmp/cli" \
     --rawfile calls "$tmp/calls" --rawfile reply "$tmp/reply" --rawfile stdout "$tmp/cli" '
     def size: utf8bytelength+1;
     ($pages[0]|map(.body)) as $data | ($pages[0]|map(.id)) as $keys |
-    ($keys|index("fold-speed")) as $i |
-    if ($keys|unique|length)!=($keys|length) or $data[0].next!=$keys[1:] or
-        $unknown[0]!={error:"unknown_node",next:["fold"]} or $cli!=$data or
+    ($keys|index($query)) as $i |
+    def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
+    (if $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
+        mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}} else {} end) as $group |
+    if $i==null or ($tag=="burst" and
+        (($data|map(select(.query==$query))|map(.cli_bytes))!=[($stdout|split("\n")|.[$i]|size)] or
+         $data[6].separate.cli_bytes!=$group.separate.cli_bytes or
+         $keys[1:4]!=["burst-fifo","burst-stdin","burst-wtn"])) or
+        $keys[0]!=$tag or ($keys|unique|length)!=($keys|length) or $data[0].next!=$keys[1:] or
+        $unknown[0]!={error:"unknown_node",next:[$tag]} or $cli!=$data or
         map(.id)!=[range(($data|length)+2)] or (.[1:-1]|any(.result.isError!=false)) or
         .[-1].result.isError!=true or (.[1:]|map(.result.content[0].text|fromjson))!=($data+$unknown)
     then error("graph") else {pages:($keys|length),query:$keys[$i],
         cli_bytes:($stdout|split("\n")|.[$i]|size),mcp_request_bytes:($calls|split("\n")|.[$i]|size),
-        mcp_reply_bytes:($reply|split("\n")|.[$i+1]|size),includes_handshake:false} end' "$tmp/reply"
+        mcp_reply_bytes:($reply|split("\n")|.[$i+1]|size),includes_handshake:false}+$group end' "$tmp/reply"

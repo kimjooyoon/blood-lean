@@ -1,0 +1,7 @@
+--- a/src/graph.blood
++++ b/src/graph.blood
+@@ -4,0 +5 @@
++    if key == "burst" || key.starts_with("burst-") { return burst_node(key) }
+@@ -6 +7 @@
+-        "root" => r#"{"v":1,"entry":"graph","edges":{"goal":["target","semantics"],"check":["arith","plan","emit"],"release":["verify","pack","replay","deps","compare","defeq","transfers"],"agent":["mcp","status","limits","agent-bench","fold"],"build":["tools","tests","wtn","bench","kernel-bench","distribution"],"basis":["implementation","code","research","license"]}}"#,
++        "root" => r#"{"v":1,"entry":"graph","edges":{"goal":["target","semantics"],"check":["arith","plan","emit"],"release":["verify","pack","replay","deps","compare","defeq","transfers"],"agent":["mcp","status","limits","agent-bench","fold","burst"],"build":["tools","tests","wtn","bench","kernel-bench","distribution"],"basis":["implementation","code","research","license"]}}"#,

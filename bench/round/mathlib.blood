@@ -16,11 +16,12 @@ struct LibraryRun {
     baseline: str,
     candidate: str,
     order: Vec<str> = [],
+    peak_footprint: Option<Vec<u64>> = .None,
     before: MacSamples = MacSamples { checker:"redex" },
     after: MacSamples = MacSamples { checker:"fold" },
 }
 
-priv fn library_sample(mut samples: MacSamples)
+priv fn library_sample(mut samples: MacSamples) -> u64
     needs { std.sys.Process } fails { std.sys.IoError, Failure } {
     let cmd = std.sys.command("/bin/bash")
     cmd.args = ["bench/fold/mathlib.sh",samples.checker.clone()]
@@ -33,26 +34,40 @@ priv fn library_sample(mut samples: MacSamples)
     samples.exit.push(0)
     samples.instructions.push(read_counter(run.stderr," instructions retired")?)
     samples.max_rss.push(read_counter(run.stderr," maximum resident set size")?)
+    read_counter(run.stderr," peak memory footprint")?
 }
 
-priv fn library_trial() -> str
+priv fn library_profiles(feed: str) -> (str, str) fails { Failure } {
+    if feed == "fifo" { return ("pipe","burst") }
+    if feed == "stdin" { return ("pipe-stdin","burst-stdin") }
+    ensure(feed == "fold", "mathlib_feed")?
+    ("redex","fold")
+}
+
+priv fn library_trial(feed: str = "fold") -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
     ensure(invoke("uname",["-sm"],0)?.trim()=="Darwin arm64","platform")?
     let archive = file_key(LIBRARY_ARCHIVE)?
     let digest = invoke("/bin/bash",["bench/fold/mathlib.sh","digest"],0)?.trim()
     ensure(digest==LIBRARY_INPUT,"mathlib_export")?
+    let (a,b) = library_profiles(feed)?
+    let old = if feed == "fold" { ".build/redex/arena" } else { ".build/pipe/arena" }
+    let new = if feed == "fold" { ".build/fold/arena" } else { ".build/burst/arena" }
     let record = LibraryRun { archive, sha256:move digest,
+        before:MacSamples { checker:a.clone() },after:MacSamples { checker:b.clone() },
         cpu:invoke("sysctl",["-n","machdep.cpu.brand_string"],0)?.trim(),
         os:invoke("sw_vers",["-productVersion"],0)?.trim(),
         compiler:invoke(".tools/blood/blood",["--version"],0)?.trim(),
-        baseline:file_key(".build/redex/arena")?,candidate:file_key(".build/fold/arena")? }
+        baseline:file_key(old)?,candidate:file_key(new)? }
     ensure(record.baseline!=record.candidate,"mathlib_same_binary")?
-    for side in ["redex","fold","fold","redex"] {
+    let footprint = Vec.new<u64>()
+    for side in [a.clone(),b.clone(),b.clone(),a.clone()] {
         record.order.push(side.clone())
-        if side=="redex" { library_sample(mut record.before)? } else { library_sample(mut record.after)? }
+        footprint.push(if side==a { library_sample(mut record.before)? } else { library_sample(mut record.after)? })
     }
-    ensure(record.archive==file_key(LIBRARY_ARCHIVE)? && record.baseline==file_key(".build/redex/arena")? &&
-        record.candidate==file_key(".build/fold/arena")?,"mathlib_changed")?
+    if feed != "fold" { record.peak_footprint = .Some(move footprint) }
+    ensure(record.archive==file_key(LIBRARY_ARCHIVE)? && record.baseline==file_key(old)? &&
+        record.candidate==file_key(new)?,"mathlib_changed")?
     "${std.json.encode(record)}\n"
 }
 
@@ -69,15 +84,20 @@ struct LibrarySummary {
     peak_after_over_before: f64,
 }
 
-priv fn library_summary(file: str) -> str needs { std.sys.Fs }
+priv fn library_summary(file: str, feed: str = "fold") -> str needs { std.sys.Fs }
     fails { std.sys.IoError, std.json.Bad, Failure } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow(file,8192)?
+    let (a,b) = library_profiles(feed)?
     let r = std.json.decode<LibraryRun>(std.text.from_utf8_lossy(bytes.view_of()))?
     ensure(r.v==1 && !r.official && r.stream && r.sha256==LIBRARY_INPUT &&
         round_sha(r.archive) && round_sha(r.baseline) && round_sha(r.candidate) && r.baseline!=r.candidate &&
         !r.cpu.is_empty() && !r.os.is_empty() && !r.compiler.is_empty() &&
-        r.order.len()==4 && r.order[0]=="redex" && r.order[1]=="fold" && r.order[2]=="fold" && r.order[3]=="redex" &&
-        r.before.checker=="redex" && r.after.checker=="fold","mathlib_scope")?
+        r.order.len()==4 && r.order[0]==a && r.order[1]==b && r.order[2]==b && r.order[3]==a &&
+        r.before.checker==a && r.after.checker==b,"mathlib_scope")?
+    if r.peak_footprint is .Some(peak) {
+        ensure(peak.len()==4, "mathlib_memory")?
+        for x in peak { ensure(x>0 && x<=68_719_476_736, "mathlib_memory")? }
+    } else { ensure(feed=="fold", "mathlib_memory")? }
     let wall: Vec<u64> = []
     let ticks: Vec<u64> = []
     let peak: Vec<u64> = []

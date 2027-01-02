@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 profile=${1:-agent}
-case "$profile" in agent|stream|admission|quotient|redex|fold|pipe) ;; *) exit 2 ;; esac
+case "$profile" in agent|stream|admission|quotient|redex|fold|pipe|burst) ;; *) exit 2 ;; esac
 bin=.build/$profile/blood-lean
 tmp=$(mktemp -d ".build/$profile/wire.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT

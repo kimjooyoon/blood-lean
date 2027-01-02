@@ -1,0 +1,62 @@
+--- a/src/read.blood
++++ b/src/read.blood
+@@ -3 +3 @@
+-priv fn read_ahead(fd: std.os.Fd, size: u64, block: u64) -> leaner.Env
++priv fn read_ahead(fd: std.os.Fd, size: u64, capacity: u64) -> leaner.Env
+@@ -4,0 +5 @@
++    let block = if size == 0 { std.num.min(capacity, 1_048_576) } else { capacity }
+@@ -9 +10 @@
+-    let n = std.sys.Fs.read_some_max(fd, mut chunk, block)?
++    let n = fill_chunk(fd, mut chunk, block, block)?
+@@ -10,0 +12,4 @@
++        if n < block {
++            parser.feed_chunk(chunk.view_of())?
++            break
++        }
+@@ -15 +20 @@
+-                        std.Result.Ok<u64, std.sys.IoError>(std.sys.Fs.read_some_max(fd, mut buf, block)?)
++                        std.Result.Ok<u64, std.sys.IoError>(fill_chunk(fd, mut buf, block, block)?)
+--- a/src/arena.blood
++++ b/src/arena.blood
+@@ -4,2 +4,11 @@
+-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+-        blood_lean.arena_status(std.os.args())
++    provide { std.sys.Host, std.sys.Threads.Live, leaner.Pages } {
++        let args = std.os.args()
++        if args.len() == 2 && args[0] == "--serial" {
++            provide { std.tasks.Tasks.Deterministic } {
++                blood_lean.arena_status([args[1].clone()])
++            }
++        } else {
++            provide { std.tasks.PoolTasks } {
++                blood_lean.arena_status(args)
++            }
++        }
+--- a/src/lab.blood
++++ b/src/lab.blood
+@@ -4,2 +4,11 @@
+-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+-        blood_lean.experiments(std.os.args())
++    provide { std.sys.Host, std.sys.Threads.Live, leaner.Pages } {
++        let args = std.os.args()
++        if args.len() == 3 && args[0] == "--serial" && args[1] == "arena-env" {
++            provide { std.tasks.Tasks.Deterministic } {
++                blood_lean.experiments([args[1].clone(),args[2].clone()])
++            }
++        } else {
++            provide { std.tasks.PoolTasks } {
++                blood_lean.experiments(args)
++            }
++        }
+--- a/vendor/leaner/src/parser.blood
++++ b/vendor/leaner/src/parser.blood
+@@ -1025,0 +1026,4 @@
++    }
++    let held = env.base_exprs.cap()
++    if held < to && held >= 524_288 && held <= 33_554_432 {
++        env.base_exprs.reserve(held * 4 - env.base_exprs.len())
+@@ -1048 +1052,3 @@
+-    while sc.linked + more > copies_room(n) { n *= 2 }
++    while sc.linked + more > copies_room(n) {
++        n *= if n >= 262_144 && n <= 16_777_216 { 4 } else { 2 }
++    }

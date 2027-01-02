@@ -1,0 +1,42 @@
+namespace blood_lean
+
+priv fn split_check(file: str, data: [u8], block: u64, limit: u64) -> u64
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let buf = std.bytes.Bytes.with_capacity(block)
+    let offset = 0u64
+    let groups = 0u64
+    loop {
+        let n = fill_chunk(fd, mut buf, block, limit)?
+        ensure(n == buf.len() && n == std.num.min(data.len() - offset, block), "batch_count")?
+        if n == 0 { break }
+        let row = buf.view_of()
+        for j in 0..n { ensure(row[j] == data[offset+j], "batch_order")? }
+        groups += 1
+        offset += n
+        buf.clear()
+    }
+    ensure(offset == data.len() && groups == (data.len() + block - 1) / block, "batch_total")?
+    groups
+}
+
+pub fn audit_burst(files: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure } {
+    let stream = audit_stream(files)?
+    let groups = 0u64
+    let trials = 0u64
+    for file in files {
+        let raw = std.sys.Fs.read(file)?
+        let n = raw.len()
+        ensure(n > 1, "batch_fixture")?
+        for block in [1u64, 17, 64, 257, n-1, n, n+1, 1_048_576] {
+            for limit in [1u64, 7, 31, 1024, 1_048_576] {
+                groups += split_check(file, raw.view_of(), block, limit)?
+                trials += 1
+            }
+        }
+    }
+    "{\"stream\":$stream,\"splits\":$trials,\"groups\":$groups}"
+}

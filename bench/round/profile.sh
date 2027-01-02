@@ -21,7 +21,11 @@ build() {
     "$kit" build blood_lean.arena.main --release --opt 3 --lto full --offline "$@"
 }
 build --pgo generate="$PWD/$stage/raw" -o "$stage/train"
-LLVM_PROFILE_FILE="$PWD/$stage/raw/kernel.profraw" "$stage/train" "$gold"
+if test "${4:-}" = burst; then
+    (cd "$stage" && env -i LLVM_PROFILE_FILE=raw/kernel.profraw ./train --serial Golden.ndjson)
+else
+    LLVM_PROFILE_FILE="$PWD/$stage/raw/kernel.profraw" "$stage/train" "$gold"
+fi
 "$profdata" merge -o "$stage/kernel.profdata" "$stage/raw/kernel.profraw"
 build --pgo use="$PWD/$stage/kernel.profdata" -o "$stage/kernel" >"$stage/log" 2>&1 || { cat "$stage/log" >&2; exit 1; }
 cat "$stage/log" >&2
