@@ -6,6 +6,7 @@ case "$profile" in
     pipe) tag=fold; query=fold-speed ;;
     burst) tag=burst; query=burst-speed ;;
     nested) tag=nested; query=nested-speed ;;
+    apart) tag=apart; query=apart-speed ;;
     *) exit 2 ;;
 esac
 bin=$PWD/.build/$profile/blood-lean

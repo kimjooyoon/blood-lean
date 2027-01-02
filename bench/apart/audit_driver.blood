@@ -1,0 +1,41 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct VerdictPair {
+    path: str,
+    primary: str,
+    reference: str,
+}
+
+fn apart_result(path: str, reference: bool) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError } {
+    try {
+        let env = read_env(path)?
+        let cfg = policy(worker_count(env))
+        cfg.permit_all_axioms = true
+        cfg.substitution_only = reference
+        let _ = leaner.validate_all(move env,move cfg)?
+        "accept"
+    } catch {
+        leaner.KernelError { kind, .. } => move kind,
+        err => { fail err },
+    }
+}
+
+pub fn audit_apart(files: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError } {
+    if files.is_empty() { return 2 }
+    for path in files {
+        let primary = apart_result(path,false)?
+        let reference = ""
+        if primary == "NumeralClash" || primary == "NeutralClash" {
+            reference = apart_result(path,true)?
+            if reference != "TypeMismatch" {
+                std.sys.Stdio.eprintln("$path $primary $reference")
+                return 1
+            }
+        }
+        let pair = VerdictPair { path:path.clone(), primary:move primary, reference:move reference }
+        std.sys.Stdio.write_out("${std.json.encode(pair)}\n")?
+    }
+    0
+}

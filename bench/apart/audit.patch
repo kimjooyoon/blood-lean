@@ -1,0 +1,19 @@
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -3,0 +4 @@
++    pub substitution_only: bool = false,
+@@ -169 +170 @@
+-fn hc_accepts(mut hc: Hc, env: Env, decl: DeclEntry, max_allowed: u32) -> bool fails { KernelError } {
++fn hc_accepts(mut hc: Hc, env: Env, decl: DeclEntry, max_allowed: u32, reference: bool) -> bool fails { KernelError } {
+@@ -174 +175 @@
+-    if !use { return false }
++    if !use || reference { return false }
+@@ -177 +178 @@
+-    if definite_clash(code) { fail KernelError.make("TypeMismatch", "value type is not definitionally equal to declared type") }
++    if definite_clash(code) { fail KernelError.make(if code == HC_NUMERAL_CLASH { "NumeralClash" } else { "NeutralClash" }, "verified") }
+@@ -211 +212 @@
+-    if !tried && hc_accepts(mut hc, env, decl, max_allowed)? { return }
++    if !tried && hc_accepts(mut hc, env, decl, max_allowed, cfg.substitution_only)? { return }
+@@ -282 +283 @@
+-        if !first || !hc_accepts(mut hc, env, decl, decl.block_order - 1)? {
++        if !first || !hc_accepts(mut hc, env, decl, decl.block_order - 1, cfg.substitution_only)? {

@@ -1,0 +1,130 @@
+namespace leaner
+
+const HC_NUMERAL_CLASH: u8 = 53
+const HC_NEUTRAL_CLASH: u8 = 54
+
+@inline(always)
+fn definite_clash(code: u8) -> bool {
+    code == HC_NUMERAL_CLASH || code == HC_NEUTRAL_CLASH
+}
+
+fn Hc.bound_local(h: Hc, local: VNode) -> bool {
+    for i in 0..h.scope_len {
+        if h.scope[i] == local.b && h.scope_ids[i] == local.a { return true }
+    }
+    false
+}
+
+@inline(never)
+fn Hc.data_head(mut h: Hc, env: Env, t: u32) -> u32 fails { HcStop } {
+    let n = h.nodes[node_index(t.to_u64())]
+    let hd = h.head_of(n)
+    if hd.tag != V_CONST { return HC_NO }
+    let d = env.decls[h.node_decl(hd)?.to_u64()]
+    if d.kind != DECL_IND { return HC_NO }
+    let info = env.ind_infos[d.aux_idx.to_u64()]
+    if info.is_impredicative || info.num_indices != 0 || n.args() != info.num_params { return HC_NO }
+    let tt = h.type_of(env,t)?
+    let level = h.as_sort(env,tt)?
+    if !h.ls.is_nonzero(env,level) { return HC_NO }
+    hd.a
+}
+
+@inline(never)
+fn Hc.neutral_path(mut h: Hc, env: Env, start: u32) -> bool fails { HcStop } {
+    let v = start
+    for step in 0..4096u64 {
+        let n = h.nodes[node_index(v.to_u64())]
+        let hd = h.head_of(n)
+        if n.tag == V_LOCAL {
+            if !h.bound_local(n) { return false }
+            let t = h.whnf(env,n.b)?
+            let name = h.data_head(env,t)?
+            if name == HC_NO { return false }
+            let ind = env.decls[h.decl_id(env,name)?.to_u64()]
+            return env.ind_infos[ind.aux_idx.to_u64()].ctors_len > 1
+        }
+        let next = 0u32
+        if hd.tag == V_PROJ {
+            let ind = env.decls[h.decl_id(env,hd.a)?.to_u64()]
+            if ind.kind != DECL_IND { return false }
+            let info = env.ind_infos[ind.aux_idx.to_u64()]
+            if !info.has_projections || info.is_impredicative { return false }
+            next = hd.c
+        } else if n.tag == V_APP && hd.tag == V_CONST {
+            let d = env.decls[h.node_decl(hd)?.to_u64()]
+            if d.kind != DECL_REC { return false }
+            let r = env.rec_infos[d.aux_idx.to_u64()]
+            let k = r.num_params + r.num_motives + r.num_minors
+            if r.k || r.rules_len < 2 || r.num_indices != 0 || k >= n.c { return false }
+            next = h.args[(n.b + k).to_u64()]
+        } else { return false }
+        h.step_on()?
+        v = h.whnf(env,next)?
+    }
+    false
+}
+
+@inline(never)
+fn Hc.clashing_data(mut h: Hc, env: Env, left: u32, right: u32) -> u8 fails { HcStop } {
+    let x = left
+    let y = right
+    for step in 0..64u64 {
+        h.step_on()?
+        let a = h.whnf(env,x)?
+        let b = h.whnf(env,y)?
+        if a == b { return 0 }
+        let ta = h.type_of(env,a)?
+        let tb = h.type_of(env,b)?
+        let t = h.whnf(env,ta)?
+        if t != h.whnf(env,tb)? { return 0 }
+        let name = h.data_head(env,t)?
+        if name == HC_NO { return 0 }
+        let u = h.nodes[node_index(a.to_u64())]
+        let v = h.nodes[node_index(b.to_u64())]
+        if u.tag == V_NAT && v.tag == V_NAT {
+            if u.c == 0 && v.c == 0 && (u.a != v.a || u.b != v.b) { return HC_NUMERAL_CLASH }
+            return 0
+        }
+        let f = h.head_of(u)
+        let g = h.head_of(v)
+        if (f.tag == V_PROJ && g.tag == V_CONST) || (g.tag == V_PROJ && f.tag == V_CONST) {
+            let ind = env.decls[h.decl_id(env,name)?.to_u64()]
+            let info = env.ind_infos[ind.aux_idx.to_u64()]
+            if info.ctors_len <= 1 || info.has_eta { return 0 }
+            if h.neutral_path(env,a)? && h.neutral_path(env,b)? { return HC_NEUTRAL_CLASH }
+            return 0
+        }
+        if u.tag != V_APP || v.tag != V_APP || f.tag != V_CONST || u.a != v.a || u.c != v.c { return 0 }
+        let d = env.decls[h.node_decl(f)?.to_u64()]
+        if d.kind != DECL_CTOR { return 0 }
+        let c = env.ctor_infos[d.aux_idx.to_u64()]
+        if name != c.induct || u.c != c.num_params + c.num_fields { return 0 }
+        let i = 0u32
+        while i < u.c && h.args[(u.b+i).to_u64()] == h.args[(v.b+i).to_u64()] { i+=1 }
+        if i < c.num_params || i == u.c { return 0 }
+        x = h.args[(u.b+i).to_u64()]
+        y = h.args[(v.b+i).to_u64()]
+    }
+    0
+}
+
+@inline(never)
+fn Hc.family_clash(mut h: Hc, env: Env, left: u32, right: u32) -> u8 fails { HcStop } {
+    if h.window.on { return 0 }
+    let x = h.nodes[node_index(left.to_u64())]
+    let y = h.nodes[node_index(right.to_u64())]
+    if x.tag != V_APP || y.tag != V_APP || x.a != y.a || x.c != y.c { return 0 }
+    let f = h.nodes[node_index(x.a.to_u64())]
+    if f.tag != V_CONST { return 0 }
+    let d = env.decls[h.node_decl(f)?.to_u64()]
+    if d.kind != DECL_IND { return 0 }
+    let info = env.ind_infos[d.aux_idx.to_u64()]
+    if x.c != info.num_params + info.num_indices { return 0 }
+    for i in 0..x.c {
+        let a = h.args[(x.b+i).to_u64()]
+        let b = h.args[(y.b+i).to_u64()]
+        if a != b { return h.clashing_data(env,a,b)? }
+    }
+    0
+}

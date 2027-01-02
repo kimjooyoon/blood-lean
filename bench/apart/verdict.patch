@@ -1,0 +1,55 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -5715 +5715 @@
+-fn Hc.check(mut h: Hc, env: Env, e: u32, fr: u64, t0: u32) fails { HcStop } {
++fn Hc.check(mut h: Hc, env: Env, e: u32, fr: u64, t0: u32, root: bool = false) fails { HcStop } {
+@@ -5723 +5723,7 @@
+-        if t != t0 && !h.eq_ty(env, t, t0)? { fail HcStop { code: 22 } }
++        if t != t0 && !h.eq_ty(env, t, t0)? {
++            if root {
++                let clash = h.family_clash(env,t,t0)?
++                if definite_clash(clash) { fail HcStop { code: clash } }
++            }
++            fail HcStop { code: 22 }
++        }
+@@ -7059 +7065 @@
+-        h.check(env, value_id, fr, ty)?
++        h.check(env, value_id, fr, ty, true)?
+@@ -7075,0 +7082,4 @@
++    h.verdict(env,decl,max_order) == 0
++}
++
++fn Hc.verdict(mut h: Hc, env: Env, decl: DeclEntry, max_order: u32) -> u8 {
+@@ -7103,2 +7113,2 @@
+-    if code != 0 { h.gave_up += 1 }
+-    code == 0
++    if code != 0 && !definite_clash(code) { h.gave_up += 1 }
++    code
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -169 +169 @@
+-fn hc_accepts(mut hc: Hc, env: Env, decl: DeclEntry, max_allowed: u32) -> bool {
++fn hc_accepts(mut hc: Hc, env: Env, decl: DeclEntry, max_allowed: u32) -> bool fails { KernelError } {
+@@ -171 +171 @@
+-    !hc.off && env.indexed
++    let use = !hc.off && env.indexed
+@@ -174 +174,5 @@
+-        && (hc.second.accepts(max_allowed) || hc.check_decl(env, decl, max_allowed))
++    if !use { return false }
++    if hc.second.accepts(max_allowed) { return true }
++    let code = hc.verdict(env,decl,max_allowed)
++    if definite_clash(code) { fail KernelError.make("TypeMismatch", "value type is not definitionally equal to declared type") }
++    code == 0
+@@ -207 +211 @@
+-    if !tried && hc_accepts(mut hc, env, decl, max_allowed) { return }
++    if !tried && hc_accepts(mut hc, env, decl, max_allowed)? { return }
+@@ -277,4 +280,0 @@
+-    if first && hc_accepts(mut hc, env, decl, decl.block_order - 1) {
+-        pass_window(mut hc.window, mut tc.window)
+-        return
+-    }
+@@ -282 +282,3 @@
+-        check_single_decl_inner(mut tc, mut hc, env, decl, cfg, first)?
++        if !first || !hc_accepts(mut hc, env, decl, decl.block_order - 1)? {
++            check_single_decl_inner(mut tc, mut hc, env, decl, cfg, first)?
++        }

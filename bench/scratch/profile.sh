@@ -1,10 +1,10 @@
 case "$profile" in
-    scratch|rows|agent|stream|admission|quotient|redex|fold|pipe|burst|nested) ;;
+    scratch|rows|agent|stream|admission|quotient|redex|fold|pipe|burst|nested|apart) ;;
     *) exit 2 ;;
 esac
 out=.build/$profile
 src=bench/$profile
-case "$profile" in agent|stream|admission|quotient|redex|fold|pipe|burst|nested) src=agent ;; esac
+case "$profile" in agent|stream|admission|quotient|redex|fold|pipe|burst|nested|apart) src=agent ;; esac
 verify_hashes() {
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum -c --status "$1"
@@ -39,39 +39,46 @@ apply_kernel() {
         layer=$profile
         case "$profile" in
             quotient) change=table.patch ;;
-            redex|fold|pipe|burst|nested) layer=redex; change=contract.patch ;;
+            redex|fold|pipe|burst|nested|apart) layer=redex; change=contract.patch ;;
             *) return 2 ;;
         esac
         verify_hashes "bench/$layer/input.sha256"
         git apply --unidiff-zero --directory="$1" -p1 "bench/$layer/$change"
         pin=$PWD/bench/$layer/applied.sha256
         (cd "$1" && verify_hashes "$pin")
-        if test "$profile" = fold || test "$profile" = pipe || test "$profile" = burst || test "$profile" = nested; then
+        if test "$profile" = fold || test "$profile" = pipe || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart; then
             verify_hashes bench/fold/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/fold/congruence.patch
             cp bench/fold/fold.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/fold/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$profile" = pipe || test "$profile" = burst || test "$profile" = nested; then
+        if test "$profile" = pipe || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart; then
             verify_hashes bench/pipe/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/pipe/stat.patch
             cp bench/pipe/size.blood "$1/src/"
             pin=$PWD/bench/pipe/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$profile" = burst || test "$profile" = nested; then
+        if test "$profile" = burst || test "$profile" = nested || test "$profile" = apart; then
             verify_hashes bench/burst/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/burst/batch.patch
             cp bench/burst/fill.blood "$1/src/"
             pin=$PWD/bench/burst/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$profile" = nested; then
+        if test "$profile" = nested || test "$profile" = apart; then
             verify_hashes bench/nested/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/nested/cases.patch
             cp bench/nested/nested.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/nested/applied.sha256
+            (cd "$1" && verify_hashes "$pin")
+        fi
+        if test "$profile" = apart; then
+            verify_hashes bench/apart/input.sha256
+            git apply --unidiff-zero --directory="$1" -p1 bench/apart/verdict.patch
+            cp bench/apart/apart.blood "$1/vendor/leaner/src/"
+            pin=$PWD/bench/apart/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
     fi

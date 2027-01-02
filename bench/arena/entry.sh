@@ -4,11 +4,11 @@ cd "$(dirname "$0")/../.."
 mode=${1:-pgo}
 case "$mode" in
     pgo) dir=round ;;
-    rows|agent|stream|admission|redex|fold|pipe|burst|nested) dir=$mode ;;
+    rows|agent|stream|admission|redex|fold|pipe|burst|nested|apart) dir=$mode ;;
     *) exit 2 ;;
 esac
 git diff --quiet HEAD --
-test -z "$(git ls-files --others --exclude-standard -- src scripts bench/arena bench/round bench/scratch bench/rows bench/packed bench/dispatch bench/stride bench/stream bench/admission bench/redex bench/fold bench/pipe bench/burst bench/nested agent)"
+test -z "$(git ls-files --others --exclude-standard -- src scripts bench/arena bench/round bench/scratch bench/rows bench/packed bench/dispatch bench/stride bench/stream bench/admission bench/redex bench/fold bench/pipe bench/burst bench/nested bench/apart agent)"
 rev=$(git rev-parse --verify HEAD)
 cat <<EOF
 description: |
