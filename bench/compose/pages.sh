@@ -99,6 +99,18 @@ jq -ec --slurpfile paired "$src/platform.json" '
     if $x.order!=$p["compose-speed"].body.order or $x.runs!=$p["compose-omit"].body.runs or
        $x.matched!=$p["compose-score"].body.matched then error("platform_scope")
     else . + [{id:"compose-platform",body:$x}] | .[0].body.next=map(.id)[1:] end' "$tmp/result" > "$tmp/index"
+jq -ec --slurpfile effect bench/prefilter/effect.json --slurpfile count bench/prefilter/counts.json --slurpfile base "$src/ci.json" '
+    $effect[0] as $x | $count[0] as $q |
+    ($q.rows | map(select(.name=="ite-taken-branch-bad")) | .[0]) as $t |
+    if $x.official or $x.matched!=51 or $x.order!=$q.order or $x.baseline!=$base[0].candidate or
+        $t.after.used!=$t.before.used or $t.after.verdict!="TypeMismatch" or $t.after.blocked!=0
+    then error("prefilter_scope") else
+    . + [{id:"compose-prefilter",body:{submitted:false,official:false,order:$x.order,mac:{matched:$x.matched,wall_x:$x.total.wall_x,
+      work_x:$x.total.work_x},target:{name:$t.name,verdict:$t.after.verdict,used:$t.after.used,
+      calls:[$t.before.calls,$t.after.calls],ns:$x.rejected_input.ns,instructions:$x.rejected_input.instructions},
+      argv:["make","-s","-f","bench/prefilter/Makefile","verify-prefilter"]}}] |
+    .[0].body.next=map(.id)[1:] end' "$tmp/index" > "$tmp/study"
+mv "$tmp/study" "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn compose_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

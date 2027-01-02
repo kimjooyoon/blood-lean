@@ -1,0 +1,20 @@
+--- a/vendor/leaner/src/compose.blood
++++ b/vendor/leaner/src/compose.blood
+@@ -30,2 +30,3 @@
+     }
++    let eligible = false
+     for j in 0..r.rules_len {
+@@ -50,5 +51,12 @@
+         }
+-        if (env.base_exprs[expr_index(body.to_u64())].info & FV_OVER) != 0 { return }
++        let arm = env.base_exprs[expr_index(body.to_u64())]
++        if (arm.info & FV_OVER) != 0 { return }
++        let head = arm
++        if arm.tag == EXPR_APP && (arm.flags >> 4) != 0 && (arm.flags & FLAG_CONST_HEAD) == 0 {
++            head = env.base_exprs[expr_index(arm.c.to_u64())]
++        }
++        if head.tag == EXPR_BVAR && head.a.to_u64() >= nf.to_u64() + count { eligible = true }
+         h.arms.push(body)
+     }
++    if !eligible { return }
+     h.branches.post[d.to_u64() & 7] = PostFn { decl: d, k, major: x.a, rec_info: f.rec_info, off: off.to_u32(), tail: count.to_u32() }

@@ -1,0 +1,26 @@
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,2 +3,5 @@
+ struct BranchMeter {
++    calls: u64 = 0,
++    used: u64 = 0,
++    blocked: u64 = 0,
+     post: [PostFn; 8] = [PostFn {}; 8],
+@@ -321,3 +324,6 @@
+     let argc = if app.tag == EXPR_APP { (app.flags >> 4).to_u64() } else { 0u64 }
+-    if app.tag == EXPR_APP && (argc == 0 || (app.flags & FLAG_CONST_HEAD) != 0) { return HC_NO }
++    if app.tag == EXPR_APP && (argc == 0 || (app.flags & FLAG_CONST_HEAD) != 0) {
++        if post != 0 { h.branches.blocked += 1 }
++        return HC_NO
++    }
+     let count = argc + extra
+--- a/vendor/leaner/src/compose.blood
++++ b/vendor/leaner/src/compose.blood
+@@ -59,2 +59,3 @@
+ fn Hc.post_arm(mut h: Hc, env: Env, e: u32, fr: u64, n: u64, p: PostFn) -> u32 fails { HcStop } {
++    h.branches.calls += 1
+     if p.k.to_u64() > n { return HC_NO }
+@@ -80,2 +81,3 @@
+     let out = h.apply_arm(env,fr,args,n,extra,body,mn,params,nf.to_u64()+count,0,count,0,true,false,p.off+1)?
++    if out != HC_NO { h.branches.used += 1 }
+     if out != HC_NO && h.branches.audit {

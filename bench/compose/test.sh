@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/compose
+case ${2:-compose} in
+    compose|prefilter) out=.build/${2:-compose} ;;
+    *) exit 2 ;;
+esac
 mode=${1:-full}
 tmp=$(mktemp -d "$out/cases.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT

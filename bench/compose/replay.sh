@@ -2,13 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export LC_ALL=C
-out=.build/compose
+case ${1:-compose} in
+    compose) out=.build/compose; tool=$out/lab-trial ;;
+    prefilter) out=.build/prefilter; tool=$out/smoke ;;
+    *) exit 2 ;;
+esac
 tmp=$(mktemp -d "$out/replay.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 for f in .build/arena-2027-01-01/good/perf/*.ndjson; do
     name=$(basename "$f" .ndjson)
     digest=$(shasum -a 256 "$f" | cut -d' ' -f1)
-    "$out/lab-trial" branches "$f" --serial > "$tmp/check"
+    "$tool" branches "$f" --serial > "$tmp/check"
     jq -ec --arg name "$name" --arg digest "$digest" '
       .shadow as $s |
       if .declarations>0 and $s.composed==$s.restored and $s.fired==$s.compared and

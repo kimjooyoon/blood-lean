@@ -1,0 +1,35 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct Attempts {
+    calls: u64 = 0,
+    used: u64 = 0,
+    blocked: u64 = 0,
+    at: u64 = 0,
+    verdict: str = "accept",
+}
+
+pub fn weights(env: Env, cfg: CheckConfig) -> Attempts
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let _ = validate_env(env,cfg,true)?
+    let engine = InOrder.new(env,cfg)?
+    defer { engine.hc[0].second.give_back() }
+    let result = Attempts {}
+    for i in 0..env.decls.len() {
+        try {
+            let next = engine.run(env,i,i+1,cfg)?
+            if next != i+1 { fail KernelError.make("ProbeCoverage","") }
+            result.at = next
+        } catch {
+            e => {
+                if e.kind != "TypeMismatch" { fail KernelError.make(e.kind,e.msg) }
+                result.verdict = e.kind.clone()
+                break
+            }
+        }
+    }
+    result.calls = engine.hc[0].branches.calls
+    result.used = engine.hc[0].branches.used
+    result.blocked = engine.hc[0].branches.blocked
+    result
+}
