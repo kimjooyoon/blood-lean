@@ -19,7 +19,11 @@ apply_kernel() {
     else
         verify_hashes "$src/stack.sha256"
         while read -r sum file; do
-            patch -s -f -F0 -d "$1/vendor/leaner" -p1 < "$file"
+            git apply --unidiff-zero --directory="$1/vendor/leaner" -p1 < "$file"
         done < "$src/stack.sha256"
+        if test "$profile" = agent; then
+            pin=$PWD/$src/applied.sha256
+            (cd "$1/vendor/leaner" && verify_hashes "$pin")
+        fi
     fi
 }

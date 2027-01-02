@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := agent
 TRIAL := agent
-TRIAL_DEPS := agent/stack.sha256 agent/kernel.patch agent/fusion.patch bench/packed/lanes.patch bench/dispatch/cycle.patch bench/stride/work.patch bench/rows/slots.patch
+TRIAL_DEPS := agent/stack.sha256 agent/applied.sha256 agent/kernel.patch agent/fusion.patch bench/packed/lanes.patch bench/dispatch/cycle.patch bench/stride/work.patch bench/rows/slots.patch
 include bench/scratch/Makefile
 
 AG_DEPS := $(SG_BASE) agent/build.sh agent/transfers.blood agent/wire.patch agent/wire.sha256
