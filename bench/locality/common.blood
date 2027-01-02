@@ -1,0 +1,23 @@
+namespace blood_lean
+
+priv fn plan_input(key: str) -> (str,u64,str)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let pins = std.json.decode<Vec<TransferPin>>(std.sys.Fs.read_text(SEMANTIC_PINS)?)?
+    for pin in pins {
+        if pin.module != key { continue }
+        let local = key == "Chain" || key == "Budget"
+        let file = if local { "$STORE/$key.ndjson" } else { ".build/$key/kernel.ndjson" }
+        ensure(file_key(file)? == pin.export_sha256,"locality_input")?
+        return (move file,pin.roots,pin.export_sha256.clone())
+    }
+    fail Failure { label:"locality_key" }
+}
+
+priv fn plan_roots(snap: Snapshot, key: str, n: u64) -> Vec<str>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let roots = if key == "Chain" || key == "Budget" { scope_roots(snap,snap,key)? } else {
+        std.json.Cursor.new(std.sys.Fs.read_text(".build/$key/index.json")?).field("roots")?.decode<Vec<str>>()?
+    }
+    ensure(roots.len()==n && attest(snap,roots).status=="verified","locality_roots")?
+    move roots
+}

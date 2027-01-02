@@ -40,7 +40,8 @@
         "phases",
         "stream",
         "projection",
-        "public"
+        "public",
+        "locality"
       ],
       "summary": "agent-delta"
     },
@@ -68,7 +69,8 @@
       "next": [
         "process",
         "checks",
-        "pool"
+        "pool",
+        "locality"
       ]
     },
     "arena": {
@@ -573,6 +575,34 @@
         "transfers",
         "batch",
         "projection"
+      ]
+    },
+    "locality": {
+      "entry": [
+        "make",
+        "-s",
+        "-f",
+        "bench/locality/Makefile",
+        "locality-node"
+      ],
+      "graph": "../bench/locality/graph.json",
+      "official": false,
+      "profile": "stream",
+      "keys": [
+        "wtn",
+        "pooled",
+        "public",
+        "total",
+        "all",
+        "<module>",
+        "peak/<module>",
+        "changes/<module>",
+        "plan/<module>",
+        "graph/<key>"
+      ],
+      "check": [
+        "verify-locality",
+        "locality-check"
       ]
     }
   }

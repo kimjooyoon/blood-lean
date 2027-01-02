@@ -1,0 +1,54 @@
+namespace leaner
+
+fn cut_ranges(cuts: Vec<u64>, total: u64, workers: u64) -> Vec<WorkRange> fails { KernelError } {
+    if workers < 2 || workers > 16 || cuts.len() != workers+1 || cuts[0] != 0 || cuts[workers] != total {
+        fail KernelError.make("CutShape","")
+    }
+    let ranges = Vec.with_capacity<WorkRange>(workers)
+    for k in 0..workers {
+        if cuts[k] >= cuts[k+1] || cuts[k+1] > total {
+            fail KernelError.make("CutRange","")
+        }
+        ranges.push(WorkRange.create(cuts[k],cuts[k+1]))
+    }
+    move ranges
+}
+
+pub fn audit_cuts(env: Env, cfg: CheckConfig, cuts: Vec<u64>) -> u64
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let live = traced_cuts(env,cfg,cuts)?
+    let invalid = 0u64
+    for i in 0..cuts.len() {
+        let changed = cuts.clone()
+        changed[i] = if i == 0 { 1 } else { cuts[i-1] }
+        let caught = try {
+            let _ = cut_ranges(changed,env.decls.len(),cfg.num_threads)?
+            false
+        } catch { e => e.kind == "CutShape" || e.kind == "CutRange" }
+        if !caught { fail KernelError.make("CutMutation","") }
+        invalid += 1
+    }
+    let bad: Vec<Vec<u64>> = [[],[0],[0,1],[0,1,2,3,4,5,6,7,std.u64.MAX,env.decls.len()],[0,1,2,3,4,5,6,std.u64.MAX,env.decls.len()]]
+    for changed in bad {
+        let caught = try {
+            let _ = cut_ranges(changed,env.decls.len(),cfg.num_threads)?
+            false
+        } catch { e => e.kind == "CutShape" || e.kind == "CutRange" }
+        if !caught { fail KernelError.make("CutMutation","") }
+        invalid += 1
+    }
+    if live != env.decls.len() { fail KernelError.make("CutCoverage","") }
+    invalid
+}
+
+fn traced_cuts(env: Env, cfg: CheckConfig, cuts: Vec<u64>) -> u64
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let config = CheckConfig.default()
+    config.num_threads = cfg.num_threads
+    config.permitted_axioms = cfg.permitted_axioms.clone()
+    config.work_cuts = cuts.clone()
+    let run = time_workers(env,move config)?
+    let n = 0u64
+    for lane in run.lanes { n += lane.decls }
+    n
+}

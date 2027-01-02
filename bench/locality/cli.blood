@@ -1,0 +1,44 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct LocalReport {
+    module: str,
+    export_sha256: str,
+    roots: u64,
+    decls: u64,
+    exprs: u64,
+    plan: leaner.Locality,
+}
+
+pub fn locality_cli(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    ensure(args.len()==1 || args.len()==2,"locality_args")?
+    let key = args[0]
+    if key == "audit" && args.len()==1 {
+        let n = leaner.audit_partitions()?
+        return "{\"partitions\":$n}"
+    }
+    let (file,n,digest) = plan_input(key)?
+    let snap = open_snapshot(file)?
+    let _ = plan_roots(snap,key,n)?
+    let emit = args.len()==2 && args[1]=="rows"
+    if args.len()==2 && (args[1]=="reads" || args[1]=="peak") {
+        let result = leaner.current_reads(snap.env,policy(8),args[1]=="peak")?
+        ensure(file_key(file)? == digest,"locality_drift")?
+        return move result
+    }
+    if args.len()==2 && !emit {
+        let target = std.num.parse_u64(args[1]) ?? std.u64.MAX
+        ensure(target < snap.count,"locality_id")?
+        let row = leaner.locality_row(snap.env,policy(8),target)?
+        ensure(file_key(file)? == digest,"locality_drift")?
+        return std.json.encode(row)
+    }
+    let trace = std.bytes.Bytes.new()
+    let plan = leaner.locality(snap.env,policy(8),emit,mut trace)?
+    ensure(file_key(file)? == digest,"locality_drift")?
+    if emit { return trace.to_str()? }
+    return std.json.encode(LocalReport { module:key.clone(),export_sha256:digest.clone(),
+        roots:n,decls:snap.count,exprs:snap.env.base_exprs.len(),plan:move plan })
+}

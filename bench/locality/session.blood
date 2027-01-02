@@ -1,0 +1,104 @@
+namespace blood_lean
+
+struct LocalSession {
+    scope: str,
+    data: Vec<leaner.WorkChange>,
+}
+
+priv fn load_local(key: str) -> LocalSession
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    let (file,n,digest) = plan_input(key)?
+    let snap = open_snapshot(file)?
+    let _ = plan_roots(snap,key,n)?
+    let bytes = std.bytes.Bytes.new()
+    let plan = leaner.locality(snap.env,policy(8),false,mut bytes,true)?
+    ensure(plan.row.len()==snap.count && file_key(file)? == digest,"locality_drift")?
+    let scope = "{\"module\":${std.json.encode(key)},\"roots\":$n,\"decls\":${snap.count},\"export_sha256\":\"$digest\",\"digest\":\"${plan.digest}\"}"
+    LocalSession { scope:move scope,data:move plan.row }
+}
+
+pub fn locality_mcp(key: str)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    let db = load_local(key)?
+    stdio(.None,.None,PairBatch {},.Some(move db))?
+}
+
+priv fn local_tools() -> str {
+    r#"{"tools":[{"name":"work","inputSchema":{"type":"object","properties":{"op":{"type":"string","enum":["peak","values","at"],"default":"peak"},"metric":{"type":"string","enum":["reads","misses","occupied","far","nodes","eval","whnf","infer","defeq","const_types","binders","fallback"],"default":"reads"},"pass":{"type":"string","enum":["current","serial","balanced"],"default":"current"},"id":{"type":"integer","minimum":0}},"additionalProperties":false}},{"name":"scope","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}]}"#
+}
+
+priv fn work_counter(x: leaner.DeclWork, field: u64) -> u64 {
+    match field {
+        0 => x.reads,
+        1 => x.misses,
+        2 => x.occupied,
+        3 => x.far,
+        4 => x.nodes,
+        5 => x.eval,
+        6 => x.whnf,
+        7 => x.infer,
+        8 => x.defeq,
+        9 => x.const_types,
+        10 => x.binders,
+        11 => x.fallback,
+        _ => std.u64.MAX,
+    }
+}
+
+priv fn work_value(row: leaner.WorkChange, lane: u64, field: u64) -> u64 {
+    if lane==0 { return work_counter(row.current,field) }
+    if lane==1 { return work_counter(row.serial,field) }
+    work_counter(row.balanced,field)
+}
+
+priv fn local_call(id: str, params: std.json.Cursor, db: LocalSession) -> str fails { std.json.Bad } {
+    let name = params.field("name")?.as_str()?
+    let args = params.get_field("arguments")? ?? std.json.Cursor.new("{}")
+    if args.kind()? != .Object { return rpc_error(id,-32602,"arguments") }
+    if name=="scope" && valid_keys(args,[])? { return tool_result(id,db.scope,false) }
+    if name!="work" || !valid_keys(args,["op","metric","pass","id"])? { return rpc_error(id,-32602,"arguments") }
+    let op = args.str_or("op","peak")?
+    let metric = args.str_or("metric","reads")?
+    let field = match metric {
+        "reads" => 0u64,
+        "misses" => 1u64,
+        "occupied" => 2u64,
+        "far" => 3u64,
+        "nodes" => 4u64,
+        "eval" => 5u64,
+        "whnf" => 6u64,
+        "infer" => 7u64,
+        "defeq" => 8u64,
+        "const_types" => 9u64,
+        "binders" => 10u64,
+        "fallback" => 11u64,
+        _ => { return rpc_error(id,-32602,"metric") },
+    }
+    let lane = match args.str_or("pass","current")? {
+        "current" => 0u64,
+        "serial" => 1u64,
+        "balanced" => 2u64,
+        _ => { return rpc_error(id,-32602,"pass") },
+    }
+    let index = args.get_field("id")?
+    if (op=="at") != index.is_some() { return rpc_error(id,-32602,"id") }
+    let at = 0u64
+    let value = 0u64
+    if index is .Some(k) {
+        at = k.as_u64()?
+        if at >= db.data.len() { return rpc_error(id,-32602,"id") }
+        value = work_value(db.data[at],lane,field)
+    } else if op=="values" {
+        let out = Vec.with_capacity<u64>(db.data.len())
+        for row in db.data { out.push(work_value(row,lane,field)) }
+        return tool_result(id,std.json.encode(out),false)
+    } else if op=="peak" {
+        for row in db.data {
+            let x = work_value(row,lane,field)
+            if x > value { at = row.id; value = x }
+        }
+    } else { return rpc_error(id,-32602,"op") }
+    tool_result(id,"{\"id\":$at,\"$metric\":$value}",false)
+}

@@ -1,0 +1,83 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct LocalSamples {
+    module: str,
+    export_sha256: str,
+    plan_sha256: str,
+    decls: u64,
+    roots: u64,
+    interface: u64 = 0,
+    bad_cuts: u64,
+    bad_proofs: u64,
+    schedule: Vec<u64>,
+    load_ns: Vec<u64> = [],
+    kernel_ns: Vec<u64> = [],
+    roots_ns: Vec<u64> = [],
+    identity_ns: Vec<u64> = [],
+}
+
+priv fn reject_body(file: str, id: u64, cuts: Vec<u64>) -> bool
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError } {
+    let cfg = policy(8)
+    cfg.work_cuts = cuts.clone()
+    let env = read_env(file)?
+    env.decls[id].value_expr = env.decls[id].type_expr
+    try {
+        let _ = leaner.validate_all(move env,move cfg)?
+        false
+    } catch { e => e.kind == "TypeMismatch" }
+}
+
+pub fn timing_cli(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    ensure(args.len()==2,"locality_args")?
+    let key = args[0]
+    let (file,n,digest) = plan_input(key)?
+    let reference = open_snapshot(file)?
+    let roots = plan_roots(reference,key,n)?
+    let input = std.sys.Fs.read_text(args[1])?
+    let plan = std.json.Cursor.new(input)
+    ensure(plan.field("module")?.as_str()? == key && plan.field("export_sha256")?.as_str()? == digest &&
+           plan.field("decls")?.as_u64()? == reference.count && plan.field("roots")?.as_u64()? == n,"locality_plan")?
+    let schedule = plan.field("plan")?
+    let old = schedule.field("current")?.field("cuts")?.decode<Vec<u64>>()?
+    let cuts = schedule.field("balanced")?.field("cuts")?.decode<Vec<u64>>()?
+    let expected = leaner.division(reference.env,8)?
+    ensure(old == expected.boundaries,"locality_control")?
+    let bad = leaner.audit_cuts(reference.env,policy(8),cuts)?
+    ensure(bad == 14,"locality_controls")?
+    let .Some(id) = lookup(reference,roots[0]) else { fail Failure { label:"locality_theorem" } }
+    ensure(reject_body(file,id,[])? && reject_body(file,id,cuts)?,"locality_bad_body")?
+    let report = LocalSamples { module:key.clone(),export_sha256:digest.clone(),plan_sha256:hex32(std.crypto.sha256(input)),
+        decls:reference.count,roots:n,bad_cuts:bad,bad_proofs:2,schedule:cuts.clone() }
+    for i in 0u64..68 {
+        let cfg = policy(8)
+        if i%4 == 1 || i%4 == 2 { cfg.work_cuts = cuts.clone() }
+        let begin = std.perf.now_ns()
+        let env = read_env(file)?
+        let parsed = std.perf.now_ns()
+        let verified = leaner.validate_all(move env,move cfg)?
+        let checked = std.perf.now_ns()
+        ensure(!verified.deep && verified.stats.total_decls==reference.count,"locality_count")?
+        let snap = index_snapshot(move verified.env,move verified.stats)
+        let ok = attest(snap,roots)
+        let indexed = std.perf.now_ns()
+        ensure(ok.status=="verified","locality_attest")?
+        let comparison = compare_roots(reference,snap,roots)
+        let finish = std.perf.now_ns()
+        ensure(comparison.status=="verified" && comparison.checked > 0,"locality_identity")?
+        if i == 0 { report.interface = comparison.checked }
+        ensure(comparison.checked == report.interface,"locality_interface")?
+        if i >= 4 {
+            report.load_ns.push(parsed-begin)
+            report.kernel_ns.push(checked-parsed)
+            report.roots_ns.push(indexed-checked)
+            report.identity_ns.push(finish-indexed)
+        }
+    }
+    ensure(file_key(file)? == digest,"locality_drift")?
+    std.json.encode(report)
+}

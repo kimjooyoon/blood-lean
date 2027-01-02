@@ -1,0 +1,17 @@
+--- a/src/mcp.blood
++++ b/src/mcp.blood
+@@ -133 +133 @@
+-priv fn rpc(mut phase: u8, frame: [u8], snapshot: Option<Snapshot>, candidate: Option<Snapshot>, pairs: PairBatch = PairBatch {}) -> str fails { std.json.Bad } {
++priv fn rpc(mut phase: u8, frame: [u8], snapshot: Option<Snapshot>, candidate: Option<Snapshot>, pairs: PairBatch = PairBatch {}, local: Option<LocalSession> = .None) -> str fails { std.json.Bad } {
+@@ -161,0 +162 @@
++    if method == "tools/list" && local.is_some() { return result(id, local_tools()) }
+@@ -165 +166,2 @@
+-            tool_call(id, doc.field("params")?, snapshot, candidate, pairs)?
++            if local is .Some(db) { local_call(id,doc.field("params")?,db)? }
++            else { tool_call(id, doc.field("params")?, snapshot, candidate, pairs)? }
+@@ -171 +173 @@
+-priv fn stdio(snapshot: Option<Snapshot>, candidate: Option<Snapshot>, pairs: PairBatch = PairBatch {}) needs { std.sys.Stdio } fails { std.sys.IoError } {
++priv fn stdio(snapshot: Option<Snapshot>, candidate: Option<Snapshot>, pairs: PairBatch = PairBatch {}, local: Option<LocalSession> = .None) needs { std.sys.Stdio } fails { std.sys.IoError } {
+@@ -189 +191 @@
+-                    try { rpc(mut phase, frame, snapshot, candidate, pairs)? }
++                    try { rpc(mut phase, frame, snapshot, candidate, pairs, local)? }

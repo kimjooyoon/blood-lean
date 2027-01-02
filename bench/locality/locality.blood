@@ -1,0 +1,220 @@
+namespace leaner
+
+@derive(Copy,std.Json)
+pub struct DeclWork {
+    pub reads: u64 = 0,
+    pub misses: u64 = 0,
+    pub occupied: u64 = 0,
+    pub far: u64 = 0,
+    pub nodes: u64 = 0,
+    pub eval: u64 = 0,
+    pub whnf: u64 = 0,
+    pub infer: u64 = 0,
+    pub defeq: u64 = 0,
+    pub const_types: u64 = 0,
+    pub binders: u64 = 0,
+    pub fallback: u64 = 0,
+}
+
+fn DeclWork.add(mut x: DeclWork, y: DeclWork) {
+    x.reads += y.reads
+    x.misses += y.misses
+    x.occupied += y.occupied
+    x.far += y.far
+    x.nodes += y.nodes
+    x.eval += y.eval
+    x.whnf += y.whnf
+    x.infer += y.infer
+    x.defeq += y.defeq
+    x.const_types += y.const_types
+    x.binders += y.binders
+    x.fallback += y.fallback
+}
+
+@derive(std.Json)
+pub struct LocalityPass {
+    pub cuts: Vec<u64>,
+    pub predicted: u64,
+    pub loads: Vec<u64> = [],
+    pub total: DeclWork = DeclWork {},
+    pub peak: u64 = 0,
+    pub peak_id: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct Locality {
+    pub serial: LocalityPass,
+    pub current: LocalityPass,
+    pub balanced: LocalityPass,
+    pub gains: Vec<WorkChange>,
+    pub losses: Vec<WorkChange>,
+    pub row: Vec<WorkChange> = [],
+    pub digest: str,
+}
+
+@derive(Copy,std.Json)
+pub struct WorkChange {
+    pub id: u64,
+    pub serial: DeclWork,
+    pub current: DeclWork,
+    pub balanced: DeclWork,
+}
+
+fn keep_change(mut top: Vec<WorkChange>, x: WorkChange, gains: bool) {
+    let a = x.current.reads
+    let b = x.balanced.reads
+    if a == b || (a > b) != gains { return }
+    let delta = if gains { a-b } else { b-a }
+    let at = top.len()
+    while at > 0 {
+        let y = top[at-1]
+        let prev = if gains { y.current.reads-y.balanced.reads } else { y.balanced.reads-y.current.reads }
+        if prev >= delta { break }
+        at -= 1
+    }
+    if at >= 3 { return }
+    if top.len() < 3 { top.push(x) }
+    let j = top.len()-1
+    while j > at { top[j] = top[j-1]; j -= 1 }
+    top[at] = x
+}
+
+fn locality_replay(env: Env, cfg: CheckConfig, cuts: Vec<u64>, target: u64 = std.u64.MAX) -> Vec<DeclWork>
+    needs { Pages } fails { KernelError } {
+    let full = target==std.u64.MAX
+    let count = if full { env.decls.len() } else { 1 }
+    let rows = Vec.with_capacity<DeclWork>(count)
+    if cuts.len()<2 || cuts[0]!=0 || cuts[cuts.len()-1]!=env.decls.len() {
+        fail KernelError.make("LocalityRange","")
+    }
+    for k in 1..cuts.len() {
+        if cuts[k-1]>=cuts[k] || cuts[k]>env.decls.len() { fail KernelError.make("LocalityRange","") }
+        if !full && (target < cuts[k-1] || target >= cuts[k]) { continue }
+        let tc = TypeChecker.new(env)
+        let hc = fast_engine(env,cfg,Hc2.off())
+        for j in cuts[k-1]..cuts[k] {
+            hc[0].meter = DeclWork {}
+            let before = hc[0].gave_up
+            check_single_decl(mut tc,mut hc[0],env,j.to_u32(),cfg)?
+            let x = hc[0].meter
+            x.fallback = hc[0].gave_up-before
+            if x.reads < x.misses || x.misses < x.occupied || x.reads < x.far {
+                fail KernelError.make("LocalityCounters","")
+            }
+            if full || j==target { rows.push(x) }
+            if j==target { break }
+        }
+    }
+    if rows.len() != count { fail KernelError.make("LocalityCount","") }
+    move rows
+}
+
+fn locality_pass(rows: Vec<DeclWork>, prefix: Vec<u64>, move cuts: Vec<u64>) -> LocalityPass fails { KernelError } {
+    let predicted = partition_cost(prefix,cuts)?
+    let out = LocalityPass { cuts:move cuts,predicted }
+    for k in 1..out.cuts.len() {
+        let load = 0u64
+        for j in out.cuts[k-1]..out.cuts[k] {
+            let x = rows[j]
+            out.total.add(x)
+            load += x.reads+1
+            if x.reads > out.peak {
+                out.peak = x.reads
+                out.peak_id = j
+            }
+        }
+        out.loads.push(load)
+    }
+    move out
+}
+
+fn locality_control(env: Env, cfg: CheckConfig) -> Vec<u64> fails { KernelError } {
+    let n = env.decls.len()
+    let workers = cfg.num_threads
+    if workers != 8 || n < workers || n > 65536 || !env.regions.list.is_empty() || env.bare_apps ||
+        !env.indexed || env.open_order != NONE_U32 || hc2_there(true) {
+        fail KernelError.make("LocalityLayout","")
+    }
+    let current: Vec<u64> = [0]
+    let ranges = work_ranges(env,0,n,workers)
+    for i in 0..workers {
+        if range_start(ranges[i]) != current[i] { fail KernelError.make("LocalityCuts","") }
+        current.push(ranges[i].end)
+    }
+    move current
+}
+
+pub fn current_reads(env: Env, cfg: CheckConfig, peak: bool) -> str
+    needs { Pages } fails { KernelError } {
+    let cuts = locality_control(env,cfg)?
+    let rows = locality_replay(env,cfg,cuts)?
+    let id = 0u64
+    let values = Vec.new<u64>()
+    for i in 0..rows.len() {
+        if rows[i].reads > rows[id].reads { id = i }
+        if !peak { values.push(rows[i].reads) }
+    }
+    if peak { return "{\"id\":$id,\"reads\":${rows[id].reads}}" }
+    std.json.encode(values)
+}
+
+fn profiled_cuts(first: Vec<DeclWork>, workers: u64) -> (Vec<u64>,Vec<u64>) fails { KernelError } {
+    let n = first.len()
+    let sums: Vec<u64> = [0]
+    let largest = 0u64
+    for i in 0..n {
+        if first[i].reads >= std.u64.MAX-sums[i] { fail KernelError.make("LocalityOverflow","") }
+        let cost = first[i].reads+1
+        sums.push(sums[i]+cost)
+        largest = std.num.max(largest,cost)
+    }
+    let balanced = check_partition(sums,workers,largest)?
+    (move sums,move balanced)
+}
+
+pub fn locality_row(env: Env, cfg: CheckConfig, target: u64) -> WorkChange
+    needs { Pages } fails { KernelError } {
+    let current = locality_control(env,cfg)?
+    if target >= env.decls.len() { fail KernelError.make("LocalityIndex","") }
+    let first = locality_replay(env,cfg,[0,env.decls.len()])?
+    let (_,balanced) = profiled_cuts(first,cfg.num_threads)?
+    let a = locality_replay(env,cfg,current,target)?
+    let b = locality_replay(env,cfg,balanced,target)?
+    WorkChange { id:target,serial:first[target],current:a[0],balanced:b[0] }
+}
+
+pub fn locality(env: Env, cfg: CheckConfig, emit: bool, mut trace: std.bytes.Bytes, retain: bool = false) -> Locality
+    needs { Pages } fails { KernelError } {
+    let current = locality_control(env,cfg)?
+    let n = env.decls.len()
+    let base: Vec<u64> = [0,n]
+    let first = locality_replay(env,cfg,base)?
+    let (sums,balanced) = profiled_cuts(first,cfg.num_threads)?
+    let old = locality_replay(env,cfg,current)?
+    let next = locality_replay(env,cfg,balanced)?
+    let gains = Vec.new<WorkChange>()
+    let losses = Vec.new<WorkChange>()
+    let row = Vec.new<WorkChange>()
+    let hash = std.crypto.Sha256.new()
+    for j in 0..n {
+        let x = WorkChange { id:j,serial:first[j],current:old[j],balanced:next[j] }
+        keep_change(mut gains,x,true)
+        keep_change(mut losses,x,false)
+        if retain { row.push(x) }
+        let encoded = std.json.encode(x)
+        if emit {
+            if j > 0 { trace.push_byte('\n') }
+            trace.push_str(encoded)
+        }
+        hash.update(encoded)
+        hash.update("\n")
+    }
+    let bytes = Vec.with_capacity<u8>(32)
+    for b in hash.finish() { bytes.push(b) }
+    let serial_pass = locality_pass(first,sums,move base)?
+    let current_pass = locality_pass(old,sums,move current)?
+    let balanced_pass = locality_pass(next,sums,move balanced)?
+    if balanced_pass.predicted > current_pass.predicted { fail KernelError.make("LocalityPlan","") }
+    Locality { serial:move serial_pass,current:move current_pass,balanced:move balanced_pass,
+               gains:move gains,losses:move losses,row:move row,digest:std.text.to_hex(bytes) }
+}

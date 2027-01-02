@@ -1,0 +1,17 @@
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -3,0 +4 @@
++    pub work_cuts: Vec<u64> = [],
+--- a/vendor/leaner/src/lanes.blood
++++ b/vendor/leaner/src/lanes.blood
+@@ -480 +480,7 @@
+-    if !can_prepare(env, n) { return check_env(env, cfg)? }
++    if !can_prepare(env, n) {
++        if !cfg.work_cuts.is_empty() { fail KernelError.make("CutLayout","") }
++        return check_env(env, cfg)?
++    }
++    let ranges = if cfg.work_cuts.is_empty() { work_ranges(env,0,total,n) } else {
++        cut_ranges(cfg.work_cuts,total,n)?
++    }
+@@ -486 +491,0 @@
+-    let ranges = work_ranges(env, 0, total, n)

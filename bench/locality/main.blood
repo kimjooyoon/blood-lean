@@ -1,0 +1,26 @@
+namespace blood_lean.locality
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        try {
+            let args = std.os.args()
+            if args.len()==2 && args[0]=="mcp" {
+                blood_lean.locality_mcp(args[1])?
+                return 0
+            }
+            let output = blood_lean.locality_cli(args)?
+            std.sys.Stdio.write_out("$output\n")?
+            return 0
+        } catch {
+            blood_lean.Failure { label } => {
+                let safe = label.starts_with("locality_")
+                std.sys.Stdio.eprintln(if safe { label } else { "locality_failed" })
+            },
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("json") },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("encoding") },
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("io"),
+            leaner.KernelError { kind, .. } => { std.sys.Stdio.eprintln(kind) },
+        }
+    }
+    1
+}

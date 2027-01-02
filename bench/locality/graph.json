@@ -1,0 +1,333 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/locality/Makefile",
+    "locality-node"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "stream",
+      "official": false,
+      "default_changed": false,
+      "scope": [
+        "golden",
+        "surface",
+        "step-tests",
+        "Chain",
+        "Budget"
+      ],
+      "keys": [
+        "wtn",
+        "pooled",
+        "public",
+        "total",
+        "all",
+        "<module>",
+        "peak/<module>",
+        "changes/<module>",
+        "plan/<module>",
+        "graph/<key>"
+      ],
+      "next": [
+        "measure",
+        "model",
+        "proof",
+        "counts",
+        "context",
+        "mcp",
+        "checks",
+        "sources"
+      ]
+    },
+    "measure": {
+      "binary": ".build/locality/race",
+      "samples": "samples.json",
+      "run": {
+        "public": "locality-public",
+        "full": "locality-run",
+        "read": "locality-report",
+        "args": [
+          "FILE",
+          "KEY"
+        ]
+      },
+      "build": [
+        "--release",
+        "--opt",
+        "3",
+        "--offline"
+      ],
+      "workers": 8,
+      "warmup": "ABBA",
+      "rounds": 16,
+      "order": "ABBA",
+      "A": "stream",
+      "B": "serial_minimax_cuts",
+      "included_ns": [
+        "validate_all",
+        "index_snapshot",
+        "attest"
+      ],
+      "excluded": [
+        "read_env",
+        "compare_roots",
+        "generate_cuts",
+        "startup",
+        "controls"
+      ],
+      "fresh_env": true,
+      "proof_cache": false,
+      "win": "B[i]<A[i]",
+      "pairs_per_module": 32,
+      "recheck_ns": "sum(module_median(kernel_ns+roots_ns))",
+      "ratio": "A/B",
+      "change_ppm": "round(1e6*(B/A-1))",
+      "identity_ns": "compare_roots",
+      "coverage": "time_workers",
+      "interface": "compare_roots.checked",
+      "pool": {
+        "scope": "wtn",
+        "runs": [
+          "samples.json",
+          "repeat.json"
+        ],
+        "key": "pooled",
+        "pairs_per_module": 64
+      }
+    },
+    "model": {
+      "file": "plans.json",
+      "binary": ".build/locality/meter",
+      "workers": 8,
+      "replay": "check_single_decl",
+      "parallel": false,
+      "engine_reset": "interval_start",
+      "capacity": "policy(8)",
+      "serial": "one_interval",
+      "current": "work_ranges",
+      "balanced": "minmax_cuts",
+      "steal": false,
+      "weight": "serial.reads+1",
+      "predicted": "max(sum(weight))",
+      "loads": "sum(replay.reads+1)",
+      "active_workers": "contiguous_nonempty",
+      "changes": [
+        "id",
+        "current.reads",
+        "balanced.reads"
+      ],
+      "gains": "top3(current.reads-balanced.reads)",
+      "losses": "top3(balanced.reads-current.reads)",
+      "digest": "sha256(WorkChange.ndjson)",
+      "timing": "measure"
+    },
+    "proof": {
+      "lean": "Partition.lean",
+      "blood": "partition.blood",
+      "hypotheses": [
+        "nondecreasing_prefix",
+        "workers<=decls",
+        "each_weight<=cap",
+        "greedy(cap)=n",
+        "greedy(cap-1)!=n"
+      ],
+      "theorems": [
+        "Locality.upper_spec",
+        "Locality.dominates",
+        "Locality.feasible",
+        "Locality.clamped",
+        "Locality.construct",
+        "Locality.certificate"
+      ],
+      "objective": "min(max(sum(serial.reads+1)))",
+      "verified_source_translation": false,
+      "oracle": {
+        "n": [
+          1,
+          8
+        ],
+        "costs": [
+          1,
+          2,
+          3
+        ],
+        "workers": [
+          1,
+          "n"
+        ],
+        "cuts": "all",
+        "cases": 73812
+      },
+      "cost_domain": "Nat",
+      "validation": [
+        "prefix_overflow",
+        "strict_cuts",
+        "partition_cost==cap",
+        "cover(cap)",
+        "!cover(cap-1)"
+      ]
+    },
+    "counts": {
+      "file": "count.patch",
+      "reads": "Hc.find_read",
+      "misses": "val==0&&ty==0",
+      "occupied": "miss&&nonempty_slot",
+      "far": "mask>>ctz(mask)>=16",
+      "fallback": "delta(Hc.gave_up)",
+      "other": "Hc.function_calls",
+      "unit": "calls",
+      "id": "zero_based_declaration",
+      "peak_id": "first_argmax(reads)"
+    },
+    "context": {
+      "file": "context.json",
+      "query": "first_argmax(current.reads)",
+      "unit": "stdout_utf8_bytes_including_LF",
+      "exclude": [
+        "argv",
+        "prompt",
+        "mcp_envelope",
+        "tokens",
+        "proof_time"
+      ],
+      "numerator": "reads",
+      "denominator": "peak",
+      "commands": {
+        "live": [
+          "locality-row",
+          "KEY=<module>",
+          "ID=<id>|rows|reads|peak"
+        ],
+        "pinned": [
+          "locality-node",
+          "KEY=peak/<module>"
+        ]
+      },
+      "rows": "WorkChange.ndjson",
+      "row": "WorkChange[peak_id]",
+      "reads": "current.reads[]",
+      "peak": [
+        "id",
+        "reads"
+      ],
+      "oracle": "rows.jq",
+      "next": [
+        "counts"
+      ],
+      "row_replay": [
+        "open_snapshot",
+        "attest",
+        "serial",
+        "current[cut..id]",
+        "balanced[cut..id]"
+      ]
+    },
+    "checks": {
+      "public": "verify-locality",
+      "with_wtn": "locality-check",
+      "proof": "locality-proof",
+      "malformed_cuts": 14,
+      "mutated_body_per_module": [
+        "A",
+        "B"
+      ],
+      "expected": "TypeMismatch",
+      "inputs": [
+        "tests/fixtures/semantics.json",
+        "bench/scheduling.json",
+        "bench/stream/input.sha256"
+      ],
+      "row_match": [
+        "first",
+        "last",
+        "current.cuts[i]-1",
+        "current.cuts[i]",
+        "balanced.cuts[i]-1",
+        "balanced.cuts[i]",
+        "current.peak_id"
+      ]
+    },
+    "sources": {
+      "partition": "https://www.cs.bilkent.edu.tr/~aykanat/papers/04JPDC.pdf",
+      "query_inspiration": "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/48/Bidirectional-Type-Slicing"
+    },
+    "mcp": {
+      "argv": [
+        ".build/locality/meter",
+        "mcp",
+        "<module>"
+      ],
+      "tools": [
+        "scope",
+        "work"
+      ],
+      "op": [
+        "peak",
+        "values",
+        "at"
+      ],
+      "metric": [
+        "reads",
+        "misses",
+        "occupied",
+        "far",
+        "nodes",
+        "eval",
+        "whnf",
+        "infer",
+        "defeq",
+        "const_types",
+        "binders",
+        "fallback"
+      ],
+      "pass": [
+        "current",
+        "serial",
+        "balanced"
+      ],
+      "required": {
+        "at": "id"
+      },
+      "defaults": {
+        "op": "peak",
+        "metric": "reads",
+        "pass": "current"
+      },
+      "session": [
+        "open_snapshot",
+        "attest",
+        "locality",
+        "retain:WorkChange[]"
+      ],
+      "snapshot_reused": true,
+      "raw": "context.json",
+      "pair": [
+        "request_utf8_bytes",
+        "reply_utf8_bytes"
+      ],
+      "lf": true,
+      "setup": [
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "scope"
+      ],
+      "warm_ratio": "sum(values)/sum(peak)",
+      "cold_ratio": "(sum(setup)+sum(values))/(sum(setup)+sum(peak))",
+      "exclude": [
+        "tokens",
+        "startup_time",
+        "kernel_time",
+        "prompt"
+      ],
+      "test": "session.sh",
+      "next": [
+        "context",
+        "counts"
+      ]
+    }
+  }
+}

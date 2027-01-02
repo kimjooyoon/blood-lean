@@ -1,0 +1,105 @@
+namespace leaner
+
+@inline(always)
+fn upper_cut(prefix: Vec<u64>, first: u64, limit: u64) -> u64 {
+    let low = first
+    let high = prefix.len()
+    while low + 1 < high {
+        let mid = low + (high-low)/2
+        if prefix[mid] - prefix[first] <= limit { low = mid } else { high = mid }
+    }
+    low
+}
+
+fn cover(prefix: Vec<u64>, workers: u64, limit: u64) -> bool {
+    let at = 0u64
+    let n = prefix.len()-1
+    for _ in 0..workers {
+        if prefix[n]-prefix[at] <= limit { return true }
+        let stop = upper_cut(prefix,at,limit)
+        if stop == at { return false }
+        at = stop
+    }
+    at == n
+}
+
+fn minmax_cuts(prefix: Vec<u64>, workers: u64, largest: u64) -> (u64, Vec<u64>) {
+    let n = prefix.len()-1
+    let total = prefix[n]
+    let lower = std.num.max(largest,(total - 1) / workers + 1)
+    let upper = total
+    while lower < upper {
+        let mid = lower + (upper-lower)/2
+        if cover(prefix,workers,mid) { upper = mid } else { lower = mid+1 }
+    }
+    let bounds = Vec.with_capacity<u64>(workers+1)
+    let at = 0u64
+    bounds.push(0)
+    for w in 1..workers {
+        at = std.num.min(upper_cut(prefix,at,lower),n-(workers-w))
+        bounds.push(at)
+    }
+    bounds.push(n)
+    (lower,move bounds)
+}
+
+fn partition_cost(prefix: Vec<u64>, cuts: Vec<u64>) -> u64 fails { KernelError } {
+    if cuts.len() < 2 || cuts[0] != 0 || cuts[cuts.len()-1] != prefix.len()-1 {
+        fail KernelError.make("PartitionEnd","")
+    }
+    let peak = 0u64
+    for k in 1..cuts.len() {
+        if cuts[k] <= cuts[k-1] || cuts[k] >= prefix.len() { fail KernelError.make("PartitionCuts","") }
+        peak = std.num.max(peak, prefix[cuts[k]] - prefix[cuts[k-1]])
+    }
+    peak
+}
+
+fn check_partition(prefix: Vec<u64>, workers: u64, largest: u64) -> Vec<u64> fails { KernelError } {
+    if workers == 0 || workers >= prefix.len() || largest == 0 { fail KernelError.make("PartitionShape","") }
+    let (limit,cuts) = minmax_cuts(prefix,workers,largest)
+    if cuts.len() != workers+1 || limit < largest || partition_cost(prefix,cuts)? != limit ||
+        !cover(prefix,workers,limit) || cover(prefix,workers,limit-1) {
+        fail KernelError.make("PartitionLimit","")
+    }
+    move cuts
+}
+
+pub fn audit_partitions() -> u64 fails { KernelError } {
+    let tested = 0u64
+    let span = 1u64
+    for n in 1u64..9 {
+        span *= 3
+        for code in 0..span {
+            let prefix: Vec<u64> = [0]
+            let largest = 0u64
+            let t = code
+            for i in 0..n {
+                let cost = t%3 + 1
+                t /= 3
+                largest = std.num.max(largest,cost)
+                prefix.push(prefix[i]+cost)
+            }
+            let best = Vec.filled<u64>(n+1,std.u64.MAX)
+            for mask in 0..(1u64 << (n-1)) {
+                let peak = 0u64
+                let start = 0u64
+                let pieces = 0u64
+                for j in 1..n+1 {
+                    if j == n || ((mask >> (j-1)) & 1) != 0 {
+                        peak = std.num.max(peak,prefix[j]-prefix[start])
+                        start = j
+                        pieces += 1
+                    }
+                }
+                best[pieces] = std.num.min(best[pieces],peak)
+            }
+            for w in 1..n+1 {
+                let cuts = check_partition(prefix,w,largest)?
+                if partition_cost(prefix,cuts)? != best[w] { fail KernelError.make("PartitionOracle","") }
+                tested += 1
+            }
+        }
+    }
+    tested
+}
