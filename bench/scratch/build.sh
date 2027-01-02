@@ -26,7 +26,7 @@ case "$1" in
             if test "$profile" = fold || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
                 previous=redex
                 constant=REDEX_REV
-                if test "$target_profile" = reserve; then
+                if test "$target_profile" = reserve || test "$target_profile" = congruent; then
                     previous=fields
                     constant=FIELDS_REV
                 elif test "$target_profile" = prefilter || test "$target_profile" = fields; then
@@ -65,7 +65,7 @@ case "$1" in
                     mv "$tmp/control" "$f"
                 done
             fi
-            if test "$target_profile" = compose || test "$target_profile" = fields || test "$target_profile" = reserve; then
+            if test "$target_profile" = compose || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then
                 sed -e "s/\"compose\"/\"$target_profile\"/g" -e "s/\"trail\"/\"$previous\"/g" bench/compose/visit_pairs.blood > "$tmp/src/visit_pairs.blood"
                 git apply --unidiff-zero --directory="$tmp" -p1 bench/compose/paired.patch
             fi
@@ -83,7 +83,7 @@ case "$1" in
             arena)
                 mkdir -p "$tmp/bench/round"
                 cp bench/round/profile.sh bench/round/Golden.ndjson.gz "$tmp/bench/round/"
-                if { test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve; } && test "$(uname -sm)" = "Darwin arm64"; then
+                if { test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; } && test "$(uname -sm)" = "Darwin arm64"; then
                     verify_hashes bench/witness/profile.sha256
                     git apply --directory="$tmp" -p1 bench/witness/profile.patch
                 fi

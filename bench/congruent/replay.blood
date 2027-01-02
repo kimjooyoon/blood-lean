@@ -1,0 +1,48 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct DecisionAudit {
+    checked: u64 = 0,
+    rejected: bool = false,
+    compared: u64 = 0,
+    exhausted: u64 = 0,
+    hits: u64 = 0,
+    replayed: u64 = 0,
+    distinct_types: u64 = 0,
+    distinct_terms: u64 = 0,
+    positive: u64 = 0,
+    negative: u64 = 0,
+    spent: u64 = 0,
+    fallback: u64 = 0,
+}
+
+pub fn weights(env: Env, cfg: CheckConfig) -> DecisionAudit
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    if cfg.num_threads != 1 || env.bare_apps || !env.regions.list.is_empty() || hc2_there(true) {
+        fail KernelError.make("ReplayMode","")
+    }
+    let _ = validate_env(env,cfg,true)?
+    let engine = InOrder.new(env,cfg)?
+    defer { engine.hc[0].second.give_back() }
+    let n = 0u64
+    for i in 0..env.decls.len() {
+        try {
+            n = engine.run(env,i,i+1,cfg)?
+            if n != i+1 { fail KernelError.make("ReplayRange","") }
+        } catch {
+            e => {
+                if e.kind != "TypeMismatch" { fail KernelError.make(e.kind,e.msg) }
+                break
+            }
+        }
+    }
+    let r = std.mem.replace(mut engine.hc[0].branches.decisions,DecisionAudit {})
+    r.checked = n
+    r.rejected = n < env.decls.len()
+    r.fallback = engine.hc[0].gave_up
+    if r.hits != r.replayed || r.positive + r.negative != r.hits || r.hits > r.compared ||
+        r.spent > 256 * r.compared || r.distinct_types > r.hits || r.distinct_terms > r.hits {
+        fail KernelError.make("DecisionMismatch","")
+    }
+    move r
+}

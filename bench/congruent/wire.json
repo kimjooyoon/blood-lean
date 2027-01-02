@@ -1,0 +1,1 @@
+{"unit":"UTF-8","includes_handshake":false,"nodes":19,"before":{"calls":3,"queries":["congruent-speed","congruent-remainder","congruent-replay"],"cli_bytes":1032,"request_bytes":341,"reply_bytes":1429,"mcp_bytes":1770},"after":{"calls":1,"queries":["congruent-result"],"cli_bytes":394,"request_bytes":113,"reply_bytes":531,"mcp_bytes":644}}

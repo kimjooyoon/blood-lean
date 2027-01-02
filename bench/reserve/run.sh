@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/reserve
-src=bench/reserve
+profile=${2:-reserve}
+case "$profile" in reserve|congruent) ;; *) exit 2 ;; esac
+out=.build/$profile
+src=bench/$profile
 work=$(mktemp -d "$out/run.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
 if [[ ${1:-verify} == run ]]; then
@@ -21,7 +23,7 @@ else
         "$out/measure" table "$src/$pass.json" all | cmp - "$src/$pass.tsv"
     done
 fi
-jq -sce --slurpfile ref bench/fields/ci.json '
+jq -sce --arg trial "$profile" --slurpfile ref bench/fields/ci.json '
     def rows: split("\n")[1:-1]|map(split("\t"));
     def report:
       . as $c | ([$c[].control]|unique) as $old | ([$c[].candidate]|unique) as $new |
@@ -29,12 +31,13 @@ jq -sce --slurpfile ref bench/fields/ci.json '
          $old[0]==$new[0] or $c[0]==$c[1] or
          any($c[];.official or (.cases|map([.name,.sha256,.expected]))!=($ref[0].cases|map([.name,.sha256,.expected])))
       then error("comparison") else
-      {order:["fields","reserve"],official:false,mathlib:false,matched:51,baseline:$old[0],candidate:$new[0]} end;
+      {order:["fields",$trial],official:false,mathlib:false,matched:51,baseline:$old[0],candidate:$new[0]} end;
     def metrics($key):
         [$a,$b]|map(rows|map(select(.[0]==$key))|if length==1 then .[0] else error("row") end) |
         . as $rows | def pair($i): [$i,$i+1]|map(. as $j|$rows|map(.[$j]|tonumber)|add/length|round);
         {ns:pair(2),instructions:pair(5),peak:([8,9]|map(. as $j|[$rows[][$j]|tonumber]|max))} |
         . + {wall_x:(.ns[0]/.ns[1]),work_x:(.instructions[0]/.instructions[1])};
     report + {total:metrics("total"),rejected_input:metrics("perf/ite-taken-branch-bad"),
-        accepted_input:metrics("perf/magma-list-pair-n21"),accepted:metrics("accepted"),rejected:metrics("rejected")}' \
+        accepted_input:metrics("perf/magma-list-pair-n21"),accepted:metrics("accepted"),rejected:metrics("rejected")} +
+        (if $trial=="congruent" then {small:metrics("perf/magma-list-pair-n7")} else {} end)' \
     --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" "$src/ci.json" "$src/second.json"

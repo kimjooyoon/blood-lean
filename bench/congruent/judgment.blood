@@ -1,0 +1,49 @@
+namespace leaner
+
+@derive(Copy)
+struct Judgment {
+    head: u32 = HC_NO,
+    sample: u32 = HC_NO,
+    value: u32 = 0,
+    misses: u32 = 0,
+    busy: bool = false,
+}
+
+@inline(never)
+fn Hc.learn_judgment(mut h: Hc, env: Env, v: u32, n: VNode, out: u32) {
+    if h.window.on || !h.branches.enabled || h.branches.judge.busy || h.branches.judge.misses >= 2 ||
+        n.tag != V_APP || n.c != 2 { return }
+    let r = h.nodes[node_index(out.to_u64())]
+    if r.tag != V_CONST || (r.a != env.known.bool_true && r.a != env.known.bool_false) { return }
+    if h.tag(n.a) != V_CONST || h.tag(h.args[n.b.to_u64()]) != V_PI ||
+        h.tag(h.args[n.b.to_u64()+1]) != V_APP || h.top(v) != 0 { return }
+    h.branches.judge.head = n.a
+    h.branches.judge.sample = v
+    h.branches.judge.value = out
+}
+
+@inline(never)
+fn Hc.share_judgment(mut h: Hc, env: Env, v: u32, n: VNode) -> u32 {
+    let p = h.branches.judge
+    if h.window.on || p.busy || !h.branches.enabled || h.trying || p.misses >= 2 || n.tag != V_APP || n.c != 2 { return HC_NO }
+    let b = n.b.to_u64()
+    let z = h.nodes[node_index(p.sample.to_u64())]
+    let a = z.b.to_u64()
+    if n.a != z.a || z.c != n.c || h.tag(h.args[b]) != V_PI || h.tag(h.args[b+1]) != V_APP ||
+        h.top(v) != 0 { return HC_NO }
+    h.branches.judge.busy = true
+    let s = h.mark(256)
+    h.trying = true
+    let ok = try {
+        h.eq_ty(env,h.args[a],h.args[b])? && h.eq(env,h.args[a+1],h.args[b+1])?
+    } catch { HcStop { .. } => false }
+    h.trying = false
+    h.rollback(s)
+    h.branches.judge.busy = false
+    if !ok {
+        h.branches.judge.misses += 1
+        return HC_NO
+    }
+    h.branches.judge.misses = 0
+    p.value
+}

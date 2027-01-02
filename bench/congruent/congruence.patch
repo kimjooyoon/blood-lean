@@ -1,0 +1,31 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -4323,4 +4323,9 @@
+     if n0.wh != 0 { return n0.wh }
+     h.enter()?
++    let start = h.nodes.len()
++    if n0.a == h.branches.judge.head && n0.tag == V_APP {
++        let out = h.share_judgment(env,v0,n0)
++        if out != HC_NO { h.nodes[node_index(v0.to_u64())].wh = out; h.leave(); return out }
++    }
+     let v = v0
+     loop {
+@@ -4334,4 +4339,5 @@
+     }
+     h.leave()
++    if h.nodes.len() - start >= 1024 { h.learn_judgment(env,v0,n0,v) }
+     h.nodes[node_index(v0.to_u64())].wh = v
+     if v != v0 { h.nodes[node_index(v.to_u64())].wh = v }
+@@ -7171,4 +7177,5 @@
+     h.sp = HC_STACK_START
+     h.trying = false
++    h.branches.judge = Judgment {}
+     h.subs.clear()
+     h.vlen = 0
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,3 +3,4 @@
+ struct BranchMeter {
++    judge: Judgment = Judgment {},
+     grouped: u64 = 0,
+     paths: u64 = 0,

@@ -10,6 +10,7 @@ case "${1:-fold}" in
     trail) left=witness; right=trail; set -- trail ;;
     fields) left=compose; right=fields; set -- fields ;;
     reserve) left=fields; right=reserve; set -- reserve ;;
+    congruent) left=fields; right=congruent; set -- congruent ;;
     compose) left=trail; right=compose; set -- compose ;;
     relay) left=route; right=relay; set -- relay ;;
     *) exit 2 ;;

@@ -1,0 +1,53 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -4326,5 +4326,19 @@
+     if n0.a == h.branches.judge.head && n0.tag == V_APP {
+         let out = h.share_judgment(env,v0,n0)
+-        if out != HC_NO { h.nodes[node_index(v0.to_u64())].wh = out; h.leave(); return out }
++        if out != HC_NO {
++            h.branches.decisions.hits += 1
++            h.branches.judge.busy = true
++            let left = h.steps_left()
++            h.set_steps(HC_PATIENT_STEPS)
++            let actual = h.whnf(env,v0)?
++            h.set_steps(left)
++            h.branches.judge.busy = false
++            if actual == out { h.branches.decisions.replayed += 1 }
++            if h.nodes[node_index(out.to_u64())].a == env.known.bool_true {
++                h.branches.decisions.positive += 1
++            } else { h.branches.decisions.negative += 1 }
++            h.leave()
++            return actual
++        }
+     }
+     let v = v0
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,4 +3,5 @@
+ struct BranchMeter {
+     judge: Judgment = Judgment {},
++    decisions: DecisionAudit = DecisionAudit {},
+     grouped: u64 = 0,
+     paths: u64 = 0,
+--- a/vendor/leaner/src/judgment.blood
++++ b/vendor/leaner/src/judgment.blood
+@@ -33,4 +33,5 @@
+         h.top(v) != 0 { return HC_NO }
+     h.branches.judge.busy = true
++    h.branches.decisions.compared += 1
+     let s = h.mark(256)
+     h.trying = true
+@@ -39,4 +40,6 @@
+     } catch { HcStop { .. } => false }
+     h.trying = false
++    h.branches.decisions.spent += s.given - h.steps_left()
++    if h.steps_left() == 0 { h.branches.decisions.exhausted += 1 }
+     h.rollback(s)
+     h.branches.judge.busy = false
+@@ -45,4 +48,6 @@
+         return HC_NO
+     }
++    if h.args[a] != h.args[b] { h.branches.decisions.distinct_types += 1 }
++    if h.args[a+1] != h.args[b+1] { h.branches.decisions.distinct_terms += 1 }
+     h.branches.judge.misses = 0
+     p.value

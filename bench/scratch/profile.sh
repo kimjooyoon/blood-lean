@@ -1,5 +1,5 @@
 target_profile=$profile
-if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve; then profile=route; fi
+if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then profile=route; fi
 case "$profile" in
     scratch|rows|agent|stream|admission|quotient|redex|fold|pipe|burst|nested|apart|route) ;;
     *) exit 2 ;;
@@ -90,46 +90,53 @@ apply_kernel() {
             pin=$PWD/bench/route/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve; then
+        if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then
             verify_hashes bench/relay/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/relay/cases.patch
             cp bench/relay/relay.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/relay/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve; then
+        if test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then
             verify_hashes bench/pivot/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/pivot/cases.patch
             cp bench/pivot/pivot.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/pivot/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve; then
+        if test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then
             verify_hashes bench/witness/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/witness/cases.patch
             cp bench/witness/witness.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/witness/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve; then
+        if test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then
             verify_hashes bench/trail/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/trail/cases.patch
             cp bench/trail/trail.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/trail/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve; then
+        if test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then
             verify_hashes bench/compose/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/compose/cases.patch
             cp bench/compose/compose.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/compose/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = fields || test "$target_profile" = reserve; then
+        if test "$target_profile" = fields || test "$target_profile" = reserve || test "$target_profile" = congruent; then
             verify_hashes bench/fields/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/fields/cases.patch
             cp bench/fields/selection.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/fields/applied.sha256
+            (cd "$1" && verify_hashes "$pin")
+        fi
+        if test "$target_profile" = congruent; then
+            verify_hashes bench/congruent/input.sha256
+            git apply --directory="$1" -p1 bench/congruent/congruence.patch
+            cp bench/congruent/judgment.blood "$1/vendor/leaner/src/"
+            pin=$PWD/bench/congruent/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
         if test "$target_profile" = reserve; then

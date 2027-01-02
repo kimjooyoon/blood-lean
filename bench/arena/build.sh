@@ -3,13 +3,13 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 mode=${1:-native}
-case "$mode" in native|pgo|rows|agent|stream|admission|redex|fold|pipe|burst|nested|apart|route|relay|pivot|witness|trail|compose|fields) ;; *) exit 2 ;; esac
+case "$mode" in native|pgo|rows|agent|stream|admission|redex|fold|pipe|burst|nested|apart|route|relay|pivot|witness|trail|compose|fields|congruent) ;; *) exit 2 ;; esac
 profiled_checker() {
     if test "$mode" = pgo; then
-        sh bench/scratch/build.sh arena fields "$1" "$2"
+        sh bench/scratch/build.sh arena congruent "$1" "$2"
         mkdir -p .build/round
         dest=$(mktemp .build/round/entry.XXXXXXXX)
-        cp -p .build/fields/arena "$dest" && mv "$dest" .build/round/arena || { rm -f "$dest"; exit 1; }
+        cp -p .build/congruent/arena "$dest" && mv "$dest" .build/round/arena || { rm -f "$dest"; exit 1; }
     else
         sh bench/scratch/build.sh arena "$mode" "$1" "$2"
     fi
