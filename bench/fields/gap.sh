@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-profile=fields
+profile=${2:-fields}
+case "$profile" in fields|congruent) ;; *) exit 2 ;; esac
 . bench/redex/pins.sh
 raw=.build/round/pr-$run.json
 tmp=$(mktemp -d "$out/gap.XXXXXXXX")
@@ -9,7 +10,7 @@ trap 'rm -r "$tmp"' EXIT
 if [[ ${1:-} == --record || -f $raw ]]; then
     "$tool" pr-gap "$second" "$raw" > "$tmp/report"
     verify_gap() {
-        jq -es --slurpfile raw "$raw" -f "$d/gap.jq" "$d"/{target,linux}.json "$1" >/dev/null
+        jq -es --slurpfile raw "$raw" -f bench/fields/gap.jq "$d"/{target,linux}.json "$1" >/dev/null
     }
     verify_gap "$tmp/report"
     for change in '.same_run+=1' '.peer_runs=[]' '.wall_ns|=reverse' '.total_gap_ns+=1' '.order|=reverse' '.top+=[{}]'; do

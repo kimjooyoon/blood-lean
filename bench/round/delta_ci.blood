@@ -172,6 +172,7 @@ struct CiPin {
 }
 
 priv fn ci_profile(rev: str) -> str {
+    if rev == CONGRUENT_REV { return "congruent" }
     if rev == FIELDS_ENTRY_REV { return "fields" }
     if rev == COMPOSE_REV { return "compose" }
     if rev == TRAIL_REV { return "trail" }
@@ -206,6 +207,9 @@ priv fn ci_pin(id: str, full: bool = false) -> CiPin fails { Failure } {
             digest:"647c9566ded7213bb0981fd52936c908477a9ac5ff0aae944e0ce3f380b2a4cb" },
         "696" => CiPin { id:"696", rev:ADMISSION_REV, run:"53239888136", head:ADMISSION_HEAD,
             digest:"fe2e256f6db2df4830e4fd1774457694cb9ec348ba04ef33bf068a7fae008beb" },
+        "696@ceb330395e54" => CiPin { id:"696@ceb330395e54", rev:CONGRUENT_REV, run:"53320597627", head:CONGRUENT_HEAD,
+            paired_from:"696@936a07093682", paired_digest:"c6ead81f3feaa10f6b8a3d694361fe5b72d2fcc397203f9ad79edc65059e72bc",
+            digest:"ed89892f3a4914d548fd04bd500e34546a4befb82ee07c7c01c83bff6f3515c8" },
         "696@936a07093682" => CiPin { id:"696@936a07093682", rev:FIELDS_ENTRY_REV, run:"53312888782", head:FIELDS_HEAD,
             paired_from:"696@f089416890a5", paired_digest:"81d67333e301a26063fd77f5e2e236724fff79f2210bc620a603a5788bde19bd",
             digest:"7b246d6fa35e7de4ddc52102795102f5d77379f1e074fbee6b03ff3262f357ef" },
@@ -329,16 +333,20 @@ pub fn ci_table(file: str, full: bool = false, key: str = "", old_id: str = "691
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
     let d = ci_data(file,full,old_id,new_id)?
     if !key.is_empty() {
+        let row = "case\told_ns\tnew_ns\twall_x\told_instructions\tnew_instructions\tinst_x\told_rss\tnew_rss\trss_ratio\n"
+        let all = key == "@all"
+        let found = false
         for p in d.cases {
-            if p.name != key { continue }
+            if !all && p.name != key { continue }
             let speed = p.old_ns.to_f64() / p.new_ns.to_f64()
             let work = p.before.to_f64() / p.after.to_f64()
             let mem = p.new_rss.to_f64() / p.old_rss.to_f64()
-            let row = "case\told_ns\tnew_ns\twall_x\told_instructions\tnew_instructions\tinst_x\told_rss\tnew_rss\trss_ratio\n"
-            row.push("$key\t${p.old_ns}\t${p.new_ns}\t$speed\t${p.before}\t${p.after}\t$work\t${p.old_rss}\t${p.new_rss}\t$mem\n")
-            return row
+            row.push("${p.name}\t${p.old_ns}\t${p.new_ns}\t$speed\t${p.before}\t${p.after}\t$work\t${p.old_rss}\t${p.new_rss}\t$mem\n")
+            found = true
+            if !all { break }
         }
-        fail Failure { label:"ci_key" }
+        ensure(found,"ci_key")?
+        return row
     }
     let out = "pr\tlabeled\tcorrect\tdeclined\tmatched\tinstructions\twall_ns\tpeak_rss_bytes\tinstructions_x\twall_x\trss_new_over_old\n"
     out.push("$old_id\t${d.labeled[0]}\t${d.correct[0]}\t${d.declined[0]}\t${d.matched}\t${d.old_instructions}\t${d.old_wall_ns}\t${d.old_peak_rss}\t1\t1\t1\n")

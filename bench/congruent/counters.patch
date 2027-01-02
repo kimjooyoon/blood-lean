@@ -1,0 +1,104 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -1440,2 +1440,3 @@
+ fn Hc.small_spine(mut h: Hc, head: u32, buf: [u32; 16], n: u64, x: u64) -> u32 {
++    h.branches.counters[13] += 1
+     let k = x >> 32
+@@ -2517,2 +2518,3 @@
+ fn Hc.eval(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 fails { HcStop } {
++    h.branches.counters[5] += 1
+     let tag = env.base_exprs[expr_index(e.to_u64())].tag
+@@ -2571,2 +2573,3 @@
+ fn Hc.eval_app(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 fails { HcStop } {
++    h.branches.counters[6] += 1
+     let flags = env.base_exprs[expr_index(e.to_u64())].flags
+@@ -2733,2 +2736,3 @@
+ fn Hc.eval_binder(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 fails { HcStop } {
++    h.branches.counters[7] += 1
+     let dom = h.eval(env, env.base_exprs[expr_index(e.to_u64())].b, fr)?
+@@ -4238,2 +4242,3 @@
+ fn Hc.unfold(mut h: Hc, env: Env, v: u32, force: bool = false) -> u32 fails { HcStop } {
++    h.branches.counters[9] += 1
+     let n = h.nodes[node_index(v.to_u64())]
+@@ -4321,2 +4326,3 @@
+ fn Hc.whnf(mut h: Hc, env: Env, v0: u32) -> u32 fails { HcStop } {
++    h.branches.counters[8] += 1
+     let n0 = h.nodes[node_index(v0.to_u64())]
+@@ -4530,2 +4536,3 @@
+ fn Hc.compare(mut h: Hc, env: Env, a: u32, b: u32, types: bool) -> bool fails { HcStop } {
++    h.branches.counters[1] += 1
+     if a == b { return true }
+@@ -4541,2 +4548,10 @@
+ fn Hc.compare_new(mut h: Hc, env: Env, a: u32, b: u32, types: bool, key: u64, slot: u64) -> bool fails { HcStop } {
++    h.branches.counters[2] += 1
++    let before = h.branches.ticks
++    let nested = h.branches.comparing
++    h.branches.comparing = true
++    defer {
++        if !nested { h.branches.counters[0] += h.branches.ticks - before }
++        h.branches.comparing = nested
++    }
+     h.enter()?
+@@ -4620,2 +4635,3 @@
+ fn Hc.eq_binder(mut h: Hc, env: Env, a: u32, b: u32) -> bool fails { HcStop } {
++    h.branches.counters[4] += 1
+     let p = a
+@@ -5026,2 +5042,3 @@
+ fn Hc.eq_core(mut h: Hc, env: Env, a0: u32, b0: u32, types: bool, tried: bool) -> bool fails { HcStop } {
++    h.branches.counters[3] += 1
+     let q = 0u8
+@@ -5326,2 +5343,3 @@
+ fn Hc.infer(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 fails { HcStop } {
++    h.branches.counters[10] += 1
+     let n = env.base_exprs[expr_index(e.to_u64())]
+@@ -5711,2 +5729,3 @@
+ fn Hc.check_arg(mut h: Hc, env: Env, e: u32, fr: u64, t0: u32) -> u32 fails { HcStop } {
++    h.branches.counters[12] += 1
+     let tag = env.base_exprs[expr_index(e.to_u64())].tag
+@@ -5754,2 +5773,3 @@
+ fn Hc.check(mut h: Hc, env: Env, e: u32, fr: u64, t0: u32, root: bool = false) fails { HcStop } {
++    h.branches.counters[11] += 1
+     let n = env.base_exprs[expr_index(e.to_u64())]
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -33,2 +33,4 @@
+     ticks: u64 = 0,
++    comparing: bool = false,
++    counters: [u64;14] = [0;14],
+     attempts: u64 = 0,
+--- a/vendor/leaner/src/weights.blood
++++ b/vendor/leaner/src/weights.blood
+@@ -4,2 +4,3 @@
+ struct Weight {
++    counters: [u64;14] = [0;14],
+     id: u64 = 0,
+@@ -12,2 +13,3 @@
+ pub struct Leader {
++    counters: Vec<u64>,
+     id: u64,
+@@ -21,2 +23,3 @@
+ pub struct Weights {
++    counters: Vec<u64> = [],
+     declarations: u64,
+@@ -38,2 +41,3 @@
+     let before = engine.hc[0].nodes.len()
++    let last: [u64;14] = [0;14]
+     for i in 0..env.decls.len() {
+@@ -45,2 +49,7 @@
+         let row = Weight { id: i, ticks: steps - out.ticks, nodes: end - before, retries: if count > 0 { count - 1 } else { 0 } }
++        for j in 0..14u64 {
++            let cur = engine.hc[0].branches.counters[j]
++            row.counters[j] = cur-last[j]
++            last[j] = cur
++        }
+         out.ticks = steps
+@@ -58,5 +67,8 @@
+     out.fallback = engine.hc[0].gave_up
++    for t in last { out.counters.push(t) }
+     for row in top {
+         if row.ticks != 0 {
+-            out.top.push(Leader { id: row.id, decl: env.name_to_str(env.decls[row.id].name), ticks: row.ticks, nodes: row.nodes, retries: row.retries })
++            let counts: Vec<u64> = []
++            for x in row.counters { counts.push(x) }
++            out.top.push(Leader { counters: move counts, id: row.id, decl: env.name_to_str(env.decls[row.id].name), ticks: row.ticks, nodes: row.nodes, retries: row.retries })
+         }

@@ -14,9 +14,10 @@ case "$1" in
         cp bench/fields/counts.blood "$tmp/src/weigh.blood"
         git apply --directory="$tmp" -p1 bench/congruent/replay.patch
         cp bench/congruent/replay.blood "$tmp/vendor/leaner/src/" ;;
-    weights)
+    weights|counters)
         git apply --directory="$tmp" -p1 bench/relay/weights.patch
-        cp bench/relay/weights.blood "$tmp/vendor/leaner/src/" ;;
+        cp bench/relay/weights.blood "$tmp/vendor/leaner/src/"
+        if [[ $1 == counters ]]; then git apply --directory="$tmp" -p1 bench/congruent/counters.patch; fi ;;
     *) exit 2 ;;
 esac
 kit=$PWD/.tools/blood/blood

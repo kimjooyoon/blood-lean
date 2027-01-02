@@ -35,10 +35,19 @@ jq -e 'INDEX(.id) as $ix |
     $ix["congruent-speed"].body as $s |
     $ix["congruent-remainder"].body as $r |
     $ix["congruent-replay"].body as $a |
+    $ix["congruent-status"].body == {
+        pr:($ix["congruent-arena"].body|{runs,mathlib,published_rank,correct,labels,matched,eligible,positions,wall_x,work_x,rss_new_over_old}),
+        no_local_hits:($ix["congruent-split"].body.others|{n,wall_ns}),
+        wtn_local:(($ix["congruent-wtn"].body|{decls,roots,vs_lean,vs_fields:.x,met})+
+            ($ix["congruent-wtn-steps"].body.wtn|{ticks,comparison}))} and
     $ix["congruent-result"].body == ($s|{official,order,platform,mac:{n:.mac.n,ns:.mac.ns,other50:$r.ns,peak:.mac.rss},
         wtn:(.wtn|{decls,roots,vs_lean,vs_fields:.x,ns,wins,pairs,met}),mathlib:(.mathlib|{n,ns}),checks:[$a.n,$a.hits,$a.replayed]})' ../index >/dev/null
 measure congruent-speed congruent-remainder congruent-replay > ../score
 measure congruent-result >> ../score
+measure congruent-arena congruent-split congruent-wtn congruent-wtn-steps >> ../score
+measure congruent-status >> ../score
 jq -sce --slurpfile pages ../index '
-    if .[0].calls==3 and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes
-    then {unit:"UTF-8",includes_handshake:false,nodes:($pages[0]|length),before:.[0],after:.[1]} else error("wire") end' ../score
+    def cuts($n): .[0].calls==$n and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes;
+    if (.[0:2]|cuts(3)) and (.[2:4]|cuts(4))
+    then {unit:"UTF-8",includes_handshake:false,nodes:($pages[0]|length),before:.[0],after:.[1],
+        status:{before:.[2],after:.[3]}} else error("wire") end' ../score

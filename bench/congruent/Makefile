@@ -24,8 +24,9 @@ $(CG_BIN)/blood-lean: $(CG_BASE) $(CG_AGENT)
 	@sh agent/build.sh blood-lean congruent >&2
 
 $(CG_BIN)/replay: $(FS)/counts.blood $(CG)/replay.blood $(CG)/replay.patch
-$(CG_BIN)/weights: $(RL)/weights.blood $(RL)/weights.patch
-$(CG_BIN)/replay $(CG_BIN)/weights: $(CG_BASE) $(CG)/probe.sh $(RL)/weigh.blood $(RL)/weigh_main.blood
+$(CG_BIN)/counters: $(CG)/counters.patch
+$(CG_BIN)/counters $(CG_BIN)/weights: $(RL)/weights.blood $(RL)/weights.patch
+$(CG_BIN)/replay $(CG_BIN)/weights $(CG_BIN)/counters: $(CG_BASE) $(CG)/probe.sh $(RL)/weigh.blood $(RL)/weigh_main.blood
 	@bash $(CG)/probe.sh $(@F)
 
 congruent-smoke: $(CG_BIN)/smoke $(RD)/Golden.ndjson.gz $(FS)/golden.json $(CG)/CongruentTest.ndjson.gz $(CG)/test.json
@@ -48,9 +49,17 @@ congruent-smoke: $(CG_BIN)/smoke $(RD)/Golden.ndjson.gz $(FS)/golden.json $(CG)/
 congruent-proof: fields-proof
 	@lean -DwarningAsError=true $(CG)/Congruence.lean
 
-congruent-audit: $(CG_BIN)/replay $(CG_BIN)/weights $(FS_BIN)/weights .build/arena-2027-01-01/sha256
+congruent-audit: $(CG_BIN)/counters $(CG_BIN)/replay $(CG_BIN)/weights $(FS_BIN)/weights congruent-inputs
 	@bash $(CG)/audit.sh replay | cmp - $(CG)/replay.json
 	@bash $(CG)/audit.sh weights | cmp - $(CG)/weights.json
+	@bash $(CG)/counters.sh | cmp - $(CG)/counters.json
+
+.PHONY: congruent-counters congruent-inputs
+congruent-inputs: .build/arena-2027-01-01/sha256
+	@if ! test -s .build/wtn/Chain.ndjson || ! test -s .build/wtn/Budget.ndjson; then $(MAKE) -s wtn >&2; fi
+
+congruent-counters: $(CG_BIN)/counters $(CG_BIN)/weights congruent-inputs
+	@bash $(CG)/counters.sh
 
 congruent-coverage: $(CG_BIN)/lab-trial $(REF) $(BIN) corpus-checks
 	@set -eu; tmp=$$(mktemp -d $(CG_BIN)/coverage.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
@@ -107,3 +116,33 @@ congruent-mathlib: $(RB)/compare $(FS_BIN)/arena $(CG_BIN)/arena
 
 congruent-stream: $(CG_BIN)/arena replay-inputs
 	@bash $(RX)/stream.sh congruent
+
+.PHONY: congruent-linux congruent-fetch congruent-peers verify-congruent-linux
+congruent-linux: $(RB)/compare
+	@sh $(RX)/node.sh congruent table
+
+congruent-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch congruent
+	@bash $(RL)/job.sh --fetch congruent
+
+congruent-peers: $(RB)/compare
+	@cat $(CG)/peers.tsv
+
+congruent-platform: $(RB)/compare
+	@bash $(TR)/platform.sh congruent
+
+.PHONY: congruent-platform
+verify-congruent: verify-congruent-linux
+verify-congruent-linux: $(RB)/compare
+	@KEY=@all sh $(RX)/node.sh congruent table | cmp - $(CG)/inputs.tsv
+	@bash $(FS)/gap.sh "" congruent >/dev/null
+	@bash $(TR)/platform.sh congruent | cmp - $(CG)/platform.json
+	@sh $(RX)/linux.sh congruent
+	@bash $(RL)/check.sh congruent
+	@set -eu; profile=congruent; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f $(PV)/omission.jq "$$d/linux.json" "$$d/omission.json" >/dev/null
+
+.PHONY: congruent-gap
+congruent-gap: $(RB)/compare
+	@bash $(FS)/gap.sh "" congruent

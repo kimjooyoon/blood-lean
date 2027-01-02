@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../.."
 profile=${2:-relay}
 case "$profile" in
     relay) base=route; artifact=18458247043; sha=3ad519bb10b22e8d2da34f4a989a26779a53045af7e488c41c1c08a84f63ad53 ;;
+    congruent) base=fields; artifact=18474593805; sha=f8c8252ba67718a07bb760f4ec9b7366f250fe75cb26f59fb569e89b4ecf29ef ;;
     fields) base=compose; artifact=18470929521; sha=b4e3de402eeba0c3c3ffff564895fa6b6d3c7a50cd507465c78af29f947c3711 ;;
     compose) base=trail; artifact=18466114813; sha=dda253854df046880403c25ccafe5f80673ab7f701d0b18302ecd8231c990cbd ;;
     trail) base=witness; artifact=18464936275; sha=4c9ecef3b237c1ccdd9d7caad96a9e0174eb681e78c3e310f3f989e4dc16b627 ;;
