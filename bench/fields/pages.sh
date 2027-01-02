@@ -7,7 +7,7 @@ trap 'rm -r "$tmp"' EXIT
 bash bench/route/verify.sh verify fields
 bash bench/relay/library.sh fields | cmp - "$src/library.json"
 bash bench/compose/pairs.sh fields | cmp - "$src/pairs.json"
-jq -sce --slurpfile prev bench/compose/audit.json '
+jq -sce --slurpfile reserve bench/reserve/summary.json --slurpfile prev bench/compose/audit.json '
     . as [$s,$lib,$p,$a,$r,$b,$t,$work,$stream,$gold,$controls,$trials,$masks,$oracle] |
     ($s|{order,official}) as $label |
     ($lib|{n:.samples_per_binary,ns:.mean_wall_ns,instructions:.mean_instructions,rss:.max_rss,x:.wall_x}) as $ml |
@@ -22,7 +22,8 @@ jq -sce --slurpfile prev bench/compose/audit.json '
           ticks:[$w.before.ticks,$w.after.ticks],nodes:[$w.before.nodes,$w.after.nodes],
           grouped:$q.shadow.grouped,paths:$q.shadow.paths,sha256:$w.sha256})} end] as $modules |
     ($a | {serial,grouped,paths,path_replays,path_steps,fired,compared,composed,restored,split}) as $shadow |
-    if $s.order!=["compose","fields"] or $lib.order!=$s.order or $work.order!=$s.order or $s.official or $lib.official or
+    if $reserve[0].official or $reserve[0].submitted or $reserve[0].order!=["fields","reserve"] or
+       $s.order!=["compose","fields"] or $lib.order!=$s.order or $work.order!=$s.order or $s.official or $lib.official or
        $s.wtn.decls!=($modules|map(.body.decls)|add) or $s.wtn.roots!=24 or $s.mac.n!=51 or
        $a.paths!=$a.path_replays or $a.grouped==0 or $a.fired!=$a.compared or
        $r.n!=44 or $r.totals[11]!=$r.totals[13] or ($b.rows|length)!=8 or
@@ -36,6 +37,11 @@ jq -sce --slurpfile prev bench/compose/audit.json '
         {id:"fields-speed",body:($label+{mac:$s.mac,wtn:$s.wtn,mathlib:$ml})},
         {id:"fields-perf",body:($label+$s.mac)},
         {id:"fields-verdict",body:($label+($s|{accept,reject}))},
+        {id:"fields-reserve",body:$reserve[0]},
+        {id:"fields-range",body:{official:false,profile:"fields",decls:$s.wtn.decls,roots:$s.wtn.roots,
+            columns:["role","module_pairs","lean_ns","fields_ns","vs_lean"],
+            samples:[["trial",$s.wtn.pairs,$s.wtn.lean_ns,$s.wtn.ns[1],$s.wtn.vs_lean],
+                ($reserve[0].wtn|["parent",.pairs,.lean_ns,.ns[0],(.lean_ns/.ns[0]*10000|round/10000)])] }},
         {id:"fields-wtn",body:($label+$s.wtn)},
         {id:"fields-mathlib",body:($label+$ml)},
         {id:"fields-pairs",body:$p},

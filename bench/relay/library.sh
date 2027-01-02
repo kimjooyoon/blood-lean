@@ -9,6 +9,7 @@ case "$profile" in
     trail) parent=witness ;;
     compose) parent=trail ;;
     fields) parent=compose ;;
+    reserve) parent=fields ;;
     *) exit 2 ;;
 esac
 src=bench/$profile

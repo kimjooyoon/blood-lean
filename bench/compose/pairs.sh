@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-compose}
-case "$profile" in compose|fields) ;; *) exit 2 ;; esac
+case "$profile" in compose|fields|reserve) ;; *) exit 2 ;; esac
 src=bench/$profile
 out=.build/$profile
 tmp=$(mktemp -d "$out/compare.XXXXXXXX")

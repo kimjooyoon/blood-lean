@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export LC_ALL=C
 case ${1:-compose} in
-    compose|fields) out=.build/${1:-compose}; tool=$out/lab-trial ;;
+    compose|fields|reserve) out=.build/${1:-compose}; tool=$out/lab-trial ;;
     prefilter) out=.build/prefilter; tool=$out/smoke ;;
     *) exit 2 ;;
 esac

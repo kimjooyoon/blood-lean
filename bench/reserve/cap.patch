@@ -1,0 +1,5 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -1300 +1300 @@
+-        h.nodes.reserve(if n >= 262_144 && n <= 2_097_152 { n * 7 } else { n })
++        h.nodes.reserve(if n >= 262_144 && n <= 2_097_152 { 4_194_304 - n } else { n })

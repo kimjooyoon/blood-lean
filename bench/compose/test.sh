@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 case ${2:-compose} in
-    compose|prefilter|fields) out=.build/${2:-compose} ;;
+    compose|prefilter|fields|reserve) out=.build/${2:-compose} ;;
     *) exit 2 ;;
 esac
 mode=${1:-full}

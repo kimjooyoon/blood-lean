@@ -42,6 +42,7 @@ priv fn library_profiles(feed: str) -> (str, str) fails { Failure } {
     if feed == "trail" { return ("witness","trail") }
     if feed == "compose" { return ("trail","compose") }
     if feed == "fields" { return ("compose","fields") }
+    if feed == "reserve" { return ("fields","reserve") }
     if feed == "witness" { return ("pivot","witness") }
     if feed == "relay" { return ("route","relay") }
     if feed == "route" { return ("apart","route") }
