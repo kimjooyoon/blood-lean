@@ -88,7 +88,7 @@ struct FocusCheck {
 
 priv fn ci_replay_focus(d: CiDelta, query: CiFocus, tmp: str) -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
-    let profile = if d.candidate == PIVOT_REV { "pivot" } else if d.candidate == RELAY_REV { "relay" } else if d.candidate == ROUTE_REV { "route" } else if d.candidate == APART_REV { "apart" } else if d.candidate == NESTED_REV { "nested" } else if d.candidate == BURST_REV { "burst" } else if d.candidate == FOLD_REV { "fold" } else if d.candidate == REDEX_REV { "redex" } else { "admission" }
+    let profile = ci_profile(d.candidate)
     ensure(tmp.starts_with(".build/$profile/focus.") && !tmp.contains(".."),"ci_tmp")?
     let exe = ".build/$profile/arena"
     let report = FocusCheck { binary:file_key(exe)?,metric:query.metric.clone(),percent:query.percent,

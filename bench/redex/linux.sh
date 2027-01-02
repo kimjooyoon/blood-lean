@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 profile=redex
 case "${1:-}" in
-    redex|fold|burst|nested|apart|route|relay|pivot) profile=$1; shift ;;
+    redex|fold|burst|nested|apart|route|relay|pivot|witness) profile=$1; shift ;;
     ""|--fetch) ;;
     *) exit 2 ;;
 esac

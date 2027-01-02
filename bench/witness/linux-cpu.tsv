@@ -1,0 +1,2 @@
+scope	matched	wall_wins	instruction_wins	rss_wins	old_cpu_ns	new_cpu_ns	old_inst_per_ns	new_inst_per_ns	old_cpu_over_wall	new_cpu_over_wall
+all	51	34	35	23	2999796902	2818638794	5.918940056962563	5.906528678821554	0.8455095771596967	0.8680507501543846

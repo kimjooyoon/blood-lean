@@ -1,0 +1,33 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct StageReport {
+    read_ns: u64,
+    check_ns: u64 = 0,
+    declarations: u64,
+    expressions: u64,
+    checked: u64 = 0,
+    theorems: u64 = 0,
+    workers: u64 = 0,
+    second: Vec<u64>,
+}
+
+pub fn stages(file: str, full: bool) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let start = std.perf.now_ns()
+    let env = read_env(file)?
+    let loaded = std.perf.now_ns()
+    let row = StageReport { read_ns: loaded-start, declarations: env.decls.len(), expressions: env.base_exprs.len(), second: [] }
+    if full {
+        row.workers = worker_count(env)
+        let cfg = policy(row.workers)
+        cfg.permit_all_axioms = true
+        let result = leaner.validate_all(move env, move cfg)?
+        row.check_ns = std.perf.now_ns() - loaded
+        row.checked = result.stats.total_decls
+        row.theorems = result.stats.thms_checked
+        if row.checked != row.declarations { fail leaner.KernelError.make("Incomplete", "") }
+        row.second = move result.stats.by_second
+    }
+    std.json.encode(row)
+}

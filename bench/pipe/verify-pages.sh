@@ -49,6 +49,14 @@ mkdir "$tmp/empty"
             sample "$tag-perf" "$tag-wtn" "$tag-mathlib"
             sample "$tag-speed"
             if [[ $tag == witness ]]; then
+                sample witness-score witness-omit witness-wtn witness-audit
+                sample witness-result
+                jq -e 'INDEX(.id) as $p | $p["witness-result"].body as $r |
+                  $p["witness-score"].body as $pr |
+                  $r.pr==($pr|{run,rev,matched,mathlib,correct,eligible,positions,delta:.vs[0]}) and
+                  $r.wall==($p["witness-omit"].body.wall_ns|{wins,positive_without_one}) and
+                  $r.wtn_local==($p["witness-wtn"].body|{decls,roots,vs_lean,vs_parent:.x,met}) and
+                  $r.audit_local==($p["witness-audit"].body|{reused,exact})' ../index >/dev/null
                 jq -e 'INDEX(.id) as $p | $p["witness-speed"].body as $s |
                   $s == {official:false,order:["pivot","witness"],mac:$s.mac,wtn:$s.wtn,mathlib:$s.mathlib} and
                   ([$s.mac,$s.wtn,$s.mathlib]|map({official:false,order:$s.order}+.)) ==
@@ -83,6 +91,13 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
         {arena:{query:$keys[$n],cli_bytes:($stdout|split("\n")|.[$n]|size),
            mcp_request_bytes:($calls|split("\n")|.[$n]|size),mcp_reply_bytes:($reply|split("\n")|.[$n+1]|size)}}
      else {} end) as $group |
+    (if $tag=="witness" then
+        if ($score|length)!=4 or $score[2].calls!=4 or $score[3].calls!=1 or
+           ($score[3]|.mcp_request_bytes+.mcp_reply_bytes)>=($score[2]|.mcp_request_bytes+.mcp_reply_bytes)
+        then error("result_cost") else
+           {result:{before:$score[2],after:$score[3],metric:"utf8",first_id:1,includes_handshake:false}}
+        end
+     else {} end) as $decision |
     if $i==null or ($tag=="burst" and
         (($data|map(select(.query==$query))|map(.cli_bytes))!=[($stdout|split("\n")|.[$i]|size)] or
          $data[6].separate.cli_bytes!=$group.separate.cli_bytes or
@@ -93,4 +108,4 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
         .[-1].result.isError!=true or (.[1:]|map(.result.content[0].text|fromjson))!=($data+$unknown)
     then error("graph") else {pages:($keys|length),query:$keys[$i],
         cli_bytes:($stdout|split("\n")|.[$i]|size),mcp_request_bytes:($calls|split("\n")|.[$i]|size),
-        mcp_reply_bytes:($reply|split("\n")|.[$i+1]|size),includes_handshake:false}+$group end' "$tmp/reply"
+        mcp_reply_bytes:($reply|split("\n")|.[$i+1]|size),includes_handshake:false}+$group+$decision end' "$tmp/reply"

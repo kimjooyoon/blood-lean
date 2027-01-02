@@ -65,7 +65,7 @@ witness-check: witness-build witness-proof witness-audit $(WS_BIN)/smoke $(WS_BI
 witness-pages: $(WS_BIN)/blood-lean $(WS_BIN)/measure $(RB)/compare
 	@bash $(PIPE)/verify-pages.sh witness | cmp - $(WS)/wire.json
 
-verify-witness: witness-proof witness-smoke witness-pages
+verify-witness: verify-witness-phases witness-proof witness-smoke witness-pages verify-witness-linux
 	@bash $(RT)/verify.sh verify witness
 	@sh $(FD)/verify-mathlib.sh witness
 	@bash $(RL)/library.sh witness | cmp - $(WS)/library.json
@@ -101,3 +101,34 @@ witness-weights: $(WS_BIN)/weights
 
 witness-trace: $(WS_BIN)/lab-trial
 	@bash $(RL)/trace.sh witness
+
+.PHONY: witness-linux witness-fetch witness-peers verify-witness-linux
+witness-linux: $(RB)/compare
+	@sh $(RX)/node.sh witness table
+
+witness-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch witness
+	@bash $(RL)/job.sh --fetch witness
+
+witness-peers: $(RB)/compare
+	@cat $(WS)/peers.tsv
+
+verify-witness-linux: $(RB)/compare
+	@sh $(RX)/linux.sh witness
+	@bash $(RL)/check.sh witness
+	@set -eu; profile=witness; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f $(PV)/omission.jq "$$d/linux.json" "$$d/omission.json" >/dev/null
+
+.PHONY: witness-phases verify-witness-phases
+$(WS_BIN)/stages: $(WS_BASE) $(WS)/stages.sh $(WS)/stages.blood $(WS)/stage_main.blood
+	@sh $(WS)/stages.sh >&2
+
+witness-phases: $(WS_BIN)/stages
+	@if ! test -f .build/arena-library/good/mathlib.ndjson.zst; then sh bench/arena/library.sh --prepare mathlib >&2; fi
+	@set -eu; tmp=$$(mktemp -d $(WS_BIN)/probe.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	bash $(WS)/phases.sh > "$$tmp/probe"; \
+	jq -sce -f $(WS)/phases.jq "$$tmp/probe" $(WS)/mathlib.json
+
+verify-witness-phases:
+	@jq -sce -f $(WS)/phases.jq $(WS)/stages.json $(WS)/mathlib.json | cmp - $(WS)/phases.json

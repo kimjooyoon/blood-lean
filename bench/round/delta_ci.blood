@@ -171,6 +171,19 @@ struct CiPin {
     paired_digest: str = "",
 }
 
+priv fn ci_profile(rev: str) -> str {
+    if rev == WITNESS_REV { return "witness" }
+    if rev == PIVOT_REV { return "pivot" }
+    if rev == RELAY_REV { return "relay" }
+    if rev == ROUTE_REV { return "route" }
+    if rev == APART_REV { return "apart" }
+    if rev == NESTED_REV { return "nested" }
+    if rev == BURST_REV { return "burst" }
+    if rev == FOLD_REV { return "fold" }
+    if rev == REDEX_REV { return "redex" }
+    "admission"
+}
+
 priv fn ci_pin(id: str, full: bool = false) -> CiPin fails { Failure } {
     if full {
         if id == "691" {
@@ -190,6 +203,9 @@ priv fn ci_pin(id: str, full: bool = false) -> CiPin fails { Failure } {
             digest:"647c9566ded7213bb0981fd52936c908477a9ac5ff0aae944e0ce3f380b2a4cb" },
         "696" => CiPin { id:"696", rev:ADMISSION_REV, run:"53239888136", head:ADMISSION_HEAD,
             digest:"fe2e256f6db2df4830e4fd1774457694cb9ec348ba04ef33bf068a7fae008beb" },
+        "696@889020eeebed" => CiPin { id:"696@889020eeebed", rev:WITNESS_REV, run:"53288944983", head:WITNESS_HEAD,
+            paired_from:"696@5d9011a077d2", paired_digest:"2f96b976420f40693ce560c84ab42e0d40f625f2fb8093059080e70e508f984d",
+            digest:"2ec81f68f0700e18f032bdacf654ab34433c290cc939a4bdb8399c6d1c08fb8e" },
         "696@5d9011a077d2" => CiPin { id:"696@5d9011a077d2", rev:PIVOT_REV, run:"53284309416", head:PIVOT_HEAD,
             paired_from:"696@d75211d6fd81", paired_digest:"5cfde3a9fc90309d9ca2d47e8c25243d7fed1eb766b7f99a2963ebdb9f097da9",
             digest:"92ed6c77ce75bd05793a18b1bee9db64935aa8e9351dd9b4f2d48f50be702d8a" },

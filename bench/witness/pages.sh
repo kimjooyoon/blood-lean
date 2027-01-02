@@ -6,7 +6,7 @@ tmp=$(mktemp -d .build/witness/pages.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
 bash bench/route/verify.sh verify witness
 bash bench/relay/library.sh witness | cmp - "$src/library.json"
-jq -sce --slurpfile previous bench/pivot/audit.json --slurpfile ticks "$src/weights.json" --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" '
+jq -sce --slurpfile stages "$src/phases.json" --slurpfile previous bench/pivot/audit.json --slurpfile ticks "$src/weights.json" --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" '
     def records: split("\n")[1:-1] | map(split("\t")) | map(select(.[0]!="total" and .[0]!="accepted" and .[0]!="rejected"));
     def pairs:
         .[0] as $first | .[1] as $last |
@@ -63,6 +63,7 @@ jq -sce --slurpfile previous bench/pivot/audit.json --slurpfile ticks "$src/weig
         paper:"https://lean-lang.org/papers/congr.pdf",
         related:"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/67/Consolidating-Equality-in-a-Proof-Irrelevant-Universe",
         transitive_closure:false,changed_rules:false}},
+      {id:"witness-phases",body:$stages[0]},
       {id:"witness-gain",body:($label+{columns:["n","wall_x","work_x","peak_ratio"],
         mac:[$perf.n,$perf.x,($perf.instructions[0]/$perf.instructions[1]),($perf.rss[1]/$perf.rss[0])],
         mathlib:[$ml.n,$lib.wall_x,$lib.instruction_x,($ml.rss[1]/$ml.rss[0])],
@@ -72,6 +73,17 @@ jq -sce --slurpfile previous bench/pivot/audit.json --slurpfile ticks "$src/weig
     "$src"/{summary,library,test,stream,audit,golden,controls}.json agent/memo.json "bench/pivot/equality.json" > "$tmp/index"
 jq -sce -f bench/relay/work.jq "$tmp/index" "$src"/{weights,trace,kernel}.json > "$tmp/work"
 mv "$tmp/work" "$tmp/index"
+jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --rawfile cpu "$src/linux-cpu.tsv" \
+    -f bench/nested/arena.jq "$src"/{linux,labels,target,peak,rates}.json > "$tmp/linux"
+reference=$(jq -er '.candidate[:12]' bench/round/ci.json)
+jq -sce --rawfile history "$src/history.tsv" --arg reference "$reference" -f bench/route/score.jq \
+    "$tmp/index" "$tmp/linux" "$src/linux.json" > "$tmp/scored"
+jq -ec --slurpfile omission "$src/omission.json" --slurpfile groups "$src/bands.json" 'def rename: sub("^route-";"witness-");
+    map(if (.id|startswith("route-")) then .id|=rename |
+        if (.body.next|type)=="array" then .body.next|=map(rename)
+        elif (.body.next|type)=="string" then .body.next|=rename else . end
+        else . end) + [{id:"witness-bands",body:$groups[0]},{id:"witness-omit",body:$omission[0]}] | .[0].body.next=map(.id)[1:]' "$tmp/scored" > "$tmp/detailed"
+jq -ec -f "$src/result.jq" "$tmp/detailed" > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn witness_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"
