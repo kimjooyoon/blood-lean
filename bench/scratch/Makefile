@@ -2,7 +2,7 @@ include bench/round/Makefile
 
 SG := bench/scratch
 TRIAL ?= scratch
-SP := bench/$(TRIAL)
+SP := $(if $(filter agent,$(TRIAL)),agent,bench/$(TRIAL))
 SB := .build/$(TRIAL)
 SG_BASE := $(SOURCES) $(KERNEL) $(BLOOD) $(SG)/profile.sh $(SP)/kernel.sha256 $(SG)/growth.patch $(TRIAL_DEPS)
 SG_BUILD := $(SG_BASE) $(SG)/build.sh

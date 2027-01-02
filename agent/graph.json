@@ -1,0 +1,242 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "agent/Makefile",
+    "agent-node"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "agent",
+      "control": 695,
+      "official": false,
+      "keys": [
+        "kernel/total",
+        "kernel/Chain",
+        "kernel/Budget",
+        "kernel",
+        "wtn",
+        "extras/mathlib",
+        "extras/all",
+        "total",
+        "<case>",
+        "context",
+        "graph/<key>"
+      ],
+      "next": [
+        "delta",
+        "kernel",
+        "arena",
+        "process",
+        "agent",
+        "layout",
+        "checks",
+        "build",
+        "transfers"
+      ],
+      "summary": "agent-delta"
+    },
+    "kernel": {
+      "command": "agent-kernel",
+      "scope": "WTN",
+      "unit": "ns",
+      "input": "kernel.json",
+      "workers": 8,
+      "cycles": 8,
+      "reps": 7,
+      "reference": "Lean.kernel_ns",
+      "trial": [
+        "Timing.kernel_ns",
+        "Timing.roots_ns"
+      ],
+      "exclude": [
+        "load",
+        "identity",
+        "startup"
+      ],
+      "wins": "trial_median_lt_pr695_per_cycle",
+      "total": "sum_of_module_medians",
+      "ratio": "baseline_ns/trial_ns",
+      "next": [
+        "process",
+        "checks"
+      ]
+    },
+    "arena": {
+      "official": false,
+      "inputs": {
+        "agent-run": "ci.json",
+        "agent-extras": "extras.json"
+      },
+      "intersection": [
+        "perf/grind-ring-5",
+        "perf/unit-like-eta-fail"
+      ],
+      "independent_totals": true,
+      "official_data": [
+        "../bench/round/mathlib.tsv",
+        "../bench/round/merged.tsv",
+        "../bench/arena/published.tsv"
+      ],
+      "next": [
+        "process",
+        "checks"
+      ]
+    },
+    "process": {
+      "command": "agent-local",
+      "samples": "wtn.json",
+      "scope": "arena_checker_process",
+      "order": "alternating",
+      "reps": 3,
+      "time": "sum_of_case_medians_ns",
+      "inst": "sum_of_case_medians",
+      "rss": "maximum_in_bytes",
+      "ratio": "base/new",
+      "rss_ratio": "new/base",
+      "kernel": false
+    },
+    "agent": {
+      "command": "agent-tools",
+      "transport": [
+        "cli",
+        "mcp-stdio"
+      ],
+      "requests": "messages.ndjson",
+      "comparison": "bytes",
+      "context": "context.json",
+      "summary": "kernel/total",
+      "next": [
+        "transfers",
+        "kernel",
+        "arena"
+      ]
+    },
+    "layout": {
+      "source": "stack.sha256",
+      "table": "ManyEnt",
+      "entry_bytes": 32,
+      "found_bytes": 48,
+      "tag_bits": 2,
+      "tags": [
+        "direct",
+        "packed",
+        "list",
+        "aligned_20_bit"
+      ],
+      "mask": "FV_OVER",
+      "separate": "ReadEnt",
+      "compare": [
+        "key",
+        "u32x4"
+      ],
+      "proofs": [
+        "Pack.lean",
+        "../bench/rows/Keys.lean",
+        "../bench/packed/Lanes.lean",
+        "../bench/stride/Stride.lean",
+        "../bench/scratch/Growth.lean"
+      ]
+    },
+    "checks": {
+      "commands": [
+        "agent-test",
+        "agent-check",
+        "agent-large",
+        "agent-report",
+        "verify-agent"
+      ],
+      "data": "local.json",
+      "negative": "collisions.blood",
+      "excludes": [
+        "either",
+        "universal_equivalence",
+        "all_lean_syntax"
+      ]
+    },
+    "build": {
+      "commands": [
+        "make -s -f agent/Makefile",
+        "sh bench/arena/build.sh agent"
+      ],
+      "cli": ".build/agent/blood-lean",
+      "arena": ".build/agent/arena",
+      "train": "../bench/round/Golden.ndjson.gz",
+      "threads": 8,
+      "default": false
+    },
+    "transfers": {
+      "tool": "transfers",
+      "schema": [
+        ".build/agent/blood-lean",
+        "graph",
+        "transfers"
+      ],
+      "run": [
+        "agent-public",
+        "agent-transfers"
+      ],
+      "read": "agent-result",
+      "keys": [
+        "total",
+        "wtn",
+        "all",
+        "<module>"
+      ],
+      "input": "transfers.json",
+      "pins": "../tests/fixtures/semantics.json",
+      "reference": "Lean.Kernel.addDeclCore",
+      "axes": [
+        "target",
+        "donor"
+      ],
+      "order": "ABBAAB",
+      "A": "body_trial_per_cell",
+      "B": "infer_per_donor_per_ordered_universe_signature_then_defeq_per_cell",
+      "checked": [
+        "all_cells",
+        "reverse",
+        "mcp",
+        "wtn_named"
+      ],
+      "time": "sum_of_module_medians_ns",
+      "excludes": [
+        "startup",
+        "snapshot",
+        "rpc",
+        "encoding"
+      ],
+      "payload": [
+        "json_rows_lf",
+        "json_result_lf"
+      ],
+      "wire": "stdio_jsonrpc_lf",
+      "calls": "roots_after_initialize",
+      "named": "wtn_module_with_sorted_names",
+      "unit": "bytes",
+      "kernel": false,
+      "probe_sha256": "c028a36110442c764a94b5202a5b4d0af7a58bd9f9fcb5b9cc5f34a4ad0e0e66"
+    },
+    "delta": {
+      "command": "agent-delta",
+      "arena": [
+        691,
+        695
+      ],
+      "local": [
+        695,
+        "agent"
+      ],
+      "score_s": "instructions/6e9",
+      "wall_ns": "elapsed",
+      "peak_bytes": "max_rss",
+      "next": [
+        "kernel",
+        "arena",
+        "transfers"
+      ]
+    }
+  }
+}

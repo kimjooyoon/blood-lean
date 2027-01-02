@@ -1,0 +1,39 @@
+namespace leaner
+
+pub fn audit_agent() -> u64 fails { KernelError } {
+    let m = audit_memo()?
+    if m.masks != 1208696 || m.inline_rows != 1196900 || m.packed_rows != 8374 ||
+        m.interned_rows != 3422 || m.boundary_probes != 4992 || m.changed_values != 1208694 ||
+        m.rehashed_nodes != 20479 || !scratch_audit()? { fail KernelError.make("Layout", "") }
+    let h = Hc.for_region(Env.new(), .None, Window.none())
+    h.many_mask = 0
+    let fr = fr_make(24,0,62)
+    let id = expr_id(128)
+    let count = 0u64
+    for n in [5u64,6] {
+        let mask = (1u64 << n) - 1
+        for i in 1..n+1 { h.stk[0][i] = 4194300 - i.to_u32() * 4 }
+        let at = h.find_read(id,mask,true,fr)
+        if (at.key & 3) != 3 || at.slot != 0 { fail KernelError.make("Lane", "") }
+        for i in 1..n+1 {
+            for bit in 2u32..22 {
+                h.keep_read(at,40,72)
+                h.stk[0][i] ^= 1u32 << bit
+                let miss = h.find_read(id,mask,true,fr)
+                if miss.val != 0 || miss.ty != 0 || miss.key != at.key { fail KernelError.make("Bit", "") }
+                h.keep_read(miss,88,92)
+                h.keep_type(at,28)
+                h.stk[0][i] ^= 1u32 << bit
+                let again = h.find_read(id,mask,true,fr)
+                if again.val != 0 || again.ty != 28 { fail KernelError.make("Eviction", "") }
+                count += 1
+            }
+        }
+        for tag in 0u64..3 {
+            let miss = h.found_many(fr_key(id,true,fr) | tag,at.vals)
+            if miss.val != 0 || miss.ty != 0 { fail KernelError.make("Tag", "") }
+        }
+        h.clear()
+    }
+    count
+}

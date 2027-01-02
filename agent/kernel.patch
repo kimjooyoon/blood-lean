@@ -1,0 +1,49 @@
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -268,0 +269,4 @@
++            }
++            if n <= 6 && (((low | high) & std.simd.u32x4.splat(0xffc00003)) == no_words()).all() {
++                let ext = std.simd.u32x4.from_array([words[4], words[5], words[4] >> 12, words[5] >> 12])
++                return h.found_many(a | 3, (low / std.simd.u32x4.splat(4)) | (ext / std.simd.u32x4.splat(4)) * std.simd.u32x4.splat(1048576))
+@@ -2577 +2581 @@
+-            buf[in_table(i - 1, 16)] = arg
++            buf[(i - 1) & 15] = arg
+@@ -2580,0 +2585,9 @@
++            let next = env.base_exprs[expr_index(cur)].arg
++            if next != 0 {
++                cur = env.base_exprs[expr_index(cur)].a.to_u64()
++                let v = h.stk[0][fr_at(fr) + next.to_u64()]
++                i -= 1
++                buf[i & 15] = v
++                hash = hc_app_mix(hash, v)
++                if i == 0 { break }
++            }
+@@ -2599 +2612 @@
+-                buf[in_table(i - 1, 16)] = v
++                buf[(i - 1) & 15] = v
+@@ -2615 +2628 @@
+-        buf[in_table(i - 1, 16)] = arg
++        buf[(i - 1) & 15] = arg
+--- a/src/lanes.blood
++++ b/src/lanes.blood
+@@ -82,0 +83 @@
++    let extended = n > 4 && n <= 6
+@@ -87,0 +89 @@
++            if x % 4 != 0 || x / 4 >= 1048576 { extended = false }
+@@ -91,2 +93,2 @@
+-    let direct = n <= 4 || pack
+-    let tag = if pack { 1u64 } else if direct { 0u64 } else { 2u64 }
++    let direct = n <= 4 || pack || extended
++    let tag = if pack { 1u64 } else if extended { 3u64 } else if direct { 0u64 } else { 2u64 }
+@@ -99,0 +102,4 @@
++        } else if extended {
++            if (cells[2] | cells[3]) >> 28 != 0 { return false }
++            if n == 5 && (cells[1] | cells[3]) >> 20 != 0 { return false }
++            out.packed_rows += 1
+@@ -115,0 +122,3 @@
++        } else if extended {
++            if pos < 4 { (cells[pos] % 1048576) * 4 }
++            else { ((cells[pos-4] >> 20) + (cells[pos-2] >> 20) * 4096) * 4 }
+@@ -184 +193 @@
+-                        for x in [0u32,4,65532,65536,262136,262140,262144,262148,1,2,3,0xffff_fffc,NONE_U32] {
++                        for x in [0u32,4,65532,65536,262136,262140,262144,262148,4194300,4194304,4194308,1,2,3,0xffff_fffc,NONE_U32] {

@@ -1,0 +1,6 @@
+namespace blood_lean
+
+const SCRATCH_EXE: str = ".build/agent/arena"
+const SK_TOOLS: [str; 4] = [REF,".build/scratch/lab-691",".build/scratch/lab-695",".build/agent/lab-trial"]
+const TRIAL_KEY: str = "agent/stack.sha256"
+const TRIAL_NAME: str = "agent"

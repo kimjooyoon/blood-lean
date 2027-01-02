@@ -1,0 +1,59 @@
+.DEFAULT_GOAL := agent
+TRIAL := agent
+TRIAL_DEPS := agent/stack.sha256 agent/kernel.patch bench/packed/lanes.patch bench/dispatch/cycle.patch bench/stride/work.patch bench/rows/slots.patch
+include bench/scratch/Makefile
+
+AG_DEPS := $(SG_BASE) agent/build.sh agent/transfers.blood agent/wire.patch agent/wire.sha256
+.PHONY: agent agent-tools agent-coverage agent-keys agent-extras agent-entry agent-transfers agent-public agent-result
+agent: $(SB)/blood-lean
+
+$(SB)/blood-lean: $(AG_DEPS)
+	@sh agent/build.sh blood-lean >&2
+
+$(SB)/probe: $(AG_DEPS) agent/entry.blood agent/probe.blood
+	@sh agent/build.sh probe >&2
+
+$(SB)/audit: agent/collisions.blood
+agent-proof: agent-keys
+agent-keys:
+	@for proof in bench/packed/Lanes.lean bench/stride/Stride.lean bench/rows/Keys.lean agent/Pack.lean; do lean -DwarningAsError=true "$$proof" || exit 1; done
+
+agent-tools: agent $(BIN)
+	@sh agent/test.sh
+
+agent-check: agent-tools agent-coverage
+agent-coverage: $(SB)/lab-trial $(REF) $(BIN) corpus-checks
+	@set -eu; tmp=$$(mktemp -d $(SB)/coverage.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(SB)/lab-trial smoke > "$$tmp/smoke"; jq -e '.smoke=="ok"' "$$tmp/smoke" >/dev/null; \
+	$(SB)/lab-trial memo > "$$tmp/memo"; cmp "$$tmp/memo" agent/memo.json; \
+	$(SB)/lab-trial schedule all > "$$tmp/schedule"; cmp "$$tmp/schedule" bench/scheduling.json; \
+	$(SB)/lab-trial semantics all > "$$tmp/semantics"; cmp "$$tmp/semantics" bench/semantics.json
+
+agent-extras: $(SB)/arena $(RB)/arena $(SB)/measure replay-inputs
+	@set -eu; tmp=$$(mktemp -d $(SB)/extra.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(SB)/measure run extras "$$tmp"
+
+agent-entry:
+	@sh bench/arena/entry.sh agent
+
+agent-transfers: $(EXPORT)
+agent-public agent-transfers: $(SB)/probe $(REF) corpus-checks
+	@set -eu; tmp=$$(mktemp -d $(SB)/results.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(SB)/probe $(if $(filter agent-public,$@),public,all) "$$tmp"
+
+agent-result:
+	@jq -ce --arg key "$${KEY:-all}" --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq "$${FILE:-agent/transfers.json}"
+
+.PHONY: agent-report
+agent-report: $(SB)/measure
+	@sh agent/report.sh
+	@$(MAKE) -s -f agent/Makefile agent-delta | jq -e '.arena.pr==[691,695] and .local.wtn_kernel.runs==112 and .local.transfers.cells==83318' >/dev/null
+
+verify-agent: agent-report
+
+.PHONY: agent-delta
+agent-delta: $(SB)/measure
+	@set -eu; tmp=$$(mktemp -d $(SB)/delta.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(SB)/measure kernel agent/kernel.json total > "$$tmp/total"; \
+	jq -ce --arg key total --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq agent/transfers.json > "$$tmp/grid"; \
+	jq -sce -f agent/delta.jq "$$tmp/total" bench/round/merged.json bench/arena/published.json agent/extras.json agent/kernel.json "$$tmp/grid"

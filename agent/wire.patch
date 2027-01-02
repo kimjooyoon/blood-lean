@@ -1,0 +1,22 @@
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -82,0 +83 @@
++    if !args.is_empty() && args[0] == "transfers" { return grid_cli(args)? }
+--- a/src/graph.blood
++++ b/src/graph.blood
+@@ -5 +5 @@
+-        "root" => r#"{"v":1,"entry":"graph","edges":{"goal":["target","semantics"],"check":["arith","plan","emit"],"release":["verify","pack","replay","deps","compare","defeq"],"agent":["mcp","status","limits","agent-bench"],"build":["tools","tests","wtn","bench","kernel-bench","distribution"],"basis":["implementation","code","research","license"]}}"#,
++        "root" => r#"{"v":1,"entry":"graph","edges":{"goal":["target","semantics"],"check":["arith","plan","emit"],"release":["verify","pack","replay","deps","compare","defeq","transfers"],"agent":["mcp","status","limits","agent-bench"],"build":["tools","tests","wtn","bench","kernel-bench","distribution"],"basis":["implementation","code","research","license"]}}"#,
+@@ -14 +14 @@
+-        "mcp" => r#"{"argv":["mcp","REFERENCE.ndjson?","CANDIDATE.ndjson?"],"transport":"stdio","protocol":"2025-11-25","tools":["graph","check","plan","emit"],"bound_export":["replay","defeq","graph decl/NAME|expr/ID|level/ID"],"snapshot":"checked once at startup","access":"no file arguments or source execution in requests","next":["limits","status","compare","compare-set"],"bound_pair":["compare","graph(side=reference|candidate)"]}"#,
++        "mcp" => r#"{"argv":["mcp","REFERENCE.ndjson?","CANDIDATE.ndjson?"],"transport":"stdio","protocol":"2025-11-25","tools":["graph","check","plan","emit"],"bound_export":["replay","defeq","transfers","graph decl/NAME|expr/ID|level/ID"],"snapshot":"checked once at startup","access":"no file arguments or source execution in requests","next":["limits","status","compare","compare-set"],"bound_pair":["compare","graph(side=reference|candidate)"]}"#,
+@@ -44,0 +45 @@
++        "transfers" => r#"{"cli":["transfers FILE ROOT ...","transfers FILE --scope MODULE"],"mcp":{"name":"transfers","xor":["roots","module"]},"limit":256,"scope":"sorted direct theorems","cells":"i*n+j","i":"target","j":"proof donor","universe":"position then zero","flip":"diagonal XOR membership","groups":"cell true iff groups[i] == groups[j]","hex":"four row-major cells per hex digit, low bit first","error":"no matrix","next":["defeq","replay"]}"#,
+--- a/src/mcp.blood
++++ b/src/mcp.blood
+@@ -19,0 +20 @@
++        data.push(r#",{"name":"transfers","description":"Test every ordered proof transfer. See graph transfers.","inputSchema":{"type":"object","properties":{"roots":{"type":"array","minItems":1,"maxItems":256,"uniqueItems":true,"items":{"type":"string"}},"module":{"type":"string","minLength":1}},"oneOf":[{"required":["module"]},{"required":["roots"]}],"additionalProperties":false}}"#)
+@@ -59,0 +61 @@
++        "transfers" => valid_keys(args, ["roots","module"])?,
+@@ -65,0 +68 @@
++    if name == "transfers" { return grid_tool(id,args,snapshot)? }

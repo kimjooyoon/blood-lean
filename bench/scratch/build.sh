@@ -24,7 +24,7 @@ case "$1" in
                 exit 0 ;;
             audit)
                 cp bench/scratch/audit.blood "$tmp/vendor/leaner/src/"
-                if test "$profile" = rows; then
+                if test "$profile" != scratch; then
                     cp "$src/collisions.blood" "$tmp/vendor/leaner/src/"
                 fi
                 cp "$src/test.blood" "$tmp/src/"

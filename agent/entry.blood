@@ -1,0 +1,21 @@
+namespace blood_lean.transfers
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        try {
+            let output = blood_lean.grid_report(std.os.args())?
+            std.sys.Stdio.write_out("$output\n")?
+            return 0
+        } catch {
+            blood_lean.Failure { label } => {
+                let safe = label.starts_with("grid_")
+                std.sys.Stdio.eprintln(if safe { label } else { "grid_failed" })
+            },
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("json") },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("encoding") },
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("io"),
+            leaner.KernelError { kind, .. } => { std.sys.Stdio.eprintln(kind) },
+        }
+    }
+    1
+}

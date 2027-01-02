@@ -30,14 +30,16 @@ awk 'NR==1{h=length($0)+1} NR>1 && NR<=52{print h+length($0)+1}' "$src/ci.tsv" |
 test "$(sed -n '26p' "$tmp/bytes")" = "$(jq .one_case_median_bytes "$tmp/cost")"
 test "$(tail -1 "$tmp/bytes")" = "$(jq .one_case_max_bytes "$tmp/cost")"
 groups="ci wtn"
-if test "$profile" = rows; then
+if test "$profile" != scratch; then
     verify_hashes "$src/stack.sha256"
     jq -se '.[1].scope=="extras" and (.[1].cases|length)==10 and .[0].candidate==.[1].candidate and
         .[0].control==.[1].control and .[0].patch==.[1].patch and .[0].compiler==.[1].compiler' \
         "$src/ci.json" "$src/extras.json" >/dev/null
+    groups="$groups extras"
+fi
+if test "$profile" = rows; then
     jq -se '.[0].rebuild | (.archive + .added + .accepted)==505 and .binders==1456 and .mathlib' "$src/local.json" >/dev/null
     jq -e '.training_runs==2 and (.profiles|length)==2 and .builds_from_first==2 and .identical' "$src/repeat.json" >/dev/null
-    groups="$groups extras"
 fi
 for group in $groups; do
     "$dir/measure" table "$src/$group.json" all > "$tmp/$group"

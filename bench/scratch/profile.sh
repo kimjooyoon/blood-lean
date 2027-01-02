@@ -1,9 +1,10 @@
 case "$profile" in
-    scratch|rows) ;;
+    scratch|rows|agent) ;;
     *) exit 2 ;;
 esac
 out=.build/$profile
 src=bench/$profile
+if test "$profile" = agent; then src=agent; fi
 verify_hashes() {
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum -c --status "$1"

@@ -1,0 +1,179 @@
+namespace blood_lean
+
+struct TransferGrid {
+    size: u64,
+    inferences: u64 = 0,
+    bits: Vec<u8>,
+}
+
+priv fn same_levels(env: leaner.Env, x: leaner.DeclEntry, y: leaner.DeclEntry) -> bool {
+    if x.lparams_len != y.lparams_len { return false }
+    for i in 0..x.lparams_len.to_u64() {
+        if env.decl_lparams_pool[x.lparams_off.to_u64()+i] !=
+           env.decl_lparams_pool[y.lparams_off.to_u64()+i] { return false }
+    }
+    true
+}
+
+priv fn donor_type(mut tc: leaner.TypeChecker, env: leaner.Env, target: leaner.DeclEntry,
+                   donor: leaner.DeclEntry) -> u32 fails { leaner.KernelError } {
+    let x = target.lparams_off.to_u64()
+    let y = donor.lparams_off.to_u64()
+    let names = env.decl_lparams_pool.view_of()[x..x+target.lparams_len.to_u64()]
+    tc.reset(std.u32.MAX,names)
+    let proof = donor.value_expr
+    if donor.lparams_len > 0 && !same_levels(env,target,donor) {
+        let keys = env.decl_lparams_pool.view_of()[y..y+donor.lparams_len.to_u64()]
+        let levels = Vec.with_capacity<u32>(keys.len())
+        for i in 0..keys.len() {
+            levels.push(if i < names.len() { tc.ls.mk_param(env,names[i]) } else { leaner.LevelStore.mk_zero() })
+        }
+        proof = tc.es.subst_level_params(mut tc.ls,env,proof,keys,levels.view_of())
+    }
+    tc.infer_type(env,proof,false)?
+}
+
+priv fn theorem_ids(snap: Snapshot, roots: Vec<str>) -> Vec<u64> fails { Failure } {
+    ensure(!roots.is_empty() && roots.len() <= 256,"shape")?
+    let ids = Vec.with_capacity<u64>(roots.len())
+    for root in roots {
+        ensure(is_name(root,true),"bad_name")?
+        let .Some(i) = lookup(snap,root) else { fail Failure { label:"missing_theorem" } }
+        ensure(snap.env.decls[i].kind == leaner.DECL_THM,"not_theorem")?
+        ensure(!ids.contains(i),"duplicate")?
+        ids.push(i)
+    }
+    move ids
+}
+
+priv fn proof_grid(env: leaner.Env, ids: Vec<u64>) -> TransferGrid fails { leaner.KernelError } {
+    let n = ids.len()
+    let grid = TransferGrid { size:n,bits:Vec.filled<u8>(n*n,0) }
+    let done = Vec.filled<bool>(n,false)
+    let tc = leaner.TypeChecker.new(env)
+    for first in 0..n {
+        if done[first] { continue }
+        let target = env.decls[ids[first]]
+        let rows: Vec<u64> = []
+        for i in first..n {
+            if !done[i] && same_levels(env,target,env.decls[ids[i]]) {
+                done[i] = true
+                rows.push(i)
+            }
+        }
+        for j in 0..n {
+            let actual = donor_type(mut tc,env,target,env.decls[ids[j]])?
+            grid.inferences += 1
+            for i in rows {
+                let yes = tc.is_def_eq(env,actual,env.decls[ids[i]].type_expr)?
+                grid.bits[i*n+j] = if yes { 1 } else { 0 }
+            }
+        }
+    }
+    move grid
+}
+
+priv fn grid_encode(g: TransferGrid, count: u64, roots: Vec<str>, scoped: bool) -> str {
+    let n = g.size
+    let prefix = "{\"n\":$n,\"decls\":$count,\"inferences\":${g.inferences}"
+    if scoped { prefix.push(",\"roots\":${std.json.encode(roots)}") }
+    let flips: Vec<u64> = []
+    let limit = n*n/16 + 4
+    for i in 0..n*n {
+        if (g.bits[i] != 0) != (i % (n+1) == 0) {
+            flips.push(i)
+            if flips.len() > limit { break }
+        }
+    }
+    let compressed = ""
+    if flips.len() <= limit {
+        compressed = "$prefix,\"flip\":${std.json.encode(flips)}}"
+        if flips.is_empty() { return compressed }
+    }
+    let groups = Vec.with_capacity<u64>(n)
+    for i in 0..n {
+        let j = 0u64
+        while j < n && g.bits[i*n+j] == 0 { j += 1 }
+        groups.push(j)
+    }
+    let partition = true
+    for i in 0..n {
+        for j in 0..n {
+            if (groups[i] == groups[j]) != (g.bits[i*n+j] == 1) { partition = false; break }
+        }
+        if !partition { break }
+    }
+    if partition {
+        let encoded = "$prefix,\"groups\":${std.json.encode(groups)}}"
+        if compressed.is_empty() || encoded.len() < compressed.len() { compressed = encoded }
+    }
+    if !compressed.is_empty() && compressed.len() <= prefix.len() + 9 + (n*n+3)/4 { return compressed }
+    let hex = ""
+    let i = 0u64
+    while i < n*n {
+        let word = 0u64
+        for bit in 0u64..4 {
+            if i + bit < n*n { word |= g.bits[i+bit].to_u64() << bit }
+        }
+        hex.push("0123456789abcdef"[word..word+1])
+        i += 4
+    }
+    let encoded = "$prefix,\"hex\":\"$hex\"}"
+    if !compressed.is_empty() && compressed.len() <= encoded.len() { return compressed }
+    move encoded
+}
+
+priv fn grid_query(snap: Snapshot, roots: Vec<str>, module: str) -> (str,bool) {
+    try {
+        let scope = !module.is_empty()
+        let names = roots.clone()
+        if scope {
+            ensure(roots.is_empty() && is_name(module),"module")?
+            let items = Set.new<str>()
+            scope_names(snap,module,mut items)?
+            names = items.items()
+            names.sort()
+        }
+        let ids = theorem_ids(snap,names)?
+        let g = proof_grid(snap.env,ids)?
+        (grid_encode(g,snap.count,names,scope),false)
+    } catch {
+        Failure { label } => ("{\"error\":${std.json.encode(label)}}",true),
+        leaner.KernelError { kind, .. } => ("{\"error\":${std.json.encode(kind)}}",true),
+    }
+}
+
+priv fn grid_tool(id: str, args: std.json.Cursor, snapshot: Option<Snapshot>) -> str fails { std.json.Bad } {
+    let .Some(snap) = snapshot else { return rpc_error(id,-32602,"no_snapshot") }
+    let names: Vec<str> = []
+    let module = ""
+    if args.get_field("roots")? is .Some(field) {
+        let values = field
+        if args.get_field("module")?.is_some() || values.kind()? != .Array { return rpc_error(id,-32602,"roots") }
+        loop {
+            let .Some(v) = values.next_elem()? else { break }
+            if names.len() >= 256 { return rpc_error(id,-32602,"limit") }
+            names.push(v.as_str()?)
+        }
+    } else {
+        module = args.field("module")?.as_str()?
+        if module.is_empty() { return rpc_error(id,-32602,"module") }
+    }
+    let (data,err) = grid_query(snap,names,module)
+    tool_result(id,data,err)
+}
+
+priv fn grid_cli(args: Vec<str>) -> u8
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError } {
+    if args.len() < 3 || args.len() > 258 || (args[2] == "--scope" && args.len() != 4) {
+        std.sys.Stdio.write_out("{\"error\":\"shape\"}\n")?
+        return 2
+    }
+    let snap = try { open_snapshot(args[1])? } catch {
+        e => { let r = kernel_problem(e); write_reply(r)?; return exit_code(r) },
+    }
+    let (data,err) = if args[2] == "--scope" { grid_query(snap,[],args[3]) }
+                     else { grid_query(snap,args.slice(2,args.len()),"") }
+    std.sys.Stdio.write_out("$data\n")?
+    if err { 2 } else { 0 }
+}

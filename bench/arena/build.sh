@@ -3,12 +3,12 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 mode=${1:-native}
-case "$mode" in native|pgo|rows) ;; *) exit 2 ;; esac
+case "$mode" in native|pgo|rows|agent) ;; *) exit 2 ;; esac
 case "$(uname -sm)" in
     'Darwin arm64')
         if test "$mode" = native; then exec make -s .build/blood-lean-arena; fi
         make -s bootstrap
-        if test "$mode" = rows; then exec sh bench/scratch/build.sh arena rows; fi
+        if test "$mode" = rows || test "$mode" = agent; then exec sh bench/scratch/build.sh arena "$mode"; fi
         exec sh bench/round/profile.sh "$PWD/.tools/blood/blood" "$(xcrun --find llvm-profdata)" ;;
     'Linux x86_64') ;;
     *) exit 2 ;;
@@ -45,8 +45,8 @@ exec "$cc" --ld-path="$ld" -Wno-unused-command-line-argument "\$@"
 EOF
 chmod +x "$stage/clang"
 export BLOOD_CC="$PWD/$stage/clang"
-if test "$mode" = rows; then
-    sh bench/scratch/build.sh arena rows "$PWD/$stage/kit/blood" "$(command -v llvm-profdata)"
+if test "$mode" = rows || test "$mode" = agent; then
+    sh bench/scratch/build.sh arena "$mode" "$PWD/$stage/kit/blood" "$(command -v llvm-profdata)"
     exit 0
 fi
 if test "$mode" = pgo; then
