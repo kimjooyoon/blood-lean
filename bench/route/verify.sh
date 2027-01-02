@@ -8,6 +8,7 @@ case "$profile" in
     pivot) parent=relay ;;
     witness) parent=pivot ;;
     trail) parent=witness ;;
+    compose) parent=trail ;;
     *) exit 2 ;;
 esac
 src=bench/$profile
@@ -39,31 +40,34 @@ jq -sce --arg profile "$profile" --arg parent "$parent" --slurpfile old bench/$p
        $w.runs!=224 or $w.roots!=24 or $w.decls!=3525 or $w.goal_x!=10000 or $w.meets_target!=($w.trial_ns<=$w.max_ns) or
        $lib.cases!=$streams[0].cases or $lib.arena!=$a.candidate or
        $c.cases!=$controls[0].cases or $t.cases!=$transport[0].cases or
+       ($profile=="compose" and ($audit.composed<200000 or $audit.composed!=$audit.restored or
+           any($audit.cases[];.shadow.composed==0 or .shadow.composed!=.shadow.restored))) or
        ($audit.cases|length)!=5 or $audit.fired!=$audit.compared or $audit.paired==0 or $audit.four==0 or
        any($audit.cases[];.shadow.fired!=.shadow.compared or .shadow.projected!=.shadow.confirmed or
           .shadow.fallback!=0 or .eager.fallback!=0 or .lazy.fallback!=0) or
-       ($profile=="trail" and ($audit.segments==0 or $audit.skipped_steps<800000 or any($audit.cases[];
+       (($profile=="trail" or $profile=="compose") and ($audit.segments==0 or $audit.skipped_steps<800000 or any($audit.cases[];
           .shadow.skipped_steps!=.shadow.replayed_steps or (.name=="magma-list-deep-n36" and .lazy.nodes>=200000)))) or
-       (($profile=="witness" or $profile=="trail") and ($audit.reused<190000 or any($audit.cases[];
+       (($profile=="witness" or ($profile=="trail" or $profile=="compose")) and ($audit.reused<190000 or any($audit.cases[];
           .shadow.reused!=.shadow.exact or (.name=="magma-list-pair-n21" and .shadow.reused<190000)))) or
-       (($profile=="pivot" or ($profile=="witness" or $profile=="trail")) and ($audit.planned<800000 or any($audit.cases[];
+       (($profile=="pivot" or ($profile=="witness" or ($profile=="trail" or $profile=="compose"))) and ($audit.planned<800000 or any($audit.cases[];
           .shadow.planned!=.shadow.checked or (.name=="magma-list-deep-n36" and .shadow.planned<800000)))) or
-       (($profile=="relay" or ($profile=="pivot" or ($profile=="witness" or $profile=="trail"))) and any($audit.cases[];
+       (($profile=="relay" or ($profile=="pivot" or ($profile=="witness" or ($profile=="trail" or $profile=="compose")))) and any($audit.cases[];
           .shadow.forced!=.shadow.replayed or .shadow.chains!=.shadow.identical or
           .shadow.chains>.shadow.forwarded or .shadow.chains==0 or
           (.name=="magma-list-deep-n36" and .shadow.forced==0))) or
        any((["fired","compared","split","paired","four","nested","single"]+
-           (if $profile=="trail" then ["segments","skipped_steps","replayed_steps"] else [] end)+
-           (if ($profile=="witness" or $profile=="trail") then ["reused","exact"] else [] end)+
-           (if ($profile=="pivot" or ($profile=="witness" or $profile=="trail")) then ["planned","checked"] else [] end)+
-           (if $profile=="relay" or ($profile=="pivot" or ($profile=="witness" or $profile=="trail")) then ["chains","identical","forwarded","replayed","forced"] else [] end))[];. as $key|
+           (if $profile=="compose" then ["composed","restored"] else [] end)+
+           (if ($profile=="trail" or $profile=="compose") then ["segments","skipped_steps","replayed_steps"] else [] end)+
+           (if ($profile=="witness" or ($profile=="trail" or $profile=="compose")) then ["reused","exact"] else [] end)+
+           (if ($profile=="pivot" or ($profile=="witness" or ($profile=="trail" or $profile=="compose"))) then ["planned","checked"] else [] end)+
+           (if $profile=="relay" or ($profile=="pivot" or ($profile=="witness" or ($profile=="trail" or $profile=="compose"))) then ["chains","identical","forwarded","replayed","forced"] else [] end))[];. as $key|
           $audit[$key]!=($audit.cases|map(.shadow[$key])|add))
     then error("route_scope") else
     {profile:$profile,official:false,order:[$parent,$profile],batches:2,mac:($tab|batch("total")),
      accept:($tab|batch("accepted")),reject:($tab|batch("rejected")),
      wtn:({decls:$w.decls,roots:$w.roots,runs:$w.runs,ns:[$w[$parent+"_ns"],$w.trial_ns],
        x:($w["vs_"+$parent]|round4),lean_ns:$w.lean_ns,vs_lean:($w.vsLean|round4),goal_x:$w.goal_x,met:$w.meets_target} +
-        (if ($profile=="pivot" or ($profile=="witness" or $profile=="trail")) then {pairs:$w.pairs,wins:$w.wins,limit_ns:$w.max_ns} else {} end)),
+        (if ($profile=="pivot" or ($profile=="witness" or ($profile=="trail" or $profile=="compose"))) then {pairs:$w.pairs,wins:$w.wins,limit_ns:$w.max_ns} else {} end)),
      audit:($audit|del(.cases,.v,.official,.serial)),make:("verify-"+$profile)} end' \
     "$src/ci.json" "$src/second.json" "$src/kernel.json" "$src/repeat.json" "$tmp/wtn" \
     "$src/audit.json" "$src/stream.json" "$src/controls.json" "$src/transport.json" > "$tmp/result"

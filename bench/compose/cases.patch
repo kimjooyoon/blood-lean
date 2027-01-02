@@ -1,0 +1,81 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -4054,3 +4054,6 @@
+     let n = args.len()
+-    if n != f.k.to_u64() { return 1 }
++    if n != f.k.to_u64() {
++        if n > f.k.to_u64() { h.post_fn(env,d,k,args,f) }
++        return 1
++    }
+     let x = env.base_exprs[expr_index(args[n - 1 - f.i.to_u64()].to_u64())]
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,3 +3,6 @@
+ struct BranchMeter {
++    post: [PostFn; 8] = [PostFn {}; 8],
+     walking: bool = false,
++    composed: u64 = 0,
++    restored: u64 = 0,
+     segments: u64 = 0,
+@@ -67,3 +70,8 @@
+     let c = h.cases_fn_of[in_table(d.to_u64(), h.cases_fn_of.len())]
+-    if c < 2 || env.decls[d.to_u64()].kind != DECL_DEF { return HC_NO }
++    if c < 2 {
++        let p = h.branches.post[d.to_u64() & 7]
++        if c == 1 && p.decl == d && follow && env.decls[d.to_u64()].kind == DECL_DEF { return h.post_arm(env,e,fr,n,p)? }
++        return HC_NO
++    }
++    if env.decls[d.to_u64()].kind != DECL_DEF { return HC_NO }
+     let f = h.cases_fns[(c - 2).to_u64()]
+@@ -197,2 +205,4 @@
+ pub struct BranchChecks {
++    composed: u64 = 0,
++    restored: u64 = 0,
+     segments: u64 = 0,
+@@ -238,2 +248,7 @@
+     let engine = InOrder.new(env, cfg)?
++    run_pass(env,cfg,move engine,enabled,audit)?
++}
++
++fn run_pass(env: Env, cfg: CheckConfig, move engine: InOrder, enabled: bool, audit: bool) -> (BranchPass, BranchChecks)
++    fails { KernelError } {
+     defer { engine.hc[0].second.give_back() }
+@@ -253,2 +268,5 @@
+         total = after
++        if engine.hc[0].branches.composed != engine.hc[0].branches.restored {
++            fail KernelError.make("PostMismatch", env.name_to_str(env.decls[i].name))
++        }
+         if engine.hc[0].branches.skipped_steps != engine.hc[0].branches.replayed_steps {
+@@ -270,3 +288,4 @@
+     report.fallback = engine.hc[0].gave_up
+-    let checks = BranchChecks { segments: engine.hc[0].branches.segments,
++    let checks = BranchChecks { composed: engine.hc[0].branches.composed, restored: engine.hc[0].branches.restored,
++                                segments: engine.hc[0].branches.segments,
+                                 skipped_steps: engine.hc[0].branches.skipped_steps,
+@@ -299,3 +318,3 @@
+ fn Hc.apply_arm(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, extra: u64, body: u32,
+-                mn: VNode, params: u32, shift: u64, ihs: u64, inner: u64, field: u32, follow: bool = false, force: bool = false) -> u32 fails { HcStop } {
++                mn: VNode, params: u32, shift: u64, ihs: u64, inner: u64, field: u32, follow: bool = false, force: bool = false, post: u32 = 0) -> u32 fails { HcStop } {
+     let app = env.base_exprs[expr_index(body.to_u64())]
+@@ -340,2 +359,3 @@
+             if j < extra { v = h.eval(env, args[j], fr)? }
++            else if a < inner && post != 0 { v = h.eval(env,args[extra + h.arms[post.to_u64()-1+a].to_u64()],fr)? }
+             else if a < inner { v = field }
+@@ -351,3 +371,3 @@
+         h.enter()?
+-        value = h.try_branch(env,rhs,frame,false)?
++        value = h.try_branch(env,rhs,frame,post != 0)?
+         h.leave()
+@@ -419,2 +439,5 @@
+     if h.branches.audit {
++        let left = h.steps_left()
++        defer { h.set_steps(left) }
++        h.set_steps(HC_MAX_STEPS)
+         h.branches.projected += 1
+--- a/src/experiments.blood
++++ b/src/experiments.blood
+@@ -231,3 +231,3 @@
+         let env = if args.len() == 3 { leaner.parse_ndjson(std.sys.Fs.read(args[1])?)? } else { read_env(args[1])? }
+-        return std.json.encode(leaner.audit_branches(env, policy(1))?)
++        return std.json.encode(leaner.audit_owned(move env, policy(1))?)
+     }

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-relay}
-case "$profile" in relay|pivot|witness|trail) ;; *) exit 2 ;; esac
+case "$profile" in relay|pivot|witness|trail|compose) ;; *) exit 2 ;; esac
 out=.build/$profile
 mode=${1:-full}
 tmp=$(mktemp -d "$out/cases.XXXXXXXX")
@@ -27,5 +27,5 @@ both capture 1
 capture ignore 1
 gt eq 1
 CASES
-jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:9,steps:($report[0].shadow|del(.segments,.skipped_steps,.replayed_steps,.reused,.exact,.planned,.checked)),
+jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:9,steps:($report[0].shadow|del(.composed,.restored,.segments,.skipped_steps,.replayed_steps,.reused,.exact,.planned,.checked)),
     cases:[inputs|split("\t")|[.[0],.[1],(.[2]|tonumber)]]}' < "$tmp/rows"

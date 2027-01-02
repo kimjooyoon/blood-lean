@@ -8,6 +8,7 @@ case "$profile" in
     nested) tag=nested; query=nested-speed ;;
     apart) tag=apart; query=apart-speed ;;
     route) tag=route; query=route-speed ;;
+    compose) tag=compose; query=compose-speed ;;
     trail) tag=trail; query=trail-speed ;;
     witness) tag=witness; query=witness-speed ;;
     pivot) tag=pivot; query=pivot-speed ;;
@@ -31,7 +32,7 @@ mkdir "$tmp/empty"
         {jsonrpc:"2.0",id:(.key+1),method:"tools/call",params:{name:"graph",arguments:{node:.value.id}}}' > ../calls
     cat ../hello ../calls | "$bin" mcp > ../reply
     : > ../score
-    if [[ $tag == route || $tag == relay || $tag == pivot || $tag == witness || $tag == trail ]]; then
+    if [[ $tag == route || $tag == relay || $tag == pivot || $tag == witness || $tag == trail || $tag == compose ]]; then
         sample() {
             jq -sc --args 'INDEX(.params.arguments.node) as $ix |
                 $ARGS.positional|to_entries[]|$ix[.value]+{id:(.key+1)}' "$@" < ../calls > ../batch
@@ -46,7 +47,7 @@ mkdir "$tmp/empty"
                 {queries:$ks,calls:length,cli_bytes:([$ks[]|. as $k|($raw|split("\n"))[$ids|index($k)]|utf8bytelength+1]|add),
                  mcp_request_bytes:($input|utf8bytelength),mcp_reply_bytes:($output|utf8bytelength)} end' ../result >> ../score
         }
-        if [[ $tag == relay || $tag == pivot || $tag == witness || $tag == trail ]]; then
+        if [[ $tag == relay || $tag == pivot || $tag == witness || $tag == trail || $tag == compose ]]; then
             sample "$tag-perf" "$tag-wtn" "$tag-mathlib"
             sample "$tag-speed"
             if [[ $tag == witness ]]; then
@@ -82,6 +83,18 @@ mkdir "$tmp/empty"
                   $s == {official:false,order:["witness","trail"],mac:$s.mac,wtn:$s.wtn,mathlib:$s.mathlib} and
                   ([$s.mac,$s.wtn,$s.mathlib]|map({official:false,order:$s.order}+.)) ==
                   [$p["trail-perf"].body,$p["trail-wtn"].body,$p["trail-mathlib"].body]' ../index >/dev/null
+            elif [[ $tag == compose ]]; then
+                sample compose-perf compose-without compose-wtn compose-gain compose-audit compose-replay
+                sample compose-local
+                jq -e 'INDEX(.id) as $p | $p["compose-speed"].body as $s |
+                  $p["compose-local"].body as $r | $p["compose-without"].body as $w |
+                  $p["compose-audit"].body as $a | $p["compose-replay"].body as $t |
+                  $s == {official:false,order:["trail","compose"],mac:$s.mac,wtn:$s.wtn,mathlib:$s.mathlib} and
+                  ([$s.mac,$s.wtn,$s.mathlib]|map({official:false,order:$s.order}+.)) ==
+                  [$p["compose-perf"].body,$p["compose-wtn"].body,$p["compose-mathlib"].body] and
+                  $r == {official:false,order:$s.order,mac:($s.mac|{n,x}),removed:$w.removed.id,
+                  without_x:$w.remaining.x,wtn:($s.wtn|{vs_lean,vs_parent:.x,met}),mathlib_x:$p["compose-gain"].body.mathlib[1],
+                  composed:[$a.composed,$a.restored],replay:[$t.n,$t.totals[1],$t.totals[2]]}' ../index >/dev/null
             elif [[ $tag == pivot ]]; then
                 jq -e 'INDEX(.id) as $p | $p["pivot-speed"].body as $s |
                   $s == {official:false,order:["relay","pivot"],mac:$s.mac,wtn:$s.wtn,mathlib:$s.mathlib} and
@@ -103,7 +116,7 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
     ($pages[0]|map(.body)) as $data | ($pages[0]|map(.id)) as $keys |
     ($keys|index($query)) as $i |
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
-    (if $tag=="route" or $tag=="relay" or $tag=="pivot" or $tag=="witness" or $tag=="trail" then
+    (if $tag=="route" or $tag=="relay" or $tag=="pivot" or $tag=="witness" or $tag=="trail" or $tag=="compose" then
         {score:{before:$score[0],after:$score[1],metric:"utf8",first_id:1,includes_handshake:false}}
      elif $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
         mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}
@@ -112,8 +125,8 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
         {arena:{query:$keys[$n],cli_bytes:($stdout|split("\n")|.[$n]|size),
            mcp_request_bytes:($calls|split("\n")|.[$n]|size),mcp_reply_bytes:($reply|split("\n")|.[$n+1]|size)}}
      else {} end) as $group |
-    ((if $tag=="witness" or $tag=="trail" then
-        if ($score|length)!=(if $tag=="trail" then 6 else 4 end) or $score[2].calls!=(if $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
+    ((if $tag=="witness" or $tag=="trail" or $tag=="compose" then
+        if ($score|length)!=(if $tag=="trail" then 6 else 4 end) or $score[2].calls!=(if $tag=="compose" then 6 elif $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
            ($score[3]|.mcp_request_bytes+.mcp_reply_bytes)>=($score[2]|.mcp_request_bytes+.mcp_reply_bytes)
         then error("result_cost") else
            {result:{before:$score[2],after:$score[3],metric:"utf8",first_id:1,includes_handshake:false}}

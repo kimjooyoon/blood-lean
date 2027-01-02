@@ -7,6 +7,7 @@ case "$profile" in
     pivot) parent=relay ;;
     witness) parent=pivot ;;
     trail) parent=witness ;;
+    compose) parent=trail ;;
     *) exit 2 ;;
 esac
 src=bench/$profile

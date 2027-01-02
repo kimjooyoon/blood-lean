@@ -1,0 +1,152 @@
+namespace leaner
+
+@derive(Copy)
+struct PostFn {
+    decl: u32 = HC_NO,
+    k: u32 = 0,
+    major: u32 = 0,
+    rec_info: u32 = 0,
+    off: u32 = 0,
+    tail: u32 = 0,
+}
+
+@inline(never)
+fn Hc.post_fn(mut h: Hc, env: Env, d: u32, k: u32, args: Vec<u32>, f: CasesFn) {
+    let n = args.len()
+    if h.window.on || k == 0 || k > 15 || f.i >= f.k || n <= f.k.to_u64() || n > 15 { return }
+    let count = n - f.k.to_u64()
+    let x = env.base_exprs[expr_index(args[n - 1 - f.i.to_u64()].to_u64())]
+    if x.tag != EXPR_BVAR || x.a >= k { return }
+    let r = env.rec_infos[f.rec_info.to_u64()]
+    if r.rules_len < 2 || r.rules_len > 16 { return }
+    let off = h.arms.len()
+    if off > 0xffff_ffc0 { return }
+    let keep = false
+    defer { if !keep { h.arms.truncate(off) } }
+    for i in 0..count {
+        let var = env.base_exprs[expr_index(args[i].to_u64())]
+        if var.tag != EXPR_BVAR || var.a >= k { return }
+        h.arms.push(var.a)
+    }
+    for j in 0..r.rules_len {
+        let nf = env.rec_rules[(r.rules_off + j).to_u64()].nfields
+        let ih = h.arms[(f.off + 2 * j + 1).to_u64()]
+        let e = h.arms[(f.off + 2 * j).to_u64()]
+        if nf.to_u64() + count + k.to_u64() > 61 { return }
+        for i in 0..nf {
+            let term = env.base_exprs[expr_index(e.to_u64())]
+            if term.tag != EXPR_APP { return }
+            let b = env.base_exprs[expr_index(term.b.to_u64())]
+            if b.tag != EXPR_BVAR || b.a != ih + i { return }
+            e = term.a
+        }
+        let fnvar = env.base_exprs[expr_index(e.to_u64())]
+        if fnvar.tag != EXPR_BVAR || fnvar.a < nf + ih || fnvar.a - nf - ih >= f.k { return }
+        let body = args[count + (fnvar.a - nf - ih).to_u64()]
+        for i in 0..(nf.to_u64() + count) {
+            let b = env.base_exprs[expr_index(body.to_u64())]
+            if b.tag != EXPR_LAM { return }
+            body = b.c
+        }
+        if (env.base_exprs[expr_index(body.to_u64())].info & FV_OVER) != 0 { return }
+        h.arms.push(body)
+    }
+    h.branches.post[d.to_u64() & 7] = PostFn { decl: d, k, major: x.a, rec_info: f.rec_info, off: off.to_u32(), tail: count.to_u32() }
+    keep = true
+}
+
+@inline(never)
+fn Hc.post_arm(mut h: Hc, env: Env, e: u32, fr: u64, n: u64, p: PostFn) -> u32 fails { HcStop } {
+    if p.k.to_u64() > n { return HC_NO }
+    let extra = n - p.k.to_u64()
+    let args: [u32; 16] = [0; 16]
+    let cur = e
+    for i in 0..n {
+        let a = env.base_exprs[expr_index(cur.to_u64())]
+        args[i] = a.b
+        cur = a.a
+    }
+    let hd = h.eval_other(env,cur,fr)?
+    let head = h.nodes[node_index(hd.to_u64())]
+    if head.tag != V_CONST || head.c != p.decl { return HC_NO }
+    let arg = h.eval(env,args[extra + p.major.to_u64()],fr)?
+    let major = h.whnf(env,arg)?
+    let mn = h.nodes[node_index(major.to_u64())]
+    let r = env.rec_infos[p.rec_info.to_u64()]
+    let (j, params, nf) = h.rule_for(env,r,major,mn)?
+    if j == HC_NO { return HC_NO }
+    let count = p.tail.to_u64()
+    let body = h.arms[p.off.to_u64() + count + j.to_u64()]
+    let out = h.apply_arm(env,fr,args,n,extra,body,mn,params,nf.to_u64()+count,0,count,0,true,false,p.off+1)?
+    if out != HC_NO && h.branches.audit {
+        h.branches.composed += 1
+        let left = h.steps_left()
+        defer { h.set_steps(left) }
+        h.set_steps(HC_MAX_STEPS)
+        let raw = h.apply_arm(env,fr,args,n,extra,body,mn,params,nf.to_u64()+count,0,count,0,false,false,p.off+1)?
+        let full = h.eval_other(env,e,fr)?
+        let orig = h.unfold(env,full,false)?
+        if orig != HC_NO && raw != HC_NO && h.unfold(env,orig,false)? == raw { h.branches.restored += 1 }
+    }
+    out
+}
+
+struct AuditInput {
+    env: Env,
+    cfg: CheckConfig,
+    engine: InOrder,
+    enabled: bool,
+    audit: bool,
+}
+
+struct AuditOutput {
+    env: Env,
+    cfg: CheckConfig,
+    pass: BranchPass,
+    checks: BranchChecks,
+}
+
+fn retry_audit(move input: AuditInput) -> Result<AuditOutput, KernelError> {
+    try {
+        let (pass, checks) = run_pass(input.env,input.cfg,move input.engine,input.enabled,input.audit)?
+        .Ok(AuditOutput { env: move input.env, cfg: move input.cfg, pass: move pass, checks: move checks })
+    } catch {
+        e => .Err(KernelError.make(e.kind,e.msg)),
+    }
+}
+
+fn deep_pass(move env: Env, move cfg: CheckConfig, enabled: bool, audit: bool) -> AuditOutput
+    needs { std.sys.Threads, Pages } fails { KernelError } {
+    let opts = std.sys.Thread.Options { stack_bytes: .Some(64 * 1024 * 1024) }
+    let engine = InOrder.new(env,cfg)?
+    let arg = AuditInput { env: move env, cfg: move cfg, engine: move engine, enabled, audit }
+    let .Ok(handle) = std.sys.Thread.spawn(move arg,opts,retry_audit) else {
+        fail KernelError.make("ResourceLimit","deep stack unavailable")
+    }
+    match std.sys.Thread.join(move handle) {
+        .Ok(r) => move r,
+        .Err(e) => { fail KernelError.make(e.kind,e.msg) },
+    }
+}
+
+pub fn audit_owned(move env: Env, move cfg: CheckConfig) -> BranchAudit
+    needs { std.sys.Threads, std.tasks.Tasks, Pages } fails { KernelError } {
+    cfg.retry_depth = cfg.max_depth == DEFAULT_TC_DEPTH
+    try {
+        return audit_branches(env,cfg)?
+    } catch {
+        e => {
+            if !cfg.retry_depth || e.kind != "ResourceLimit" || !e.msg.ends_with("max typechecker recursion depth exceeded") {
+                fail KernelError.make(e.kind,e.msg)
+            }
+        },
+    }
+    cfg.retry_depth = false
+    cfg.max_depth = 16_384
+    let _ = validate_env(env,cfg,true)?
+    let count = env.decls.len()
+    let a = deep_pass(move env,move cfg,false,false)?
+    let b = deep_pass(move a.env,move a.cfg,true,false)?
+    let c = deep_pass(move b.env,move b.cfg,true,true)?
+    BranchAudit { declarations: count, eager: move a.pass, lazy: move b.pass, shadow: move c.checks }
+}

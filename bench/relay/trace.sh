@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-relay}
-case "$profile" in relay|pivot|witness|trail) ;; *) exit 2 ;; esac
+case "$profile" in relay|pivot|witness|trail|compose) ;; *) exit 2 ;; esac
 p=bench/$profile
 bin=.build/$profile/lab-trial
 tmp=$(mktemp -d .build/$profile/trace.XXXXXXXX)
