@@ -19,7 +19,7 @@ $(CAP_BIN)/measure: $(RX_BENCH) $(CO)/paired.patch $(CO)/visit_pairs.blood $(CAP
 	@sh $(SG)/build.sh measure retention >&2
 
 $(CAP_BIN)/trial: $(CAP_BASE)
-$(CAP_BIN)/count $(CAP_BIN)/trial: $(FR_BASE) $(CAP_DIR)/build.sh $(CAP_DIR)/retention.blood $(CAP_DIR)/owners.blood $(CAP_DIR)/entry.blood $(CAP_DIR)/trace.patch $(RL)/weigh_main.blood
+$(CAP_BIN)/count $(CAP_BIN)/trial: $(FR_BASE) $(CAP_DIR)/build.sh $(CAP_DIR)/retention.blood $(CAP_DIR)/owners.blood $(CAP_DIR)/runs.blood $(CAP_DIR)/entry.blood $(CAP_DIR)/trace.patch $(RL)/weigh_main.blood
 	@bash $(CAP_DIR)/build.sh $(@F)
 
 .PHONY: retention-owners

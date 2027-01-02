@@ -1,0 +1,23 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct OwnerRun {
+    pub sha256: str,
+    pub widths: Vec<u64> = [],
+    pub ends: Vec<u64> = [],
+}
+
+fn expand_owners(env: Env, run: OwnerRun) -> Vec<u64> fails { KernelError } {
+    let n = env.decls.len()
+    let owners = Vec.with_capacity<u64>(n)
+    let last = 0u64
+    for entry in run.ends {
+        let end = entry >> 4
+        let tag = entry & 15
+        if end > n || end <= owners.len() || tag == 0 || tag > 8 || tag == last { fail KernelError.make("OwnerSpan", "") }
+        last = tag
+        while owners.len() < end { owners.push(tag - 1) }
+    }
+    if owners.len() != n { fail KernelError.make("OwnerMissing", "") }
+    owners
+}

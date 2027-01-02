@@ -11,7 +11,9 @@ jq -sce --rawfile table "$p/peers.tsv" --rawfile history "$p/history.tsv" --rawf
 jq -sce -f bench/frontier/arena.jq "$tmp/peers" "$p"/{sources,gap,job}.json > "$tmp/arena"
 bash bench/retention/summary.sh | cmp - bench/retention/summary.json
 jq -sce -f bench/retention/pages.jq bench/retention/{summary,report,dispatch}.json > "$tmp/retention"
-jq -sce --slurpfile peers "$tmp/arena" --slurpfile retention "$tmp/retention" '
+bash bench/shared/report.sh | cmp - bench/shared/report.json
+jq -ce -f bench/shared/pages.jq bench/shared/report.json > "$tmp/shared"
+jq -sce --slurpfile peers "$tmp/arena" --slurpfile retention "$tmp/retention" --slurpfile shared "$tmp/shared" '
     . as [$s,$m,$c,$a,$p,$lib,$b,$x,$k,$h] |
     ($s|{official,order,platform,mac,wtn,mathlib}) as $speed |
     [{id:"frontier",body:{next:[]}},
@@ -37,7 +39,7 @@ jq -sce --slurpfile peers "$tmp/arena" --slurpfile retention "$tmp/retention" '
         inputs:["perf/ite-taken-branch","perf/ite-taken-branch-bad"]}},
      {id:"frontier-build",body:{verify:$s.build,test:["make","-f","bench/frontier/Makefile","frontier-check"],
         measure:["make","-f","bench/frontier/Makefile","frontier-sample"],exe:[$m.baseline,$m.candidate]}}] |
-    [.[0],$peers[0][0]]+.[1:]+$retention[0]+$peers[0][1:] |
+    [.[0],$peers[0][0]]+.[1:]+$retention[0]+$shared[0]+$peers[0][1:] |
     .[0].body.next=map(.id)[1:] |
     if any(.[];.body|tojson|utf8bytelength>1024) then error("page_limit") else . end' \
     "$p"/{summary,effect,timing,audit,pairs,library,bounds,attempts,bands,bins}.json > "$tmp/index"

@@ -64,9 +64,20 @@ jq -e 'INDEX(.id) as $ix |
         next:["frontier-ownership","frontier-allocation","frontier-capacity","frontier-trial","frontier-replay"]}' ../index >/dev/null
 measure frontier-allocation frontier-trial frontier-ownership >> ../score
 measure frontier-retention >> ../score
+jq -e 'INDEX(.id) as $ix |
+    $ix["frontier-partition"].body as $p |
+    $ix["frontier-hot"].body as $h |
+    $ix["frontier-projection"].body as $s |
+    $ix["frontier-sharing"].body == (($p|{profile,workers,runs,decls,roots,timing}) + {
+        applications:$p.summary.calls,syntax:$p.summary.syntactic_repeats,matching:$p.summary.projected_repeats,
+        changed_values:$p.summary.values,unit:"calls incl retries",measured_hits:$s.measured_hits,
+        top:[$h.modules[]|[.module,.heads[0][0],.steps[0][0]]],
+        next:["frontier-partition","frontier-hot","frontier-operations","frontier-projection"]})' ../index >/dev/null
+measure frontier-partition frontier-hot frontier-projection >> ../score
+measure frontier-sharing >> ../score
 jq -sce --slurpfile pages ../index '
     def saves($n): .[0].calls==$n and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes;
-    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(3))
+    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(3)) and (.[6:8]|saves(3))
     then {unit:"UTF-8",includes_handshake:false,cli:"stdout with LF",mcp:"request and reply with LF",
-        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]},retention:{before:.[4],after:.[5]}}
+        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]},retention:{before:.[4],after:.[5]},sharing:{before:.[6],after:.[7]}}
     else error("wire") end' ../score

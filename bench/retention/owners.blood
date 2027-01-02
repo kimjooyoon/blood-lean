@@ -1,13 +1,6 @@
 namespace leaner
 
 @derive(std.Json)
-pub struct OwnerRun {
-    pub sha256: str,
-    pub widths: Vec<u64> = [],
-    pub ends: Vec<u64> = [],
-}
-
-@derive(std.Json)
 pub struct OwnedWork {
     pub decls: u64 = 0,
     pub stolen: u64 = 0,
@@ -47,21 +40,6 @@ pub fn capture_owners(env: Env, move cfg: CheckConfig, digest: str) -> OwnerRun
     }
     out.ends.push(count * 16 + last)
     out
-}
-
-fn expand_owners(env: Env, run: OwnerRun) -> Vec<u64> fails { KernelError } {
-    let n = env.decls.len()
-    let owners = Vec.with_capacity<u64>(n)
-    let last = 0u64
-    for entry in run.ends {
-        let end = entry >> 4
-        let tag = entry & 15
-        if end > n || end <= owners.len() || tag == 0 || tag > 8 || tag == last { fail KernelError.make("OwnerSpan", "") }
-        last = tag
-        while owners.len() < end { owners.push(tag - 1) }
-    }
-    if owners.len() != n { fail KernelError.make("OwnerMissing", "") }
-    owners
 }
 
 pub fn owned_work(env: Env, cfg: CheckConfig, run: OwnerRun, widths: Vec<u64>, sorted: bool) -> OwnedWork

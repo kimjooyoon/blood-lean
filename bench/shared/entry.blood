@@ -1,0 +1,21 @@
+namespace blood_lean
+
+pub fn weights(file: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let raw = try { std.sys.Fs.read_text("bench/retention/owners.json")? } catch { _ => { fail leaner.KernelError.make("OwnerRead", "") } }
+    let runs = try { std.json.decode<Vec<leaner.OwnerRun>>(raw)? }
+        catch { _ => { fail leaner.KernelError.make("OwnerFormat", "") } }
+    if runs.len() != 32 { fail leaner.KernelError.make("OwnerCount", "") }
+    let digest = file_key(file)?
+    let env = read_env(file)?
+    let stats = leaner.run_env(env, policy(8))?
+    let out: Vec<leaner.AppReport> = []
+    for k in 0u64..16 {
+        if runs[k].sha256 != digest { continue }
+        let row = leaner.measure_apps(env, policy(8), runs[k])?
+        if row.decls != stats.total_decls || row.skipped != 0 { fail leaner.KernelError.make("AppCoverage", "") }
+        out.push(move row)
+    }
+    if out.len() != 8 { fail leaner.KernelError.make("RunCount", "") }
+    std.json.encode(out)
+}

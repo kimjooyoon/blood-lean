@@ -1,0 +1,76 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -447,2 +447,3 @@
+ pub struct Hc {
++    plane: AppMeter = AppMeter {},
+     branches: BranchMeter = BranchMeter {},
+@@ -932,2 +933,3 @@
+ fn Hc.clear(mut h: Hc) {
++    if h.plane.on { h.plane.epoch += 1 }
+     h.branches.plan.expr = HC_NO
+@@ -1282,2 +1284,3 @@
+ fn Hc.push_node(mut h: Hc, slot: u64, hash: u64, tag: u8, top: u16, a: u32, b: u32, c: u32) -> u32 {
++    h.plane.n[2] += 1
+     let id = small_id(h.nodes.len())
+@@ -2325,2 +2328,3 @@
+ fn Hc.load(mut h: Hc, m: u64, list: u32) -> u64 {
++    h.plane.n[6] += 1
+     let sp = h.sp
+@@ -2411,2 +2415,3 @@
+ fn Hc.step_on(mut h: Hc) fails { HcStop } {
++    h.plane.n[0] += 1
+     let s = h.steps - 1
+@@ -2433,2 +2438,4 @@
+ fn Hc.atom_here(mut h: Hc, env: Env, e: u32, key: u64) -> u32 fails { HcStop } {
++    h.plane.n[12] += 1
++    if h.plane.on { h.plane.visit(env, e, 2) }
+     let v = h.make_atom(env, e, env.base_exprs[expr_index(e.to_u64())], (key >> 32).to_u32())?
+@@ -2571,2 +2578,7 @@
+ fn Hc.eval_app(mut h: Hc, env: Env, e: u32, fr: u64) -> u32 fails { HcStop } {
++    h.plane.n[10] += 1
++    if h.plane.on {
++        h.plane.visit(env, e, 0)
++        h.project_visit(env, e, fr, 0)
++    }
+     let flags = env.base_exprs[expr_index(e.to_u64())].flags
+@@ -3116,2 +3128,3 @@
+ fn Hc.const_type(mut h: Hc, env: Env, v: u32) -> u32 fails { HcStop } {
++    h.plane.n[9] += 1
+     let n = h.nodes[node_index(v.to_u64())]
+@@ -3132,2 +3145,3 @@
+ fn Hc.type_new(mut h: Hc, env: Env, v: u32) -> u32 fails { HcStop } {
++    h.plane.n[8] += 1
+     let n = h.nodes[node_index(v.to_u64())]
+@@ -3341,2 +3355,3 @@
+ fn Hc.whnf_core_new(mut h: Hc, env: Env, v0: u32, d: u32) -> u32 fails { HcStop } {
++    h.plane.n[7] += 1
+     if d < h.visible && h.inert[in_table(d.to_u64(), h.inert.len())] == 0 && h.find_inert(env, d) == 1 { return v0 }
+@@ -4541,2 +4556,3 @@
+ fn Hc.compare_new(mut h: Hc, env: Env, a: u32, b: u32, types: bool, key: u64, slot: u64) -> bool fails { HcStop } {
++    h.plane.n[3] += 1
+     h.enter()?
+@@ -4816,2 +4832,3 @@
+ fn Hc.eq_proof(mut h: Hc, env: Env, a: u32, b: u32) -> u8 fails { HcStop } {
++    h.plane.n[5] += 1
+     let s = h.tag(a)
+@@ -5026,2 +5043,3 @@
+ fn Hc.eq_core(mut h: Hc, env: Env, a0: u32, b0: u32, types: bool, tried: bool) -> bool fails { HcStop } {
++    h.plane.n[4] += 1
+     let q = 0u8
+@@ -5243,2 +5261,4 @@
+ fn Hc.constant_pair(mut h: Hc, env: Env, e: u32, n: ExprNode, fr: u64) -> u64 fails { HcStop } {
++    h.plane.n[13] += 1
++    if h.plane.on { h.plane.visit(env, e, 3) }
+     let key = fr_key(e, (n.flags & FLAG_HAS_PARAM_UNIV) != 0, fr)
+@@ -5471,2 +5491,7 @@
+ fn Hc.application(mut h: Hc, env: Env, e: u32, fr: u64, both: bool) -> u64 fails { HcStop } {
++    h.plane.n[11] += 1
++    if h.plane.on {
++        h.plane.visit(env, e, 1)
++        h.project_visit(env, e, fr, if both { 2 } else { 1 })
++    }
+     // The arguments from the last to the first. More than 16 are taken in turns.
+@@ -7171,2 +7196,3 @@
+ fn Hc.attempt(mut h: Hc, env: Env, decl: DeclEntry, steps: u64 = HC_MAX_STEPS) -> u8 {
++    h.plane.n[1] += 1
+     // A limit that does not fit lets nothing through.
