@@ -59,6 +59,7 @@ relay-audit: $(RL_BIN)/lab-trial .build/arena-2027-01-01/sha256
 
 relay-check: relay relay-proof relay-audit $(RL_BIN)/smoke $(RL_BIN)/shadow $(RL_BIN)/binders $(BIN) $(LAB) $(EXPORT) $(REF)
 	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
+	@bash bench/lens/wire.sh $(RL_BIN)/blood-lean | cmp - bench/lens/wire.json
 	@bash $(RT)/test.sh full relay | cmp - $(RT)/test.json
 	@bash $(RL)/test.sh full | cmp - $(RL)/test.json
 	@bash $(AP)/audit.sh relay | cmp - $(AP)/audit.json
@@ -95,10 +96,9 @@ $(RL_BIN)/blood-lean: $(RL_BASE) $(RL_AGENT)
 .PHONY: relay-pages relay-dist
 relay-pages: $(RL_BIN)/blood-lean $(RL_BIN)/measure $(RB)/compare
 	@bash $(PIPE)/verify-pages.sh relay | cmp - $(RL)/wire.json
-	@bash bench/lens/wire.sh $(RL_BIN)/blood-lean | cmp - bench/lens/wire.json
 	@cat $(RL)/wire.json
 
-relay-dist: relay verify-relay
+relay-dist: $(RL_BIN)/arena verify-relay
 	@sh $(RT)/dist.sh relay
 
 .PHONY: relay-weights relay-trace relay-linux relay-fetch relay-peers verify-relay-linux

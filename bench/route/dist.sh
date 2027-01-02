@@ -21,7 +21,13 @@ jq '."mcpServers"."blood-lean".command="./blood-lean"' .mcp.json > "$tmp/.mcp.js
     cd "$tmp"
     export LC_ALL=C COPYFILE_DISABLE=1
     shasum -a 256 blood-lean arena manifest.json .mcp.json LICENSE licenses/* > sha256
-    tar -czf "$archive" blood-lean arena manifest.json .mcp.json LICENSE licenses sha256
+    export TZ=UTC
+    chmod 755 blood-lean arena
+    chmod 644 manifest.json .mcp.json LICENSE licenses/* sha256
+    touch -t 197001010000.00 blood-lean arena manifest.json .mcp.json LICENSE licenses/* sha256
+    tar --format ustar --uid 0 --gid 0 --uname root --gname wheel -cf bundle.tar \
+        blood-lean arena manifest.json .mcp.json LICENSE licenses/* sha256
+    gzip -n -9 -c bundle.tar > "$archive"
     tar -xzf "$archive" -C check
     cd check
     shasum -a 256 -c -s sha256
