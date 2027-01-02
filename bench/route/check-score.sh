@@ -40,9 +40,14 @@ jq -se '
     ($list|INDEX(.id)) as $idx |
     $idx["route-score"].body as $s | $idx["route-groups"].body as $g |
     $idx["route-history"].body.rows as $history |
+    $idx["route-mathlib"].body as $m |
     def g: {n:.cases,wall_ns,instructions,peak_bytes};
     def exact($m;$x): (($m-$x)|abs)<=0.000050001;
     $s.mathlib==false and $s.published_rank==false and
+    $m.official==false and $m.repeats==2 and $m.scope=="macos_fifo" and
+    ($m.profiles==[$m.order[0],$m.order[1]]) and
+    (["wall_ns","instructions"]|all(. as $k|
+        $m.strictly_lower_all_pairs[$k]==([$m[$k][0][] as $a|$m[$k][1][] as $b|$b<$a]|all))) and
     ([$s.vs[].base]|unique|length)==3 and
     ($s.vs|all(. as $v|($history|map(select(.[0]==$v.base))) as $row|
         ($row|length)==1 and exact($v.wall_x;$row[0][1]/$s.wall_ns) and
@@ -52,6 +57,9 @@ jq -se '
     $s.wall_ns==($accepted.wall_ns[1]+$rejected.wall_ns[1]) and
     $s.instructions==($accepted.instructions[1]+$rejected.instructions[1]) and
     $s.peak_bytes==([$accepted.peak_bytes[1],$rejected.peak_bytes[1]]|max) and
+    $wire.score.first_id==1 and $wire.score.includes_handshake==false and
+    $wire.score.before.queries==["route-linux","route-target","route-history"] and
+    $wire.score.after.queries==["route-score"] and
     $wire.score.before.calls==3 and $wire.score.after.calls==1 and
     $wire.score.after.cli_bytes==($s|tojson|utf8bytelength+1) and
     $wire.score.after.mcp_reply_bytes<768 and

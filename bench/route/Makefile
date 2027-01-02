@@ -34,6 +34,11 @@ route-coverage: $(RT_BIN)/lab-trial $(REF) $(BIN) corpus-checks
 	$(RT_BIN)/lab-trial schedule all > "$$tmp/schedule"; cmp "$$tmp/schedule" bench/scheduling.json; \
 	$(RT_BIN)/lab-trial semantics all > "$$tmp/semantics"; cmp "$$tmp/semantics" bench/semantics.json
 
+.PHONY: route-mathlib
+route-mathlib: $(RB)/compare $(AP_BIN)/arena $(RT_BIN)/arena
+	@if ! test -f .build/arena-library/good/mathlib.ndjson.zst; then sh bench/arena/library.sh --prepare mathlib >&2; fi
+	@$(RB)/compare mathlib-trial route
+
 route-stream: $(RT_BIN)/arena replay-inputs
 	@bash $(RX)/stream.sh route
 
@@ -65,6 +70,7 @@ route-check: route route-proof route-audit $(RT_BIN)/smoke $(RT_BIN)/shadow $(RT
 verify-route: route-proof route-smoke route-pages verify-route-linux $(RT_BIN)/measure
 	@bash $(RT)/verify.sh
 	@bash $(RT)/check-score.sh
+	@sh $(FD)/verify-mathlib.sh route
 	@cd $(RT) && shasum -a 256 -c -s sha256
 
 .PHONY: route-smoke
@@ -84,7 +90,7 @@ $(RT_BIN)/blood-lean: $(RT_BASE) $(RT)/graph.patch $(RT)/pages.sha256 $(RT)/page
 	@sh agent/build.sh blood-lean route >&2
 
 .PHONY: route-pages route-dist
-route-pages: $(RT_BIN)/blood-lean $(RT_BIN)/measure
+route-pages: $(RT_BIN)/blood-lean $(RT_BIN)/measure $(RB)/compare
 	@bash $(PIPE)/verify-pages.sh route | cmp - $(RT)/wire.json
 	@cat $(RT)/wire.json
 

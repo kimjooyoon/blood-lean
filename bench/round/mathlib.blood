@@ -38,6 +38,7 @@ priv fn library_sample(mut samples: MacSamples) -> u64
 }
 
 priv fn library_profiles(feed: str) -> (str, str) fails { Failure } {
+    if feed == "route" { return ("apart","route") }
     if feed == "fifo" { return ("pipe","burst") }
     if feed == "stdin" { return ("pipe-stdin","burst-stdin") }
     ensure(feed == "fold", "mathlib_feed")?
@@ -51,8 +52,8 @@ priv fn library_trial(feed: str = "fold") -> str
     let digest = invoke("/bin/bash",["bench/fold/mathlib.sh","digest"],0)?.trim()
     ensure(digest==LIBRARY_INPUT,"mathlib_export")?
     let (a,b) = library_profiles(feed)?
-    let old = if feed == "fold" { ".build/redex/arena" } else { ".build/pipe/arena" }
-    let new = if feed == "fold" { ".build/fold/arena" } else { ".build/burst/arena" }
+    let old = if feed == "stdin" { ".build/pipe/arena" } else { ".build/$a/arena" }
+    let new = if feed == "stdin" { ".build/burst/arena" } else { ".build/$b/arena" }
     let record = LibraryRun { archive, sha256:move digest,
         before:MacSamples { checker:a.clone() },after:MacSamples { checker:b.clone() },
         cpu:invoke("sysctl",["-n","machdep.cpu.brand_string"],0)?.trim(),

@@ -2,11 +2,16 @@
 set -eu
 cd "$(dirname "$0")/../.."
 tool=.build/round/compare
-input=bench/fold/mathlib.json
-tmp=$(mktemp -d .build/fold/library.XXXXXXXX)
+case "${1:-fold}" in
+    fold) left=redex; right=fold; set -- ;;
+    route) left=apart; right=route; set -- route ;;
+    *) exit 2 ;;
+esac
+input=bench/$right/mathlib.json
+tmp=$(mktemp -d ".build/$right/library.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
-"$tool" mathlib-summary "$input" > "$tmp/result"
-jq -es '
+"$tool" mathlib-summary "$@" "$input" > "$tmp/result"
+jq -es --arg a "$left" --arg b "$right" '
     . as [$raw,$summary,$left,$right,$host] |
     def avg: add / length | floor;
     ([$raw.before,$raw.after]) as $xs |
@@ -16,15 +21,16 @@ jq -es '
     $raw.cpu==$host.cpu and $raw.os==$host.os and $raw.compiler==$host.compiler and
     $raw.baseline==$left.arena and $raw.candidate==$right.arena and
     ([$left,$right]|all(.cases|any(.name=="mathlib" and .sha256==$raw.sha256 and .exit==0))) and
-    ($xs|all(.exit==[0,0])) and $raw.order==["redex","fold","fold","redex"] and
+    ($xs|all(.exit==[0,0])) and $raw.order==[$a,$b,$b,$a] and
+    ($a!="apart" or ($raw.peak_footprint|length)==4) and
     $summary=={official:false,stream:true,repeats:2,mean_wall_ns:$wall,mean_instructions:$work,
                peak_bytes:$peak,elapsed_x:($wall[0]/$wall[1]),instructions_x:($work[0]/$work[1]),
                peak_after_over_before:($peak[1]/$peak[0])}' "$input" "$tmp/result" \
-    bench/redex/stream.json bench/fold/stream.json bench/fold/kernel.json >/dev/null
+    "bench/$left/stream.json" "bench/$right/stream.json" "bench/$right/kernel.json" >/dev/null
 for m in '.official=true' '.sha256=("b"*64)' '.before.exit[0]=1' '.after.instructions[1]=0' \
     '.order|=sort' '.baseline=.candidate' '.after.max_rss|=.[0:1]' '.before.wall_ns[1]=0'; do
     jq -c "$m" "$input" > "$tmp/mutant"
-    if "$tool" mathlib-summary "$tmp/mutant" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+    if "$tool" mathlib-summary "$@" "$tmp/mutant" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
     test ! -s "$tmp/out"
     grep -q '^mathlib_' "$tmp/err"
 done

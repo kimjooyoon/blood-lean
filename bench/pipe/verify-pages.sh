@@ -26,26 +26,37 @@ mkdir "$tmp/empty"
         ($pages[0]+[{id:($tag+"-none")}])|to_entries[]|
         {jsonrpc:"2.0",id:(.key+1),method:"tools/call",params:{name:"graph",arguments:{node:.value.id}}}' > ../calls
     cat ../hello ../calls | "$bin" mcp > ../reply
+    : > ../score
+    if [[ $tag == route ]]; then
+        sample() {
+            jq -sc --args 'INDEX(.params.arguments.node) as $ix |
+                $ARGS.positional|to_entries[]|$ix[.value]+{id:(.key+1)}' "$@" < ../calls > ../batch
+            cat ../hello ../batch | "$bin" mcp | tail -n +2 > ../result
+            jq -sce --rawfile input ../batch --rawfile output ../result --slurpfile pages ../index --rawfile raw ../cli '
+                ($input|split("\n")[:-1]|map(fromjson)) as $requests |
+                ($requests|map(.params.arguments.node)) as $ks |
+                ($pages[0]|map(.id)) as $ids |
+                if map(.id)!=[range(1;($ks|length)+1)] or any(.[];.result.isError!=false) or
+                   map(.result.content[0].text|fromjson)!=[$ks[]|. as $k|$pages[0][$ids|index($k)].body]
+                then error("batch") else
+                {queries:$ks,calls:length,cli_bytes:([$ks[]|. as $k|($raw|split("\n"))[$ids|index($k)]|utf8bytelength+1]|add),
+                 mcp_request_bytes:($input|utf8bytelength),mcp_reply_bytes:($output|utf8bytelength)} end' ../result >> ../score
+        }
+        sample route-linux route-target route-history
+        sample route-score
+    fi
     rc=0
     "$bin" graph "$tag-none" > ../failure || rc=$?
     test "$rc" = 2
 )
 jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --slurpfile unknown "$tmp/failure" --slurpfile cli "$tmp/cli" \
-    --rawfile calls "$tmp/calls" --rawfile reply "$tmp/reply" --rawfile stdout "$tmp/cli" '
+    --slurpfile score "$tmp/score" --rawfile calls "$tmp/calls" --rawfile reply "$tmp/reply" --rawfile stdout "$tmp/cli" '
     def size: utf8bytelength+1;
     ($pages[0]|map(.body)) as $data | ($pages[0]|map(.id)) as $keys |
     ($keys|index($query)) as $i |
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
-    def lengths($array;$offset;$ks):
-        [$ks[]|. as $key|($keys|index($key)) as $at|
-         if $at==null then error("graph_lookup") else ($array|split("\n")|.[$at+$offset]|size) end]|add;
-    def transfer($ks):
-        {queries:$ks,calls:($ks|length),cli_bytes:lengths($stdout;0;$ks),
-          mcp_request_bytes:lengths($calls;0;$ks),mcp_reply_bytes:lengths($reply;1;$ks)};
     (if $tag=="route" then
-        transfer(["route-linux","route-target","route-history"]) as $before |
-        transfer(["route-score"]) as $after |
-        {score:{before:$before,after:$after,metric:"utf8",includes_handshake:false}}
+        {score:{before:$score[0],after:$score[1],metric:"utf8",first_id:1,includes_handshake:false}}
      elif $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
         mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}
      elif ($tag=="nested" or $tag=="apart") then

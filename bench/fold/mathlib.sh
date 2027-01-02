@@ -6,8 +6,8 @@ case "$1" in
     digest) zstd -qdc "$file" | shasum -a 256 | cut -d' ' -f1 ;;
     pipe-stdin|burst-stdin|nested-stdin|apart-stdin)
         zstd -qdc "$file" | /usr/bin/time -l ".build/${1%-stdin}/arena" /dev/stdin ;;
-    redex|fold|pipe|burst|nested|apart)
-        work=$(mktemp -d .build/fold/feed.XXXXXXXX)
+    redex|fold|pipe|burst|nested|apart|route)
+        work=$(mktemp -d ".build/$1/feed.XXXXXXXX")
         trap 'rm -r "$work"' EXIT
         mkfifo "$work/input"
         zstd -qdc "$file" > "$work/input" &
