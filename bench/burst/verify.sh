@@ -26,7 +26,7 @@ bash bench/burst/pages.sh json > "$tmp/rows"
 jq -e --slurpfile raw bench/burst/fifo.json --slurpfile again bench/burst/stdin.json '
     def metadata: del(.before,.after,.order,.peak_footprint);
     ($raw[0]|metadata)==($again[0]|metadata) and
-    (map(.id)==["burst","burst-fifo","burst-stdin","burst-wtn","burst-scope","burst-checks","burst-cost","burst-method","burst-speed","burst-phases","burst-local"]) and
+    (map(.id)==["burst","burst-fifo","burst-stdin","burst-wtn","burst-scope","burst-checks","burst-cost","burst-method","burst-speed","burst-phases","burst-local","burst-transport","burst-linux","burst-peers","burst-history","burst-budget","burst-stack"]) and
     all(.body | (tojson|utf8bytelength)<=1024) and
     (.[3].body|.decls==3525 and .roots==24 and .runs==224 and .goal_x==10000 and
         .meets_target==(.burst_ns<=.max_ns) and .max_ns==(.lean_ns/.goal_x|floor)) and
@@ -35,7 +35,14 @@ jq -e --slurpfile raw bench/burst/fifo.json --slurpfile again bench/burst/stdin.
     (.[6].body.query==.[8].id and .[6].body.cli_bytes==(.[8].body|tojson|utf8bytelength+1) and
         .[6].body.wtn.cli_bytes==(.[3].body|tojson|utf8bytelength+1)) and
     (.[8].body=={official:false,wtn:(.[3].body|{vs_lean,vs_fold}),
-        mathlib_vs_pipe:{fifo:.[1].body.elapsed_x,stdin:.[2].body.elapsed_x}})
+        mathlib_vs_pipe:{fifo:.[1].body.elapsed_x,stdin:.[2].body.elapsed_x}}) and
+    (.[12].body as $linux | .[14].body.rows[-2:] as $rows |
+        ($rows|map(.[0]))==$linux.runs and ($rows|map(.[1]))==$linux.revs and
+        ($rows|map(.[3]))==$linux.wall_ns and ($rows|map(.[4]))==$linux.instructions and
+        ($rows|map(.[5]))==$linux.max_rss_bytes) and
+    (.[15].body | .min_changed==(.selected|length) and .max_saved_one_fewer<.must_save and
+        .others_unchanged+(.selected|map(.weight)|add)==.total and
+        .others_unchanged+.max_for_selected+1==.best)
 ' "$tmp/rows" >/dev/null
 for m in '.visits[2].checked=0' '.visits[1].roots=0' '.visits[3].ns[0]=0'; do
     jq -c "$m" bench/burst/kernel.json > "$tmp/bad"

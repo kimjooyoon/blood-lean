@@ -1,6 +1,7 @@
 case "$profile" in
     redex) first=696; second=696@cde720ff0cf2; run=53247125650 ;;
     fold) first=696@cde720ff0cf2; second=696@dfbe33bab5ce; run=53250837005 ;;
+    burst) first=696@dfbe33bab5ce; second=696@c4548072e920; run=53258454229 ;;
     *) exit 2 ;;
 esac
 d=bench/$profile

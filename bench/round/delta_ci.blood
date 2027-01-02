@@ -190,6 +190,9 @@ priv fn ci_pin(id: str, full: bool = false) -> CiPin fails { Failure } {
             digest:"647c9566ded7213bb0981fd52936c908477a9ac5ff0aae944e0ce3f380b2a4cb" },
         "696" => CiPin { id:"696", rev:ADMISSION_REV, run:"53239888136", head:ADMISSION_HEAD,
             digest:"fe2e256f6db2df4830e4fd1774457694cb9ec348ba04ef33bf068a7fae008beb" },
+        "696@c4548072e920" => CiPin { id:"696@c4548072e920", rev:BURST_REV, run:"53258454229", head:BURST_HEAD,
+            paired_from:"696@dfbe33bab5ce", paired_digest:"42844cb783dc905cb918832b118f8ad8c854cfd4c81b62c2cd81ba60e5f6bfad",
+            digest:"579175c99a4f84aa5279565c7974c951c9075600742f24cdd105a89bf2a5cb16" },
         "696@dfbe33bab5ce" => CiPin { id:"696@dfbe33bab5ce", rev:FOLD_REV, run:"53250837005", head:FOLD_HEAD,
             paired_from:"696@cde720ff0cf2", paired_digest:"4fb3b8b3dba5c76017e367d806c6291ee2201d4fd29c060ad2c270455d7bde05",
             digest:"892cd866a57baca0c538621b6c3863c93aa98b7f702961498fd2730719dad7f1" },
@@ -426,7 +429,7 @@ struct CiLive {
 pub fn ci_live(id: str, input: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let pin = ci_pin(id)?
-    ensure(id == "695" || id == "696" || pin.rev == REDEX_REV || pin.rev == FOLD_REV, "ci_predecessor")?
+    ensure(id == "695" || id == "696" || !pin.paired_from.is_empty(), "ci_predecessor")?
     let raw = std.sys.Fs.read_regular_bounded_nofollow(input,67108864)?
     let files = Set.new<str>()
     let tasks = Vec.new<ArenaTask>()

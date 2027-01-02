@@ -67,6 +67,7 @@ burst-smoke: $(BU_BIN)/test
 
 burst-proof:
 	@lean -DwarningAsError=true $(BU)/Burst.lean
+	@bash $(BU)/budget.sh
 
 burst-coverage: $(BU_BIN)/lab-trial $(REF) $(BIN) corpus-checks
 	@set -eu; tmp=$$(mktemp -d $(BU_BIN)/coverage.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
@@ -75,7 +76,7 @@ burst-coverage: $(BU_BIN)/lab-trial $(REF) $(BIN) corpus-checks
 	$(BU_BIN)/lab-trial schedule all > "$$tmp/schedule"; cmp "$$tmp/schedule" bench/scheduling.json; \
 	$(BU_BIN)/lab-trial semantics all > "$$tmp/semantics"; cmp "$$tmp/semantics" bench/semantics.json
 
-burst-check: burst burst-smoke burst-proof $(BIN) $(LAB) $(BU_BIN)/binders .build/arena-2027-01-01/sha256
+burst-check: burst burst-smoke burst-proof burst-transport $(BIN) $(LAB) $(BU_BIN)/binders .build/arena-2027-01-01/sha256
 	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
 	@bash $(RX)/pipe.sh burst
 	@bash $(BU)/boundary.sh
@@ -93,6 +94,25 @@ burst-pages: $(BU_BIN)/blood-lean $(RB)/compare $(BU_BIN)/measure
 	@set -eu; tmp=$$(mktemp $(BU_BIN)/wire.XXXXXXXX); trap 'rm "$$tmp"' EXIT; \
 	bash $(PIPE)/verify-pages.sh burst > "$$tmp"; cmp "$$tmp" $(BU)/wire.json; cat "$$tmp"
 
-verify-burst: $(RB)/compare burst-smoke burst-proof burst-pages
+.PHONY: burst-sample
+burst-sample: $(BU_BASE) .build/arena-2027-01-01/sha256 verify-burst-linux
+	@bash $(BU)/sample.sh
+
+.PHONY: burst-transport burst-linux burst-history verify-burst-linux
+burst-transport: $(BU_BIN)/arena $(EXPORT) $(REF)
+	@set -eu; tmp=$$(mktemp $(BU_BIN)/report.XXXXXXXX); trap 'rm "$$tmp"' EXIT; \
+	bash $(BU)/transport.sh > "$$tmp"; cmp "$$tmp" $(BU)/transport.json; cat "$$tmp"
+
+burst-linux: $(RB)/compare
+	@sh $(RX)/node.sh burst table
+
+burst-history: $(RB)/compare
+	@sh $(RX)/linux.sh burst --fetch
+	@KEY=history sh $(RX)/node.sh burst
+
+verify-burst-linux: $(RB)/compare verify-round-focus
+	@sh $(RX)/linux.sh burst
+
+verify-burst: $(RB)/compare burst-smoke burst-proof burst-pages verify-burst-linux
 	@bash $(BU)/verify.sh
 	@cd $(BU) && shasum -a 256 -c -s sha256

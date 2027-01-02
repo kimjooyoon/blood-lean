@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 profile=redex
-case "${1:-}" in redex|fold) profile=$1; shift ;; esac
+case "${1:-}" in redex|fold|burst) profile=$1; shift ;; esac
 . bench/redex/pins.sh
 tmp=$(mktemp -d .build/round/check.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
