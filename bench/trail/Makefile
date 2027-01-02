@@ -67,7 +67,7 @@ trail-check: trail-build trail-proof trail-audit $(TR_BIN)/smoke $(TR_BIN)/shado
 trail-pages: $(TR_BIN)/blood-lean $(TR_BIN)/measure $(RB)/compare
 	@bash $(PIPE)/verify-pages.sh trail | cmp - $(TR)/wire.json
 
-verify-trail: trail-proof trail-smoke trail-pages
+verify-trail: verify-trail-linux trail-proof trail-smoke trail-pages
 	@bash $(RT)/verify.sh verify trail
 	@sh $(FD)/verify-mathlib.sh trail
 	@bash $(RL)/library.sh trail | cmp - $(TR)/library.json
@@ -111,3 +111,26 @@ trail-weights: $(TR_BIN)/weights
 
 trail-trace: $(TR_BIN)/lab-trial
 	@bash $(RL)/trace.sh trail
+
+.PHONY: trail-linux trail-fetch trail-peers verify-trail-linux
+trail-linux: $(RB)/compare
+	@sh $(RX)/node.sh trail table
+
+trail-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch trail
+	@bash $(RL)/job.sh --fetch trail
+
+trail-peers: $(RB)/compare
+	@cat $(TR)/peers.tsv
+
+trail-platform: $(RB)/compare
+	@bash $(TR)/platform.sh
+
+.PHONY: trail-platform
+verify-trail-linux: $(RB)/compare
+	@bash $(TR)/platform.sh | cmp - $(TR)/platform.json
+	@sh $(RX)/linux.sh trail
+	@bash $(RL)/check.sh trail
+	@set -eu; profile=trail; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f $(PV)/omission.jq "$$d/linux.json" "$$d/omission.json" >/dev/null

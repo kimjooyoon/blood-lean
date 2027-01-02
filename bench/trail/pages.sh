@@ -77,6 +77,22 @@ jq -sce --slurpfile previous bench/witness/audit.json --slurpfile ticks "$src/we
     "$src"/{summary,library,test,stream,audit,golden,controls}.json agent/memo.json "bench/pivot/equality.json" > "$tmp/index"
 jq -sce -f bench/relay/work.jq "$tmp/index" "$src"/{weights,trace,kernel}.json > "$tmp/work"
 mv "$tmp/work" "$tmp/index"
+jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --rawfile cpu "$src/linux-cpu.tsv" \
+    -f bench/nested/arena.jq "$src"/{linux,labels,target,peak,rates}.json > "$tmp/linux"
+reference=$(jq -er '.candidate[:12]' bench/round/ci.json)
+jq -sce --rawfile history "$src/history.tsv" --arg reference "$reference" -f bench/route/score.jq \
+    "$tmp/index" "$tmp/linux" "$src/linux.json" > "$tmp/scored"
+jq -ec --slurpfile omission "$src/omission.json" --slurpfile groups "$src/bands.json" 'def rename: sub("^route-";"trail-");
+    map(if (.id|startswith("route-")) then .id|=rename |
+        if (.body.next|type)=="array" then .body.next|=map(rename)
+        elif (.body.next|type)=="string" then .body.next|=rename else . end
+        else . end) + [{id:"trail-bands",body:$groups[0]},{id:"trail-omit",body:$omission[0]}] | .[0].body.next=map(.id)[1:]' "$tmp/scored" > "$tmp/detailed"
+jq -ec -f "$src/result.jq" "$tmp/detailed" > "$tmp/result"
+jq -ec --slurpfile paired "$src/platform.json" '
+    $paired[0] as $x | INDEX(.id) as $p |
+    if $x.order!=$p["trail-speed"].body.order or $x.runs!=$p["trail-omit"].body.runs or
+       $x.matched!=$p["trail-score"].body.matched then error("platform_scope")
+    else . + [{id:"trail-platform",body:$x}] | .[0].body.next=map(.id)[1:] end' "$tmp/result" > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn trail_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

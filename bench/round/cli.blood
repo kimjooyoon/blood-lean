@@ -48,6 +48,9 @@ pub fn round_cli(args: Vec<str>) -> str
     if args.len() == 4 && (args[0] == "pr-speed" || args[0] == "pr-speed-cost") {
         return ci_speed(args[3],args[1],args[2],args[0]=="pr-speed-cost")?
     }
+    if args.len()==6 && args[0]=="pr-platform" {
+        return platform_pair(ci_data(args[3],false,args[1],args[2])?,args[4],args[5])?
+    }
     if args.len() == 4 && args[0] == "pr-omit" { return ci_omit(ci_data(args[3],false,args[1],args[2])?)? }
     if args.len() == 4 && args[0] == "pr-impact" { return ci_impact(ci_data(args[3],false,args[1],args[2])?) }
     if args.len() == 3 && args[0] == "pr-peers" { return ci_peers(args[2],args[1])? }

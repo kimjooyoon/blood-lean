@@ -1,0 +1,136 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct PlatformCase {
+    name: str,
+    sha256: str,
+    expected: u8,
+    before: MacSamples,
+    after: MacSamples,
+}
+
+@derive(std.Json)
+struct PlatformRun {
+    v: u64,
+    official: bool,
+    scope: str,
+    computer: str,
+    system: str,
+    compiler: str,
+    source: str,
+    patch: str,
+    ci_sha256: str,
+    control: str,
+    candidate: str,
+    cases: Vec<PlatformCase>,
+}
+
+@derive(std.Json)
+struct PlatformCounts {
+    improved: u64 = 0,
+    regressed: u64 = 0,
+    mixed_or_within: u64 = 0,
+}
+
+@derive(std.Json)
+struct PlatformReport {
+    order: Vec<str>,
+    runs: Vec<str>,
+    mathlib: bool = false,
+    matched: u64,
+    threshold_pct: u64 = 1,
+    observations: Vec<str> = ["mac_batch_1","mac_batch_2","linux_pr"],
+    mac_stat: str = "median of 3 except peak RSS (maximum)",
+    wall_ns: PlatformCounts = PlatformCounts {},
+    instructions: PlatformCounts = PlatformCounts {},
+    peak_rss: PlatformCounts = PlatformCounts {},
+    improved_work: Vec<str> = [],
+    regressed_work: Vec<str> = [],
+}
+
+priv fn platform_read(file: str) -> PlatformRun
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad } {
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(file, 262144)?
+    std.json.decode<PlatformRun>(std.text.from_utf8_lossy(raw.view_of()))?
+}
+
+priv fn platform_check(s: MacSamples, expected: u8, profile: str) fails { Failure } {
+    ensure(s.checker == profile && s.exit.len() == ARENA_ROUNDS && case_status(s.exit,expected) == "correct" &&
+        s.wall_ns.len() == ARENA_ROUNDS && s.instructions.len() == ARENA_ROUNDS &&
+        s.max_rss.len() == ARENA_ROUNDS, "platform_samples")?
+    for i in 0..ARENA_ROUNDS {
+        ensure(s.instructions[i]>0 && s.instructions[i]<10_000_000_000_000 &&
+            s.wall_ns[i]>0 && s.wall_ns[i]<=180_000_000_000 &&
+            s.max_rss[i]>0 && s.max_rss[i]<=68_719_476_736,"platform_sample_range")?
+    }
+}
+
+priv fn platform_peak(s: MacSamples) -> u64 {
+    let peak = 0u64
+    for x in s.max_rss { peak = std.num.max(x,peak) }
+    peak
+}
+
+priv fn platform_vote(mut counts: PlatformCounts, before: [u64; 3], after: [u64; 3]) -> u8 fails { Failure } {
+    let up = true
+    let down = true
+    for i in 0..3 {
+        let a = before[i]
+        let b = after[i]
+        ensure(a>0 && b>0 && a<=10_000_000_000_000 && b<=10_000_000_000_000,"platform_counter")?
+        up = up && b*100 > a*101
+        down = down && b*100 < a*99
+    }
+    if down { counts.improved += 1; return 1 }
+    if up { counts.regressed += 1; return 2 }
+    counts.mixed_or_within += 1
+    0
+}
+
+priv fn platform_pair(d: CiDelta, first: str, second: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let a = platform_read(first)?
+    let b = platform_read(second)?
+    ensure(std.json.encode(a.cases)!=std.json.encode(b.cases),"platform_duplicate")?
+    let prior = ci_profile(d.baseline)
+    let next = ci_profile(d.candidate)
+    ensure(!d.mathlib && prior!=next && a.v==1 && b.v==1 && !a.official && !b.official &&
+        a.scope=="ci" && a.scope==b.scope && a.computer==b.computer && a.system==b.system &&
+        a.compiler==b.compiler && a.source==b.source && a.patch==b.patch && a.ci_sha256==b.ci_sha256 &&
+        a.control==b.control && a.candidate==b.candidate && a.control!=a.candidate &&
+        a.cases.len()==d.matched && b.cases.len()==d.matched && d.cases.len()==d.matched &&
+        round_sha(a.source) && round_sha(a.patch) && round_sha(a.ci_sha256) &&
+        round_sha(a.control) && round_sha(a.candidate), "platform_scope")?
+    let out = PlatformReport { order:[prior.clone(),next.clone()],runs:d.runs.clone(), matched:d.matched }
+    let used = Map.new<str,u64>()
+    let by_name = Map.new<str,u64>()
+    for j in 0..d.matched {
+        let _ = by_name.insert(d.cases[j].name.clone(),j)
+    }
+    for i in 0..d.matched {
+        let x = a.cases[i]
+        let y = b.cases[i]
+        let .Some(j) = by_name.lookup(x.name) else { fail Failure { label:"platform_join" } }
+        ensure(!used.contains(x.name),"platform_unique")?
+        let _ = used.insert(x.name.clone(),i)
+        let c = d.cases[j]
+        ensure(x.name==y.name && x.sha256==y.sha256 && x.sha256==c.sha256 && x.expected==y.expected &&
+            ((x.expected==0 && c.expected=="accept") || (x.expected==1 && c.expected=="reject")),"platform_input")?
+        platform_check(x.before,x.expected,prior)?
+        platform_check(x.after,x.expected,next)?
+        platform_check(y.before,y.expected,prior)?
+        platform_check(y.after,y.expected,next)?
+        let _ = platform_vote(mut out.wall_ns,
+            [median(x.before.wall_ns),median(y.before.wall_ns),c.old_ns],
+            [median(x.after.wall_ns),median(y.after.wall_ns),c.new_ns])?
+        let _ = platform_vote(mut out.peak_rss,
+            [platform_peak(x.before),platform_peak(y.before),c.old_rss],
+            [platform_peak(x.after),platform_peak(y.after),c.new_rss])?
+        let vote = platform_vote(mut out.instructions,
+            [median(x.before.instructions),median(y.before.instructions),c.before],
+            [median(x.after.instructions),median(y.after.instructions),c.after])?
+        if vote==1 { out.improved_work.push(x.name.clone()) }
+        if vote==2 { out.regressed_work.push(x.name.clone()) }
+    }
+    std.json.encode(out)
+}
