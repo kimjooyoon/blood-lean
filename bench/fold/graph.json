@@ -28,14 +28,32 @@
         "stream/<case>",
         "checks",
         "context",
-        "graph/<key>"
+        "graph/<key>",
+        "linux",
+        "linux/<case>",
+        "labels",
+        "cpu",
+        "peer/<checker>",
+        "competitors",
+        "limit/<metric>",
+        "focus/<metric>",
+        "cost/<metric>",
+        "linux/accept",
+        "linux/reject",
+        "linux/all",
+        "history",
+        "linux/impact",
+        "linux/speed",
+        "linux/speed-cost"
       ],
       "next": [
         "kernel",
         "proof",
         "evidence",
         "sources",
-        "impact"
+        "impact",
+        "linux",
+        "limits"
       ],
       "published_rank": false
     },
@@ -83,7 +101,9 @@
       "check": [
         "verify-fold",
         "fold-results",
-        "fold-stream"
+        "fold-stream",
+        "verify-fold-linux",
+        "fold-smoke"
       ],
       "measure": [
         "fold-kernel",
@@ -162,7 +182,106 @@
       "other": "sum except selected",
       "improved": "count(before>after)",
       "regressed": "count(before<after)",
-      "test": "impact.sh"
+      "test": "impact.sh",
+      "linux": {
+        "key": "linux/impact",
+        "within": "one measurement per PR",
+        "test": "../round/peak.jq"
+      }
+    },
+    "linux": {
+      "stage": "pull_request",
+      "published_rank": false,
+      "mathlib": false,
+      "case_key": [
+        "name",
+        "sha256",
+        "outcome"
+      ],
+      "compare": "linux.json",
+      "labels": "labels.json",
+      "first": "696@cde720ff0cf2",
+      "second": "696@dfbe33bab5ce",
+      "head": "1698fc70fa2419f5c6fbf58d00a19e562aa6cada",
+      "candidate": "dfbe33bab5ce1d02cb27760825864590467ef72f",
+      "run": "https://github.com/leanprover/lean-kernel-arena/actions/runs/53250837005",
+      "verify": "fold-history",
+      "applications": [
+        "linux",
+        "cpu",
+        "labels",
+        "peer/blood-lean",
+        "competitors",
+        "focus/regressed",
+        "cost/instructions",
+        "history",
+        "linux/accept",
+        "linux/reject",
+        "linux/impact",
+        "limit/peak_bytes",
+        "linux/speed",
+        "linux/speed-cost"
+      ],
+      "local_recheck": [
+        "fold-local",
+        "KEY=instructions",
+        "PERCENT=90"
+      ],
+      "history": "history.tsv",
+      "reference": "cde720ff0cf29d129907221c6122e5c6d9c8d81c",
+      "speed": {
+        "baseline": [
+          "linux",
+          "linux/impact"
+        ],
+        "query": "linux/speed",
+        "cost": "linux/speed-cost",
+        "unit": "utf8_bytes_with_lf",
+        "tokens": false,
+        "scope": "matched_performance",
+        "wall_x": "old_ns/new_ns",
+        "work_x": "old_instructions/new_instructions",
+        "rate_x": "wall_x/work_x",
+        "peak_after_over_before": "new_peak/old_peak",
+        "largest_work_change": "first argmax(abs(old_instructions-new_instructions))",
+        "other_work_x": "work_x excluding largest_work_change"
+      }
+    },
+    "limits": {
+      "input": "peers.tsv",
+      "output": "target.json",
+      "proof": "../round/Minimum.lean",
+      "theorem": "Focus.mustChange",
+      "conditions": [
+        "false_accept==0",
+        "false_reject==0",
+        "declines==0",
+        "perf_ok==perf_total"
+      ],
+      "metric": [
+        "instructions",
+        "wall_ns"
+      ],
+      "position": "1+count(complete && metric<ours)",
+      "best": "min(other.complete.metric)",
+      "must_save": "max(0,total+1-best)",
+      "selected": "min_size(sum(selected)>=must_save)",
+      "fixed": "total-sum(selected)",
+      "selected_max": "best-fixed-1",
+      "unit": "per_input",
+      "achievability": "unknown",
+      "peak_bytes": {
+        "input": "peak.json",
+        "unit": "bytes",
+        "aggregate": "max",
+        "selected": "rss >= best_other",
+        "bound": "rss <= best_other - 1",
+        "proof": "../round/Peak.lean",
+        "theorems": [
+          "Peak.required",
+          "Peak.sufficient"
+        ]
+      }
     }
   }
 }

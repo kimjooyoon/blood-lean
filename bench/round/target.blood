@@ -60,7 +60,7 @@ priv fn ci_limit(d: CiDelta, board: ArenaBoard, times: Map<str,u64>, metric: str
     move out
 }
 
-priv fn ci_target(file: str, id: str) -> str
+priv fn ci_target(file: str, id: str, peak: bool = false) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure } {
     let pin = ci_pin(id)?
     let a = ci_read(file,pin)?
@@ -72,6 +72,7 @@ priv fn ci_target(file: str, id: str) -> str
     let board = score_with_times(raw.view_of(),"",files,mut inputs,true,mut times)?
     ensure(board.results_sha256==a.digest && board.matched_perf==d.matched &&
         board.good+board.bad==a.labeled && a.correct==a.labeled,"ci_labels")?
+    if peak { return ci_peak(d,board)? }
     let eligible = 0u64
     for r in board.standings { if complete_check(r) { eligible += 1 } }
     let result = CiTarget { run:pin.run.clone(), candidates:board.checkers, complete:eligible,
@@ -185,18 +186,23 @@ priv fn history_row(d: CiDelta, side: u64, latest: CiDelta) -> str fails { Failu
     "${d.runs[side]}\t${rev[..12]}\t${d.correct[side]}\t${d.matched}\t$wall\t$inst\t$peak\t$speed\t$work\t$rss\n"
 }
 
-priv fn ci_history(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
-    let latest = ci_data(file,false,"696","696@cde720ff0cf2")?
+priv fn ci_history(file: str, id: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let fold = id == "696@dfbe33bab5ce"
+    ensure(fold || id == "696@cde720ff0cf2","ci_history_key")?
+    let latest = ci_data(file,false,if fold { "696@cde720ff0cf2" } else { "696" },id)?
+    let redex = ci_data("bench/redex/linux.json",false,"696","696@cde720ff0cf2")?
     let a = ci_data("bench/round/ci.json",false,"691","695")?
     let b = ci_data("bench/round/pr.json",false,"695","696")?
     let c = ci_data("bench/round/resubmit.json",false,"696@e642869f50d8","696")?
     ensure(history_row(a,1,latest)?==history_row(b,0,latest)? &&
         history_row(b,1,latest)?==history_row(c,1,latest)? &&
-        history_row(c,1,latest)?==history_row(latest,0,latest)?,"ci_chain")?
+        history_row(c,1,latest)?==history_row(redex,0,latest)? &&
+        history_row(redex,if fold { 1u64 } else { 0u64 },latest)?==history_row(latest,0,latest)?,"ci_chain")?
     let out = "run\trev\tcorrect\tperf\twall_ns\tinstructions\tpeak_bytes\twall_over_latest\twork_over_latest\trss_over_latest\n"
     out.push(history_row(a,0,latest)?)
     out.push(history_row(b,0,latest)?)
     out.push(history_row(c,0,latest)?)
+    if fold { out.push(history_row(redex,0,latest)?) }
     out.push(history_row(latest,0,latest)?)
     out.push(history_row(latest,1,latest)?)
     move out

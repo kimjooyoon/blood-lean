@@ -39,7 +39,10 @@
         "linux/accept",
         "linux/reject",
         "linux/all",
-        "history"
+        "history",
+        "linux/impact",
+        "linux/speed",
+        "linux/speed-cost"
       ],
       "next": [
         "kernel",
@@ -197,7 +200,11 @@
         "cost/instructions",
         "history",
         "linux/accept",
-        "linux/reject"
+        "linux/reject",
+        "linux/impact",
+        "limit/peak_bytes",
+        "linux/speed",
+        "linux/speed-cost"
       ],
       "local_recheck": [
         "redex-local",
@@ -205,7 +212,24 @@
         "PERCENT=90"
       ],
       "history": "history.tsv",
-      "reference": "acc5fc7e14bc6b2afb22cfb2eb3bfeca07e2e203"
+      "reference": "acc5fc7e14bc6b2afb22cfb2eb3bfeca07e2e203",
+      "speed": {
+        "baseline": [
+          "linux",
+          "linux/impact"
+        ],
+        "query": "linux/speed",
+        "cost": "linux/speed-cost",
+        "unit": "utf8_bytes_with_lf",
+        "tokens": false,
+        "scope": "matched_performance",
+        "wall_x": "old_ns/new_ns",
+        "work_x": "old_instructions/new_instructions",
+        "rate_x": "wall_x/work_x",
+        "peak_after_over_before": "new_peak/old_peak",
+        "largest_work_change": "first argmax(abs(old_instructions-new_instructions))",
+        "other_work_x": "work_x excluding largest_work_change"
+      }
     },
     "limits": {
       "input": "peers.tsv",
@@ -229,7 +253,19 @@
       "fixed": "total-sum(selected)",
       "selected_max": "best-fixed-1",
       "unit": "per_input",
-      "achievability": "unknown"
+      "achievability": "unknown",
+      "peak_bytes": {
+        "input": "peak.json",
+        "unit": "bytes",
+        "aggregate": "max",
+        "selected": "rss >= best_other",
+        "bound": "rss <= best_other - 1",
+        "proof": "../round/Peak.lean",
+        "theorems": [
+          "Peak.required",
+          "Peak.sufficient"
+        ]
+      }
     }
   }
 }

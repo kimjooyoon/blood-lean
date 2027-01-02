@@ -731,12 +731,22 @@
         "ci/regressions",
         "checks",
         "context",
-        "graph/<key>"
+        "graph/<key>",
+        "linux",
+        "linux/impact",
+        "history",
+        "limit/instructions",
+        "limit/peak_bytes",
+        "peer/<checker>",
+        "linux/speed",
+        "linux/speed-cost"
       ],
       "check": [
         "verify-fold",
         "fold-results",
-        "fold-stream"
+        "fold-stream",
+        "verify-fold-linux",
+        "fold-smoke"
       ]
     }
   }

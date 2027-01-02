@@ -1,26 +1,54 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-tool=.build/round/compare
-d=bench/redex
+profile=redex
+case "${1:-}" in redex|fold) profile=$1; shift ;; esac
+. bench/redex/pins.sh
 tmp=$(mktemp -d .build/round/check.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
-first=696
-second=696@cde720ff0cf2
-test "$("$tool" pr-run "$second")" = 53247125650
+test "$("$tool" pr-run "$second")" = "$run"
 if test "${1:-}" = --fetch; then
     FROM_PR=$first PR=$second sh bench/round/ci.sh round-pr > "$tmp/live"
     cmp "$tmp/live" "$d/linux.json"
 fi
 "$tool" pr-table "$first" "$second" "$d/linux.json" "" > "$tmp/paired"
 cmp "$tmp/paired" "$d/linux.tsv"
-"$tool" pr-history "$d/linux.json" > "$tmp/history"
+"$tool" pr-history "$d/linux.json" "$second" > "$tmp/history"
 cmp "$tmp/history" "$d/history.tsv"
 certify() {
     jq -e --arg key "$second" --rawfile table "$d/peers.tsv" --slurpfile data "$d/linux.json" \
-        -f "$d/target.jq" "$1" >/dev/null
+        -f bench/redex/target.jq "$1" >/dev/null
 }
 certify "$d/target.json"
+"$tool" pr-impact "$first" "$second" "$d/linux.json" > "$tmp/impact"
+verify_peak() {
+    jq -es --rawfile table "$d/peers.tsv" -f bench/round/peak.jq "$1" "$2" "$d/linux.json" >/dev/null
+}
+verify_peak "$d/peak.json" "$tmp/impact"
+"$tool" pr-speed "$first" "$second" "$d/linux.json" > "$tmp/speed"
+"$tool" pr-speed-cost "$first" "$second" "$d/linux.json" > "$tmp/sizes"
+jq -e --slurpfile summary "$d/linux.json" --rawfile source "$d/linux.json" --rawfile impact "$tmp/impact" \
+    --rawfile table "$tmp/paired" --rawfile speed "$tmp/speed" '
+    $summary[0] as $d | ($impact|fromjson|.instructions) as $x | ($speed|fromjson) as $s |
+    .calls_before==2 and .calls_after==1 and .source_bytes==($source|utf8bytelength) and
+    .table_bytes==($table|utf8bytelength) and .impact_bytes==($impact|utf8bytelength) and
+    .reply_bytes==($speed|utf8bytelength) and .prior_over_reply==((.table_bytes+.impact_bytes)/.reply_bytes) and
+    $s.baseline==$d.baseline[:12] and $s.candidate==$d.candidate[:12] and
+    $s.correct==$d.labeled[1] and $s.matched==$d.matched and
+    $s.wall_x==($d.old_wall_ns/$d.new_wall_ns) and $s.work_x==($d.old_instructions/$d.new_instructions) and
+    $s.peak_after_over_before==($d.new_peak_rss/$d.old_peak_rss) and $s.largest_work_change==$x.name and
+    $s.work_saved==($x.before-$x.after) and $s.other_work_x==($x.other_before/$x.other_after) and
+    (($s.rate_x-(($d.new_instructions/$d.new_wall_ns)/($d.old_instructions/$d.old_wall_ns)))|abs)<1e-12' "$tmp/sizes" >/dev/null
+jq -c '.cases[0].sha256=("a"*64)' "$d/linux.json" > "$tmp/bad"
+if "$tool" pr-speed "$first" "$second" "$tmp/bad" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+test ! -s "$tmp/out"
+grep -qx ci_record "$tmp/err"
+for mutation in '.cap_bytes+=1' '.position+=1' '.selected+=[{name:"extra",weight:1}]'; do
+    jq -c "$mutation" "$d/peak.json" > "$tmp/bad"
+    if verify_peak "$tmp/bad" "$tmp/impact"; then exit 1; fi
+done
+jq -c '.wall_ns.other_before+=1' "$tmp/impact" > "$tmp/bad"
+if verify_peak "$d/peak.json" "$tmp/bad"; then exit 1; fi
 jq -es '.[0] as $r | .[1] as $m |
     $r.runs==$m.runs and $r.labeled==$m.labeled and $r.correct==$m.correct and
     $r.labeled==[$r.shared,$r.shared] and $r.shared==($r.accepted+$r.rejected) and
@@ -42,6 +70,8 @@ if test -f "$old" && test -f "$new"; then
     cmp "$tmp/peers" "$d/peers.tsv"
     "$tool" pr-target "$second" "$new" > "$tmp/target"
     cmp "$tmp/target" "$d/target.json"
+    "$tool" pr-peak "$second" "$new" > "$tmp/peak"
+    cmp "$tmp/peak" "$d/peak.json"
     if "$tool" pr-target "$second" "$old" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
     test ! -s "$tmp/out"
     grep -qx ci_run "$tmp/err"

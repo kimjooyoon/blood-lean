@@ -30,8 +30,12 @@ $(FD_BIN)/audit: $(FD_BASE) $(SG)/build.sh $(FD)/test.blood $(FD)/collisions.blo
 fold-proof: redex-proof
 	@lean -DwarningAsError=true $(FD)/Spine.lean
 
-fold-test: $(FD_BIN)/audit fold-proof
-	@$(FD_BIN)/audit
+.PHONY: fold-smoke
+fold-smoke: $(FD_BIN)/audit
+	@set -eu; tmp=$$(mktemp $(FD_BIN)/audit.XXXXXXXX); trap 'rm "$$tmp"' EXIT; \
+	$(FD_BIN)/audit > "$$tmp"; cmp "$$tmp" $(FD)/audit.json; cat "$$tmp"
+
+fold-test: fold-smoke fold-proof
 
 fold-tools: $(FD_BIN)/blood-lean $(BIN)
 	@sh agent/test.sh fold
@@ -70,15 +74,25 @@ fold-certify: fold-coverage fold-proof $(FD_BIN)/audit $(FD_BIN)/arena $(FD_BIN)
 	@bash $(RX)/pipe.sh fold
 	@sh $(RX)/checks.sh fold
 
-FD_MEASURE := $(filter-out root graph/%,$(KEY))
-fold-node: $(if $(FD_MEASURE),$(FD_BIN)/measure)
-	@case "$${KEY:-root}" in root) jq -ce '.nodes.root' $(FD)/graph.json ;; \
-	graph/*) jq -ce --arg key "$${KEY#graph/}" '.nodes[$$key]' $(FD)/graph.json ;; \
-	kernel/*) $(FD_BIN)/measure kernel pool $(FD)/kernel.json $(FD)/repeat.json "$${KEY#kernel/}" ;; \
-	ci/*) $(FD_BIN)/measure table "$(FD)/ci.json" "$${KEY#*/}" ;; \
-	stream/*) jq -ce --arg key "$${KEY#stream/}" '.cases[]|select(.name==$$key)' $(FD)/stream.json ;; \
-	wtn|paired|process|phases|accepted|rejected|ci|checks|context|budget|stream|all) sh $(RX)/report.sh "$$KEY" fold ;; \
-	*) exit 2 ;; esac
+.PHONY: fold-linux fold-history fold-local verify-fold-linux
+fold-linux: $(RB)/compare
+	@sh bench/redex/node.sh fold table
+
+fold-history: $(RB)/compare
+	@sh bench/redex/linux.sh fold --fetch
+
+verify-fold-linux: $(RB)/compare verify-round-focus
+	@sh bench/redex/linux.sh fold
+
+fold-local: $(FD_BIN)/arena $(RB)/compare $(EXPORT) .build/arena-2027-01-01/sha256
+	@set -eu; tmp=$$(mktemp -d $(FD_BIN)/focus.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
+	sh bench/redex/node.sh fold local "$tmp"
+
+FD_AGENT := $(filter history linux linux/% focus/% cost/%,$(KEY))
+FD_MEASURE := $(filter-out root graph/% competitors peer/% limit/% cpu labels,$(KEY))
+fold-node: $(if $(FD_AGENT),$(RB)/compare,$(if $(FD_MEASURE),$(FD_BIN)/measure))
+	@sh bench/redex/node.sh fold
 
 verify-fold: $(FD_BIN)/measure fold-proof $(FD_BIN)/audit
 	@sh $(RX)/verify.sh fold

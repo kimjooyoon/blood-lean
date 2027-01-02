@@ -167,6 +167,8 @@ struct CiPin {
     run: str,
     head: str,
     digest: str,
+    paired_from: str = "",
+    paired_digest: str = "",
 }
 
 priv fn ci_pin(id: str, full: bool = false) -> CiPin fails { Failure } {
@@ -188,7 +190,11 @@ priv fn ci_pin(id: str, full: bool = false) -> CiPin fails { Failure } {
             digest:"647c9566ded7213bb0981fd52936c908477a9ac5ff0aae944e0ce3f380b2a4cb" },
         "696" => CiPin { id:"696", rev:ADMISSION_REV, run:"53239888136", head:ADMISSION_HEAD,
             digest:"fe2e256f6db2df4830e4fd1774457694cb9ec348ba04ef33bf068a7fae008beb" },
+        "696@dfbe33bab5ce" => CiPin { id:"696@dfbe33bab5ce", rev:FOLD_REV, run:"53250837005", head:FOLD_HEAD,
+            paired_from:"696@cde720ff0cf2", paired_digest:"4fb3b8b3dba5c76017e367d806c6291ee2201d4fd29c060ad2c270455d7bde05",
+            digest:"892cd866a57baca0c538621b6c3863c93aa98b7f702961498fd2730719dad7f1" },
         "696@cde720ff0cf2" => CiPin { id:"696@cde720ff0cf2", rev:REDEX_REV, run:"53247125650", head:REDEX_HEAD,
+            paired_from:"696", paired_digest:"56cc0bcd0e28343f87ac591d9e18102cda56a0f5645f88552ed12e48dbcb1eb9",
             digest:"5e2756918283a3d1a0e5d9f334b5ee796fe5ce116275813fae060ff17dfdf251" },
         "696@e642869f50d8" => CiPin { id:"696@e642869f50d8", rev:PR696_REV, run:"53224504267", head:"fbc676b9f45818a6c4a956e07278698ccfa77830",
             digest:"3d293c494e9fa994c4945b9afd3a0c5d3773174c2914903b0fefde1d6ab35915" },
@@ -249,6 +255,9 @@ priv fn ci_data(file: str, full: bool, old_id: str, new_id: str) -> CiDelta
     let kind = if full { "push" } else { "pull_request" }
     let a = ci_pin(old_id, full)?
     let b = ci_pin(new_id, full)?
+    if b.paired_from==a.id {
+        ensure(hex32(std.crypto.sha256(raw.view_of()))==b.paired_digest,"ci_record")?
+    }
     ensure(a.id != b.id && d.baseline == a.rev && d.candidate == b.rev && d.mathlib == full && d.stage == kind &&
         d.runs.len() == 2 && d.runs[0] == a.run && d.runs[1] == b.run &&
         d.results_sha256.len() == 2 && d.results_sha256[0] == a.digest && d.results_sha256[1] == b.digest &&
@@ -417,7 +426,7 @@ struct CiLive {
 pub fn ci_live(id: str, input: str) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let pin = ci_pin(id)?
-    ensure(id == "695" || id == "696" || pin.rev == REDEX_REV, "ci_predecessor")?
+    ensure(id == "695" || id == "696" || pin.rev == REDEX_REV || pin.rev == FOLD_REV, "ci_predecessor")?
     let raw = std.sys.Fs.read_regular_bounded_nofollow(input,67108864)?
     let files = Set.new<str>()
     let tasks = Vec.new<ArenaTask>()

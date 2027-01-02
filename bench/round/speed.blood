@@ -1,0 +1,50 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct CiSpeed {
+    baseline: str,
+    candidate: str,
+    correct: u64,
+    matched: u64,
+    wall_x: f64,
+    work_x: f64,
+    rate_x: f64,
+    peak_after_over_before: f64,
+    largest_work_change: str,
+    work_saved: i64,
+    other_work_x: f64,
+}
+
+@derive(std.Json)
+struct CiSpeedCost {
+    calls_before: u64 = 2,
+    calls_after: u64 = 1,
+    table_bytes: u64,
+    impact_bytes: u64,
+    reply_bytes: u64,
+    prior_over_reply: f64,
+    source_bytes: u64,
+}
+
+priv fn ci_speed(file: str, old: str, new: str, cost: bool) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let d = ci_data(file,false,old,new)?
+    ensure(d.correct[0]==d.labeled[0] && d.correct[1]==d.labeled[1] && d.correct[0]==d.correct[1] &&
+        d.matched>1 && d.matched==d.perf[0] && d.matched==d.perf[1],"ci_incomplete")?
+    let work = Impact {}
+    for c in d.cases { work.add(c.name,c.before,c.after) }
+    let summary = CiSpeed {
+        baseline:d.baseline[..12].clone(),candidate:d.candidate[..12].clone(),
+        correct:d.correct[1],matched:d.matched,wall_x:d.wall_x,work_x:d.instructions_x,
+        rate_x:d.wall_x/d.instructions_x,peak_after_over_before:d.rss_new_over_old,
+        largest_work_change:work.name.clone(),work_saved:work.before.to_i64()-work.after.to_i64(),
+        other_work_x:work.other_before.to_f64()/work.other_after.to_f64() }
+    let report = "${std.json.encode(summary)}\n"
+    if !cost { return move report }
+    let table = ci_table(file,false,"",old,new)?
+    let impact = ci_impact(d)
+    let sizes = CiSpeedCost { table_bytes:table.len(),impact_bytes:impact.len(),reply_bytes:report.len(),
+        prior_over_reply:(table.len()+impact.len()).to_f64()/report.len().to_f64(),
+        source_bytes:std.json.encode(d).len()+1 }
+    "${std.json.encode(sizes)}\n"
+}

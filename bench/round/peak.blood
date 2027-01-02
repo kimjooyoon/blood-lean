@@ -1,0 +1,60 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct CiPeak {
+    run: str,
+    published_rank: bool = false,
+    cases: u64,
+    candidates: u64,
+    complete: u64 = 0,
+    position: u64 = 1,
+    peak_bytes: u64,
+    peer: str = "",
+    best_bytes: u64 = 0,
+    cap_bytes: u64 = 0,
+    selected: Vec<FocusItem> = [],
+}
+
+priv fn ci_peak(d: CiDelta, board: ArenaBoard) -> str fails { Failure } {
+    let out = CiPeak { run:d.runs[1].clone(), cases:d.matched, candidates:board.checkers, peak_bytes:d.new_peak_rss }
+    let seen = false
+    for r in board.standings {
+        if !complete_check(r) { continue }
+        out.complete += 1
+        let peak = r.matched_perf_max_rss ?? 0
+        ensure(peak>0,"ci_rss")?
+        if r.checker=="blood-lean" {
+            ensure(!seen && peak==out.peak_bytes,"ci_peak")?
+            seen = true
+            continue
+        }
+        if peak<out.peak_bytes { out.position += 1 }
+        if out.best_bytes==0 || peak<out.best_bytes || (peak==out.best_bytes && r.checker.cmp(out.peer)==.Less) {
+            out.peer = r.checker.clone()
+            out.best_bytes = peak
+        }
+    }
+    ensure(seen && out.best_bytes>0,"ci_peer")?
+    out.cap_bytes = out.best_bytes-1
+    let high = 0u64
+    for row in d.cases {
+        high = std.num.max(high,row.new_rss)
+        if row.new_rss>out.cap_bytes {
+            out.selected.push(FocusItem { name:row.name.clone(),weight:row.new_rss })
+        }
+    }
+    ensure(high==out.peak_bytes,"ci_peak_max")?
+    out.selected.sort_by { a,b =>
+        if a.weight>b.weight { .Less } else if a.weight<b.weight { .Greater } else { a.name.cmp(b.name) }
+    }
+    "${std.json.encode(out)}\n"
+}
+
+priv fn ci_impact(d: CiDelta) -> str {
+    let out = Impacts { cases:d.matched }
+    for row in d.cases {
+        out.wall_ns.add(row.name,row.old_ns,row.new_ns)
+        out.instructions.add(row.name,row.before,row.after)
+    }
+    "${std.json.encode(out)}\n"
+}

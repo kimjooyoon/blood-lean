@@ -2,9 +2,41 @@ name: smoke
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'tests/fixtures/**', 'scripts/**', 'Makefile', 'package.*', 'workspace.blood', '.github/workflows/check.yml']
+    paths:
+      - 'src/**'
+      - 'tests/fixtures/**'
+      - 'scripts/**'
+      - 'Makefile'
+      - 'package.*'
+      - 'workspace.blood'
+      - 'agent/*.patch'
+      - 'bench/*/*.patch'
+      - 'bench/stream/read.blood'
+      - 'bench/redex/collisions.blood'
+      - 'bench/fold/fold.blood'
+      - 'bench/fold/collisions.blood'
+      - 'bench/fold/test.blood'
+      - 'bench/scratch/profile.sh'
+      - 'bench/scratch/build.sh'
+      - '.github/workflows/check.yml'
   pull_request:
-    paths: ['src/**', 'tests/fixtures/**', 'scripts/**', 'Makefile', 'package.*', 'workspace.blood', '.github/workflows/check.yml']
+    paths:
+      - 'src/**'
+      - 'tests/fixtures/**'
+      - 'scripts/**'
+      - 'Makefile'
+      - 'package.*'
+      - 'workspace.blood'
+      - 'agent/*.patch'
+      - 'bench/*/*.patch'
+      - 'bench/stream/read.blood'
+      - 'bench/redex/collisions.blood'
+      - 'bench/fold/fold.blood'
+      - 'bench/fold/collisions.blood'
+      - 'bench/fold/test.blood'
+      - 'bench/scratch/profile.sh'
+      - 'bench/scratch/build.sh'
+      - '.github/workflows/check.yml'
 permissions:
   contents: read
 concurrency:
@@ -19,3 +51,4 @@ jobs:
         with:
           persist-credentials: false
       - run: make smoke
+      - run: make -s -f bench/fold/Makefile fold-smoke
