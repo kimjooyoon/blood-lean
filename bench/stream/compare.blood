@@ -1,0 +1,89 @@
+namespace blood_lean
+
+const STREAM_TOOLS: [str;2] = [".build/agent/arena",".build/stream/arena"]
+const STREAM_LABELS: [str;2] = ["696","stream"]
+const STREAM_PIN: str = "bench/stream/input.sha256"
+const STREAM_PAIRS: u64 = 6
+
+@derive(std.Json)
+struct StreamRun {
+    v: u64 = 1,
+    official: bool = false,
+    input: str,
+    source: str,
+    patch: str,
+    cpu: str,
+    os: str,
+    compiler: str,
+    binaries: Vec<str> = [],
+    samples: Vec<MacSamples> = [],
+}
+
+@derive(std.Json)
+struct StreamSummary {
+    pairs: u64 = STREAM_PAIRS,
+    wall_ns: Vec<u64> = [],
+    instructions: Vec<u64> = [],
+    peak_rss: Vec<u64> = [],
+    wall_wins: u64 = 0,
+    instruction_wins: u64 = 0,
+}
+
+priv fn stream_median(xs: Vec<u64>) -> u64 {
+    let more = xs.clone()
+    more.push(0)
+    (median(xs) + median(more)) / 2
+}
+
+priv fn stream_summary(r: StreamRun) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, Failure } {
+    ensure(r.v==1 && !r.official && r.input==PHASE_INPUT && r.source==source_key()? &&
+        r.patch==file_key(STREAM_PIN)? && !r.cpu.is_empty() && !r.os.is_empty() && !r.compiler.is_empty() &&
+        r.binaries.len()==2 && r.binaries[0]!=r.binaries[1] && r.samples.len()==2,"stream_pin")?
+    let out = StreamSummary {}
+    for i in 0..2u64 {
+        let s = r.samples[i]
+        ensure(r.binaries[i].len()==64 && s.checker==STREAM_LABELS[i] &&
+            s.exit.len()==STREAM_PAIRS && s.wall_ns.len()==STREAM_PAIRS && s.instructions.len()==STREAM_PAIRS &&
+            s.max_rss.len()==STREAM_PAIRS && case_status(s.exit,0)=="correct","stream_scope")?
+        for j in 0..STREAM_PAIRS {
+            ensure(s.wall_ns[j]>0 && s.wall_ns[j]<=180_000_000_000 && s.instructions[j]>0 &&
+                s.instructions[j]<10_000_000_000_000 && s.max_rss[j]>0 && s.max_rss[j]<=68_719_476_736,"stream_counter")?
+        }
+        out.wall_ns.push(stream_median(s.wall_ns))
+        out.instructions.push(stream_median(s.instructions))
+        out.peak_rss.push(case_peak(s))
+    }
+    for j in 0..STREAM_PAIRS {
+        if r.samples[1].wall_ns[j]<r.samples[0].wall_ns[j] { out.wall_wins += 1 }
+        if r.samples[1].instructions[j]<r.samples[0].instructions[j] { out.instruction_wins += 1 }
+    }
+    std.json.encode(out)
+}
+
+pub fn stream_cli(args: Vec<str>) -> str
+    needs { std.sys.Process, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    ensure(args.len()==2,"stream_args")?
+    if args[0]=="read" { return stream_summary(std.json.decode<StreamRun>(std.sys.Fs.read_text(args[1])?)?)? }
+    ensure(args[0]=="run" && file_key(args[1])?==PHASE_INPUT,"stream_input")?
+    let r = StreamRun { input:PHASE_INPUT,source:source_key()?,patch:file_key(STREAM_PIN)?,
+        cpu:invoke("/usr/sbin/sysctl",["-n","machdep.cpu.brand_string"],0)?.trim(),
+        os:invoke("/usr/bin/sw_vers",["-productVersion"],0)?.trim(),
+        compiler:invoke(".tools/blood/blood",["--version"],0)?.trim() }
+    for k in 0..2u64 {
+        r.binaries.push(file_key(STREAM_TOOLS[k])?)
+        r.samples.push(MacSamples { checker:STREAM_LABELS[k].clone() })
+    }
+    for i in 0..STREAM_PAIRS {
+        for j in 0..2u64 {
+            let k = (i+j)%2
+            sample_argv(mut r.samples[k],args[1],[STREAM_TOOLS[k].clone(),args[1].clone()])?
+            ensure(r.samples[k].exit[i]==0,"stream_verdict")?
+        }
+    }
+    for k in 0..2u64 { ensure(file_key(STREAM_TOOLS[k])?==r.binaries[k],"stream_binary")? }
+    ensure(file_key(args[1])?==r.input,"stream_changed")?
+    let _ = stream_summary(r)?
+    std.json.encode(r)
+}

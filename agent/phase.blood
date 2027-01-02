@@ -10,9 +10,9 @@ struct PhaseDiff {
     runs: Vec<PassStudy> = [],
 }
 
-priv fn phase_validate(rows: PhaseDiff) -> str
+priv fn phase_validate(rows: PhaseDiff, pin: str) -> str
     needs { std.sys.Fs } fails { Failure, std.sys.IoError } {
-    ensure(!rows.official && rows.runs.len()==2 && rows.patch==file_key("agent/stack.sha256")?,"phase_inputs")?
+    ensure(!rows.official && rows.runs.len()==2 && rows.patch==file_key(pin)?,"phase_inputs")?
     let a = rows.runs[0]
     let b = rows.runs[1]
     ensure(a.executable_sha256!=b.executable_sha256 && a.compiler==b.compiler && a.cpu==b.cpu &&
@@ -36,21 +36,26 @@ pub fn phase_cli(args: Vec<str>) -> str
     needs { std.sys.Process, std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     ensure(args.len()==2,"phase_args")?
-    if args[0]=="read" { return phase_validate(std.json.decode<PhaseDiff>(std.sys.Fs.read_text(args[1])?)?)? }
-    ensure(args[0]=="run" && file_key(args[1])?==PHASE_INPUT,"phase_digest")?
-    let report = PhaseDiff { patch:file_key("agent/stack.sha256")? }
+    let stream = args[0]=="read-stream" || args[0]=="run-stream"
+    let pin = if stream { "bench/stream/input.sha256" } else { "agent/stack.sha256" }
+    let tools = if stream { [".build/agent/phase-agent",".build/stream/phase-stream"] } else { PHASE_EXE }
+    if args[0]=="read" || args[0]=="read-stream" {
+        return phase_validate(std.json.decode<PhaseDiff>(std.sys.Fs.read_text(args[1])?)?,pin)?
+    }
+    ensure((args[0]=="run" || args[0]=="run-stream") && file_key(args[1])?==PHASE_INPUT,"phase_digest")?
+    let report = PhaseDiff { patch:file_key(pin)? }
     let src = source_key()?
     let cpu = invoke("/usr/sbin/sysctl",["-n","machdep.cpu.brand_string"],0)?.trim()
     let compiler = invoke(".tools/blood/blood",["--version"],0)?.trim()
     for i in 0..2u64 {
         report.runs.push(PassStudy { cpu:cpu.clone(),compiler:compiler.clone(),source_sha256:src.clone(),
-            executable_sha256:file_key(PHASE_EXE[i])?,input_sha256:PHASE_INPUT })
+            executable_sha256:file_key(tools[i])?,input_sha256:PHASE_INPUT })
     }
     for i in 0..2 * ARENA_ROUNDS {
         for j in 0..2u64 {
             let k = (i+j)%2
             let cmd = std.sys.command("/usr/bin/time")
-            cmd.args = ["-l",PHASE_EXE[k].clone(),"--pass",pass_kind(i),args[1].clone()]
+            cmd.args = ["-l",tools[k].clone(),"--pass",pass_kind(i),args[1].clone()]
             std.sys.timeout(mut cmd,300_000_000_000)
             let run = std.sys.Process.run_status(cmd)?
             let .Code { code } = run.status else { fail Failure { label:"phase_interrupted" } }
@@ -64,9 +69,9 @@ pub fn phase_cli(args: Vec<str>) -> str
     for k in 0..2u64 {
         let s = cost_summary(report.runs[k].records)?
         report.runs[k].summary = .Some(move s)
-        ensure(file_key(PHASE_EXE[k])?==report.runs[k].executable_sha256,"phase_binary")?
+        ensure(file_key(tools[k])?==report.runs[k].executable_sha256,"phase_binary")?
     }
     ensure(file_key(args[1])?==PHASE_INPUT && src==source_key()?,"phase_changed")?
-    let _ = phase_validate(report)?
+    let _ = phase_validate(report,pin)?
     std.json.encode(report)
 }

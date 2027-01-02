@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 mode=${1:-native}
-case "$mode" in native|pgo|rows|agent) ;; *) exit 2 ;; esac
+case "$mode" in native|pgo|rows|agent|stream) ;; *) exit 2 ;; esac
 profiled_checker() {
     if test "$mode" = pgo; then
         sh bench/scratch/build.sh arena agent "$1" "$2"

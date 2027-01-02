@@ -1,0 +1,34 @@
+namespace blood_lean
+
+priv fn read_ahead(fd: std.os.Fd, size: u64, block: u64) -> leaner.Env
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let parser = leaner.StreamParser.new(size - size / 8)
+    let chunk = std.bytes.Bytes.with_capacity(block)
+    let incoming = std.sync.Mutex.new(std.bytes.Bytes.with_capacity(block))
+    defer { let _ = std.sync.Mutex.into_inner(move incoming) }
+    let n = std.sys.Fs.read_some_max(fd, mut chunk, block)?
+    while n != 0 {
+        scope {
+            let read = fork {
+                incoming.with { mut buf =>
+                    try {
+                        std.Result.Ok<u64, std.sys.IoError>(std.sys.Fs.read_some_max(fd, mut buf, block)?)
+                    } catch { io => std.Result.Err<u64, std.sys.IoError>(io) }
+                }
+            }
+            let parsed: Option<leaner.KernelError> = try {
+                parser.feed_chunk(chunk.view_of())?
+                .None
+            } catch { e => .Some(leaner.KernelError.make(e.kind, e.msg)) }
+            let got = std.tasks.Task.join_ok(move read)
+            if parsed is .Some(err) { fail leaner.KernelError.make(err.kind, err.msg) }
+            n = match move got {
+                .Ok(amount) => amount,
+                .Err(io) => { fail io },
+            }
+        }
+        chunk.clear()
+        incoming.with { mut buf => std.mem.swap(mut buf, mut chunk) }
+    }
+    leaner.StreamParser.finish(move parser)?
+}

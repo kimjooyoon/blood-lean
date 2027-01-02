@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-bin=.build/agent/blood-lean
-tmp=$(mktemp -d .build/agent/wire.XXXXXXXX)
+profile=${1:-agent}
+case "$profile" in agent|stream) ;; *) exit 2 ;; esac
+bin=.build/$profile/blood-lean
+tmp=$(mktemp -d ".build/$profile/wire.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 gzip -dc bench/round/Golden.ndjson.gz > "$tmp/gold"
 printf '%s  %s\n' 48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11 "$tmp/gold" | shasum -a 256 -c -s

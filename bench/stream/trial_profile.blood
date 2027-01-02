@@ -1,0 +1,6 @@
+namespace blood_lean
+
+const SCRATCH_EXE: str = ".build/stream/arena"
+const SK_TOOLS: [str; 4] = [REF,".build/scratch/lab-695",".build/agent/lab-trial",".build/stream/lab-trial"]
+const TRIAL_KEY: str = "bench/stream/input.sha256"
+const TRIAL_NAME: str = "stream"

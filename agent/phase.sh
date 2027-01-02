@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 profile=agent
+if test "$1" = phase-stream; then profile=stream; fi
 . bench/scratch/profile.sh
 kit=$PWD/.tools/blood/blood
 mkdir -p "$out"
@@ -10,7 +11,7 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     phase-695) (cd vendor/leaner && verify_hashes ../../agent/kernel.sha256) ;;
-    phase-agent) apply_kernel "$tmp" ;;
+    phase-agent|phase-stream) apply_kernel "$tmp" ;;
     *) exit 2 ;;
 esac
 cp bench/arena/phases.blood bench/arena/trace.blood bench/arena/layout.blood "$tmp/src/"

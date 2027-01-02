@@ -37,7 +37,8 @@
         "transfers",
         "fusion",
         "batch",
-        "phases"
+        "phases",
+        "stream"
       ],
       "summary": "agent-delta"
     },
@@ -366,7 +367,8 @@
       "official": false,
       "next": [
         "fusion",
-        "arena"
+        "arena",
+        "stream"
       ]
     },
     "pool": {
@@ -416,6 +418,49 @@
       ],
       "next": [
         "arena",
+        "delta"
+      ]
+    },
+    "stream": {
+      "profile": "stream",
+      "official": false,
+      "control": 696,
+      "entry": [
+        "make",
+        "-s",
+        "-f",
+        "bench/stream/Makefile"
+      ],
+      "report": "stream-report",
+      "keys": [
+        "wtn",
+        "mathlib",
+        "phases",
+        "check"
+      ],
+      "unit": {
+        "ratio": "before/after",
+        "change_ppm": "1e6*(after-before)/before"
+      },
+      "run": [
+        "stream-kernel",
+        "stream-run",
+        "stream-phases"
+      ],
+      "build": {
+        "cli": ".build/stream/blood-lean",
+        "arena": ".build/stream/arena"
+      },
+      "check": [
+        "verify-stream",
+        "stream-check",
+        "stream-coverage",
+        "stream-large"
+      ],
+      "graph": "../bench/stream/graph.json",
+      "next": [
+        "kernel",
+        "phases",
         "delta"
       ]
     }

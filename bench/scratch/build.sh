@@ -10,7 +10,13 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
+        if test "$profile" = stream; then src=bench/stream; fi
         cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood "$src/trial_profile.blood" bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
+        if test "$profile" = stream; then
+            git apply --unidiff-zero --directory="$tmp" -p1 < "$src/controls.patch"
+            pin=$PWD/$src/controls.sha256
+            (cd "$tmp" && verify_hashes "$pin")
+        fi
         entry=blood_lean.scratch.main ;;
     *)
         apply_kernel "$tmp"

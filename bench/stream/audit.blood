@@ -1,0 +1,49 @@
+namespace leaner
+
+@inline(always)
+fn compare_gather(left: u64, right: u64, mask: u64) fails { KernelError } {
+    let pair = gather_pair(left, right, mask)
+    if pair.left != gather_bits(left, mask) || pair.right != gather_bits(right, mask) {
+        fail KernelError.make("Gather", "$left $right $mask")
+    }
+}
+
+@overflow(wrap)
+fn next_word(x: u64) -> u64 {
+    let y = x ^ (x << 13)
+    y ^= y >> 7
+    y ^ (y << 17)
+}
+
+pub fn audit_gather() -> u64 fails { KernelError } {
+    let n = 0u64
+    for l in 0..1024u64 {
+        for r in 0..1024u64 {
+            compare_gather(l, r, l | r)?
+            n += 1
+        }
+    }
+    let all = 0xffffffffffffffffu64
+    for i in 0..64u64 {
+        let l = 1u64 << i
+        for j in 0..64u64 {
+            let r = 1u64 << j
+            compare_gather(l, r, l | r)?
+            compare_gather(all ^ l, all ^ r, all ^ (l | r))?
+            compare_gather(l, r, all)?
+            n += 3
+        }
+    }
+    let x = 0x7265616461686561u64
+    for i in 0..262144u64 {
+        let l = next_word(x)
+        let r = next_word(l)
+        x = next_word(r)
+        compare_gather(l, r, l | r)?
+        compare_gather(l, r, x)?
+        compare_gather(l, r, x & (l | r) & FV_ALL)?
+        compare_gather(l & x, r & x, (l | r) & x & FV_ALL)?
+        n += 4
+    }
+    n
+}

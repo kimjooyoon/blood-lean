@@ -1,0 +1,179 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/stream/Makefile"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "stream",
+      "official": false,
+      "summary": "stream-report",
+      "keys": [
+        "wtn",
+        "mathlib",
+        "phases",
+        "check"
+      ],
+      "next": [
+        "build",
+        "wtn",
+        "mathlib",
+        "phases",
+        "check",
+        "reader",
+        "gather"
+      ]
+    },
+    "build": {
+      "agent": "stream",
+      "cli": ".build/stream/blood-lean",
+      "arena": ".build/stream/arena",
+      "entry": [
+        "sh",
+        "bench/arena/entry.sh",
+        "stream"
+      ],
+      "control": "agent",
+      "training": "../round/Golden.ndjson.gz",
+      "toolchain": "blood@0.0.29",
+      "patch": "input.sha256",
+      "outputs": "applied.sha256",
+      "workers": 8
+    },
+    "wtn": {
+      "run": "stream-kernel",
+      "read": "stream-pool",
+      "inputs": [
+        "kernel.json",
+        "repeat.json"
+      ],
+      "controls": [
+        "Lean",
+        695,
+        696,
+        "stream"
+      ],
+      "order": "scratch_order",
+      "cycles": 8,
+      "reps": 7,
+      "scope": [
+        "kernel_ns",
+        "roots_ns"
+      ],
+      "exclude": [
+        "identity_ns",
+        "load_ns",
+        "startup"
+      ],
+      "summary": "sum_of_module_medians",
+      "wins": "paired_cycle_medians",
+      "pin": "controls.sha256",
+      "next": [
+        "check"
+      ]
+    },
+    "mathlib": {
+      "run": "stream-run",
+      "read": [
+        "stream-report",
+        "KEY=mathlib"
+      ],
+      "input": "release.json",
+      "controls": [
+        696,
+        "stream"
+      ],
+      "scope": "fresh_process",
+      "order": "ABBAABBAABBA",
+      "pairs": 6,
+      "wall_ns": "median",
+      "instructions": "median",
+      "peak_rss_bytes": "max",
+      "wins": "paired",
+      "next": [
+        "phases"
+      ]
+    },
+    "phases": {
+      "run": "stream-phases",
+      "read": [
+        "stream-report",
+        "KEY=phases"
+      ],
+      "input": "phase.json",
+      "controls": [
+        696,
+        "stream"
+      ],
+      "order": "ABBAABBAABBA",
+      "modes": [
+        "parse",
+        "check",
+        "check",
+        "parse",
+        "parse",
+        "check"
+      ],
+      "time": "full_pass_median_ns",
+      "peak_bytes": "full_pass_max_footprint",
+      "next": [
+        "reader",
+        "gather"
+      ]
+    },
+    "reader": {
+      "file": "read.blood",
+      "patch": "input.patch",
+      "threshold_exclusive": 134217728,
+      "block_bytes": 4194304,
+      "buffers": 2,
+      "parser": "leaner.StreamParser",
+      "join": "before_swap",
+      "priority": [
+        "parse_current",
+        "read_next"
+      ]
+    },
+    "gather": {
+      "file": "gather.patch",
+      "proof": "Gather.lean",
+      "oracle": "gather_bits",
+      "width": 64,
+      "inputs": [
+        "left",
+        "right",
+        "mask"
+      ],
+      "steps": [
+        "shift_low",
+        "close_gaps",
+        "emit_pair"
+      ],
+      "tests": "audit.blood"
+    },
+    "check": {
+      "input": "checks.json",
+      "commands": [
+        "verify-stream",
+        "stream-check",
+        "stream-large",
+        "stream-coverage"
+      ],
+      "scope": [
+        "archive",
+        "added",
+        "binders",
+        "extras",
+        "scalar_masks",
+        "chunk_boundaries",
+        "cli",
+        "mcp",
+        "schedule",
+        "semantics"
+      ]
+    }
+  }
+}

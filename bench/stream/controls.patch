@@ -1,0 +1,28 @@
+--- a/src/recheck.blood
++++ b/src/recheck.blood
+@@ -72 +72 @@
+-    let run = ScratchKernel { revisions:[PR691_REV,PR695_REV], source:source_key()?,
++    let run = ScratchKernel { revisions:[PR695_REV,PR696_REV], source:source_key()?,
+@@ -109 +108,0 @@
+-    pr691_ns: u64 = 0,
+@@ -110,0 +110 @@
++    pr696_ns: u64 = 0,
+@@ -112 +111,0 @@
+-    vs691: f64 = 0.0,
+@@ -113,0 +113 @@
++    vs696: f64 = 0.0,
+@@ -122 +122 @@
+-            run.revisions.len() == 2 && run.revisions[0] == PR691_REV && run.revisions[1] == PR695_REV &&
++            run.revisions.len() == 2 && run.revisions[0] == PR695_REV && run.revisions[1] == PR696_REV &&
+@@ -143 +143 @@
+-    let out = "module\tdecls\troots\truns\tlean_ns\tpr691_ns\tpr695_ns\ttrial_ns\tpr695_over_pr691_x\ttrial_over_pr695_x\ttrial_over_lean_x\twins_695_691\twins_trial_695\n"
++    let out = "module\tdecls\troots\truns\tlean_ns\tpr695_ns\tpr696_ns\ttrial_ns\tpr696_over_pr695_x\ttrial_over_pr696_x\ttrial_over_lean_x\twins_696_695\twins_trial_696\n"
+@@ -187,2 +187,2 @@
+-                summary.pr691_ns += b
+-                summary.pr695_ns += c
++                summary.pr695_ns += b
++                summary.pr696_ns += c
+@@ -198 +197,0 @@
+-    summary.vs691 = summary.pr691_ns.to_f64()/elapsed
+@@ -199,0 +199 @@
++    summary.vs696 = summary.pr696_ns.to_f64()/elapsed

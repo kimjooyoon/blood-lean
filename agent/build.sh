@@ -2,7 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 kit=$PWD/.tools/blood/blood
-profile=agent
+profile=${2:-agent}
+case "$profile/$1" in agent/*|stream/blood-lean) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 mkdir -p "$out"
 stage=$(mktemp -d "$out/agent.XXXXXXXX")

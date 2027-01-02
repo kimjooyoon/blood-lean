@@ -1,0 +1,11 @@
+--- a/src/kernel.blood
++++ b/src/kernel.blood
+@@ -161,7 +161 @@
+-        let parser = leaner.StreamParser.new(size - size / 8)
+-        let chunk = std.bytes.Bytes.with_capacity(4_194_304)
+-        while std.sys.Fs.read_some_max(fd, mut chunk, 4_194_304)? != 0 {
+-            parser.feed_chunk(chunk.view_of())?
+-            chunk.clear()
+-        }
+-        return leaner.StreamParser.finish(move parser)?
++        return read_ahead(fd, size, 4_194_304)?

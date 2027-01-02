@@ -1,0 +1,33 @@
+--- a/vendor/leaner/src/parser.blood
++++ b/vendor/leaner/src/parser.blood
+@@ -1103,0 +1104,24 @@
++struct Gathered {
++    left: u64,
++    right: u64,
++}
++
++@overflow(wrap)
++@inline(always)
++fn gather_pair(l: u64, r: u64, m: u64) -> Gathered {
++    let low = m.trailing_zeros() & 63
++    let rest = m >> low
++    let left = (l & m) >> low
++    let right = (r & m) >> low
++    loop {
++        let above = rest & (rest + 1)
++        if above == 0 { break }
++        let ones = rest ^ above
++        let gap = (above.trailing_zeros() - (ones + 1).trailing_zeros()) & 63
++        left = (left & ones) | ((left & above) >> gap)
++        right = (right & ones) | ((right & above) >> gap)
++        rest = ones | (above >> gap)
++    }
++    Gathered { left, right }
++}
++
+@@ -1122,2 +1146,3 @@
+-    let left = gather_bits(l, m)
+-    let right = gather_bits(r, m)
++    let pair = gather_pair(l, r, m)
++    let left = pair.left
++    let right = pair.right

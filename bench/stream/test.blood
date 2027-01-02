@@ -1,0 +1,67 @@
+namespace blood_lean
+
+priv fn reparse(file: str, block: u64) -> leaner.Env
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let size = std.sys.Fs.size(fd)?
+    if block != 0 { return read_ahead(fd, size, block)? }
+    let parser = leaner.StreamParser.new(size - size / 8)
+    let chunk = std.bytes.Bytes.with_capacity(4_194_304)
+    while std.sys.Fs.read_some_max(fd, mut chunk, 4_194_304)? != 0 {
+        parser.feed_chunk(chunk.view_of())?
+        chunk.clear()
+    }
+    leaner.StreamParser.finish(move parser)?
+}
+
+priv fn reject_chunk(file: str, block: u64) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError } {
+    try {
+        let _ = reparse(file, block)?
+        ""
+    } catch {
+        leaner.KernelError { kind, msg } => "$kind/$msg",
+        io => { fail io },
+    }
+}
+
+priv fn chunk_equal(a: leaner.Env, b: leaner.Env) -> bool {
+    if a.decls.len() != b.decls.len() || a.base_exprs.len() != b.base_exprs.len() { return false }
+    for i in 0..a.base_exprs.len() {
+        let x = a.base_exprs[i]
+        let y = b.base_exprs[i]
+        if x.info!=y.info || x.raw_range!=y.raw_range || x.a!=y.a || x.b!=y.b || x.c!=y.c || x.d!=y.d ||
+           x.arg!=y.arg || x.flags!=y.flags || x.tag!=y.tag || x.shared!=y.shared { return false }
+    }
+    true
+}
+
+pub fn audit_stream(files: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure } {
+    ensure(files.len()==4, "stream_test_inputs")?
+    let n = leaner.audit_gather()?
+    ensure(n==2109440, "stream_test_masks")?
+    let steps = 0u64
+    for index in 0..2u64 {
+        let file = files[index]
+        let old = reparse(file, 0)?
+        let size = std.sys.Fs.read(file)?.len()
+        ensure(size > 1 && old.decls.len()>0 && old.base_exprs.len()>0, "stream_fixture")?
+        let bad = files[2+index]
+        let error = reject_chunk(bad,0)?
+        ensure(!error.is_empty(), "stream_expected_error")?
+        for block in [1u64,2,7,17,31,32,63,64,127,128,255,256,size-1,size,size+1,4_194_304] {
+            let candidate = reparse(file,block)?
+            ensure(chunk_equal(old,candidate),"stream_fields $block")?
+            let cfg = policy(1)
+            cfg.permit_all_axioms = true
+            let result = leaner.validate_all(move candidate,move cfg)?
+            ensure(result.stats.total_decls==old.decls.len(),"stream_checked")?
+            ensure(reject_chunk(bad,block)?==error,"stream_error $block")?
+            steps += 1
+        }
+    }
+    "{\"masks\":$n,\"accepted\":$steps,\"rejected\":$steps}"
+}
