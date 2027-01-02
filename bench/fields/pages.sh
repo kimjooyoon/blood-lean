@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+src=bench/fields
+tmp=$(mktemp -d .build/fields/pages.XXXXXXXX)
+trap 'rm -r "$tmp"' EXIT
+bash bench/route/verify.sh verify fields
+bash bench/relay/library.sh fields | cmp - "$src/library.json"
+bash bench/compose/pairs.sh fields | cmp - "$src/pairs.json"
+jq -sce --slurpfile prev bench/compose/audit.json '
+    . as [$s,$lib,$p,$a,$r,$b,$t,$work,$stream,$gold,$controls] |
+    ($s|{order,official}) as $label |
+    ($lib|{n:.samples_per_binary,ns:.mean_wall_ns,instructions:.mean_instructions,rss:.max_rss,x:.wall_x}) as $ml |
+    ($a.cases|INDEX(.sha256)) as $now |
+    ($prev[0].cases|INDEX(.sha256)) as $old |
+    [$work.inputs[] | . as $w | $now[.sha256] as $q | $old[.sha256] as $u |
+        if $q.name!=$w.module or $q.eager!=$u.eager or $q.lazy.nodes!=$w.after.nodes or
+           $u.lazy.nodes!=$w.before.nodes or $w.after.declarations!=$q.declarations or
+           $q.shadow.fired!=$q.shadow.compared or $q.shadow.paths!=$q.shadow.path_replays
+        then error("work") else
+        {id:("fields-"+($w.module|ascii_downcase)),body:($label+{module:$w.module,decls:$q.declarations,
+          ticks:[$w.before.ticks,$w.after.ticks],nodes:[$w.before.nodes,$w.after.nodes],
+          grouped:$q.shadow.grouped,paths:$q.shadow.paths,sha256:$w.sha256})} end] as $modules |
+    ($a | {serial,grouped,paths,path_replays,path_steps,fired,compared,composed,restored,split}) as $shadow |
+    if $s.order!=["compose","fields"] or $lib.order!=$s.order or $work.order!=$s.order or $s.official or $lib.official or
+       $s.wtn.decls!=($modules|map(.body.decls)|add) or $s.wtn.roots!=24 or $s.mac.n!=51 or
+       $a.paths!=$a.path_replays or $a.grouped==0 or $a.fired!=$a.compared or
+       $r.n!=44 or $r.totals[11]!=$r.totals[13] or ($b.rows|length)!=8 or
+       $b.paths!=$b.path_replays or $b.paths<90000 or any($b.rows[];.paths!=.path_replays or .fired!=.compared) or
+       ($t.cases|length)!=14 or $t.audit.shadow.paths!=4 or $t.audit.shadow.grouped!=6
+    then error("scope") else [
+        {id:"fields",body:($label+{v:1,next:[]})},
+        {id:"fields-result",body:($label+{mac:($s.mac|{n,x}),accept_x:$s.accept.x,reject_x:$s.reject.x,
+            wtn:($s.wtn|{decls,roots,vs_lean,vs_parent:.x,met,pairs,wins}),mathlib:($ml|{x,rss}),
+            paths:[$a.paths,$a.path_replays],bad:[$b.paths,$b.path_replays]})},
+        {id:"fields-speed",body:($label+{mac:$s.mac,wtn:$s.wtn,mathlib:$ml})},
+        {id:"fields-perf",body:($label+$s.mac)},
+        {id:"fields-verdict",body:($label+($s|{accept,reject}))},
+        {id:"fields-wtn",body:($label+$s.wtn)},
+        {id:"fields-mathlib",body:($label+$ml)},
+        {id:"fields-pairs",body:$p},
+        {id:"fields-audit",body:($shadow+{inputs:($a.cases|length),official:false})},
+        {id:"fields-reject",body:($b|{n:(.rows|length),paths,path_replays,largest:(.rows|max_by(.paths)|{name,paths,verdict})})},
+        {id:"fields-replay",body:($r|{n,scope,active,columns:.columns[2:],totals})},
+        {id:"fields-tests",body:{roots:$t.roots,cases:($t.cases|length),accepted:($t.cases|map(select(.[2]==0))|length),
+            grouped:$t.audit.shadow.grouped,paths:$t.audit.shadow.paths,golden:$gold.declarations,
+            stream:($stream.cases|length),controls:($controls.cases|length),targets:["fields-check","fields-coverage","verify-fields","fields-repro"]}},
+        {id:"fields-scope",body:{wtn:"fresh kernel",includes:["declarations","roots"],excludes:["load","identity","cache"],
+            platform:"macos-arm64",parent:"compose",baseline:"f089416890a5",units:["ns","bytes"],published_rank:false}},
+        {id:"fields-research",body:{rule:"demand-driven simultaneous substitution",model:"bench/fields/Fields.lean",
+            lemmas:["slot","inside","outside","demand","nested","tags","fits","replay"],verified_kernel:false,
+            related:["https://doi.org/10.1017/S0956796800000186","https://adam.chlipala.net/papers/EnginePOPL27/"]}}
+    ] + $modules | .[0].body.next=map(.id)[1:] end' \
+    "$src"/{summary,library,pairs,audit,replay,reject,test,weights,stream,golden,controls}.json > "$tmp/index"
+if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
+printf 'namespace blood_lean\n\nfn fields_node(key: str) -> str {\n    match key {\n'
+jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"
+printf '%s\n' '        _ => r#"{"error":"unknown_node","next":["fields"]}"#,' '    }' '}'

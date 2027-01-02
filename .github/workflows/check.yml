@@ -60,6 +60,12 @@ on:
       - 'bench/compose/Makefile'
       - 'bench/compose/ComposeTest.ndjson.gz'
       - 'bench/compose/test.sh'
+      - 'bench/fields/*.blood'
+      - 'bench/fields/*.sha256'
+      - 'bench/fields/cases.patch'
+      - 'bench/fields/Makefile'
+      - 'bench/fields/FieldsTest.ndjson.gz'
+      - 'bench/fields/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -122,6 +128,12 @@ on:
       - 'bench/compose/Makefile'
       - 'bench/compose/ComposeTest.ndjson.gz'
       - 'bench/compose/test.sh'
+      - 'bench/fields/*.blood'
+      - 'bench/fields/*.sha256'
+      - 'bench/fields/cases.patch'
+      - 'bench/fields/Makefile'
+      - 'bench/fields/FieldsTest.ndjson.gz'
+      - 'bench/fields/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -140,4 +152,4 @@ jobs:
           persist-credentials: false
       - run: bash bench/lens/verify.sh
       - run: make smoke
-      - run: make -s -f bench/compose/Makefile fold-smoke pipe-smoke burst-smoke compose-smoke
+      - run: make -s -f bench/fields/Makefile fold-smoke pipe-smoke burst-smoke fields-smoke

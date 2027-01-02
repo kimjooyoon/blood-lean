@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 case ${2:-compose} in
-    compose|prefilter) out=.build/${2:-compose} ;;
+    compose|prefilter|fields) out=.build/${2:-compose} ;;
     *) exit 2 ;;
 esac
 mode=${1:-full}
@@ -30,5 +30,5 @@ repeated guarded 0
 guarded fallback 1
 after generic 1
 CASES
-jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:10,steps:$report[0].shadow,
+jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:10,steps:($report[0].shadow|del(.grouped,.paths,.path_steps,.path_replays)),
     cases:[inputs|split("\t")|[.[0],.[1],(.[2]|tonumber)]]}' < "$tmp/rows"

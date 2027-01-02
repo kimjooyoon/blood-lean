@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-witness}
-case "$profile" in witness|trail|compose) ;; *) exit 2 ;; esac
+case "$profile" in witness|trail|compose|fields) ;; *) exit 2 ;; esac
 out=.build/$profile
 mode=${1:-full}
 tmp=$(mktemp -d "$out/cases.XXXXXXXX")
@@ -29,5 +29,5 @@ changed secondData 0
 changed collision 0
 shifted secondData 1
 CASES
-jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:6,steps:($report[0].shadow|del(.segments,.skipped_steps,.replayed_steps)),
+jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:6,steps:($report[0].shadow|del(.grouped,.paths,.path_steps,.path_replays,.segments,.skipped_steps,.replayed_steps)),
     cases:[inputs|split("\t")|[.[0],.[1],(.[2]|tonumber)]]}' < "$tmp/rows"

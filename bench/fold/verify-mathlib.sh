@@ -8,6 +8,7 @@ case "${1:-fold}" in
     pivot) left=relay; right=pivot; set -- pivot ;;
     witness) left=pivot; right=witness; set -- witness ;;
     trail) left=witness; right=trail; set -- trail ;;
+    fields) left=compose; right=fields; set -- fields ;;
     compose) left=trail; right=compose; set -- compose ;;
     relay) left=route; right=relay; set -- relay ;;
     *) exit 2 ;;

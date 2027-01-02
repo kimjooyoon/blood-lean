@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-trail}
-case "$profile" in trail|compose) ;; *) exit 2 ;; esac
+case "$profile" in trail|compose|fields) ;; *) exit 2 ;; esac
 out=.build/$profile
 mode=${1:-full}
 tmp=$(mktemp -d "$out/cases.XXXXXXXX")
@@ -29,5 +29,5 @@ fallback altered 1
 fallback wide 0
 altered wide 1
 CASES
-jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:10,steps:($report[0].shadow|del(.composed,.restored)),
+jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:10,steps:($report[0].shadow|del(.grouped,.paths,.path_steps,.path_replays,.composed,.restored)),
     cases:[inputs|split("\t")|[.[0],.[1],(.[2]|tonumber)]]}' < "$tmp/rows"

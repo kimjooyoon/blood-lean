@@ -1,0 +1,140 @@
+namespace leaner
+
+@inline(always)
+fn Hc.selector_value(mut h: Hc, env: Env, fr: u64, source: u32) -> u32 fails { HcStop } {
+    if source & 1 == 0 { return source }
+    h.eval(env,source - 1,fr)?
+}
+
+@inline(never)
+fn Hc.select_path(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, p: PostFn, root: u32,
+                  mn: VNode, params: u32, nf: u32) -> (u32,u64) fails { HcStop } {
+    let none = (HC_NO,0u64)
+    let width = p.k.to_u64()
+    let extra = n - width
+    let count = p.tail.to_u64()
+    if width + count + nf.to_u64() > 16 || mn.tag != V_APP || nf == 0 { return none }
+    let stack: [u32;16] = [0;16]
+    for i in 0..width { stack[i] = args[n - 1 - i] | 1 }
+    for i in 0..nf.to_u64() { stack[width+i] = h.args[mn.b.to_u64()+params.to_u64()+i] }
+    let top = width + nf.to_u64()
+    for i in 0..count { stack[top+i] = args[extra + h.arms[p.off.to_u64()+count-1-i].to_u64()] | 1 }
+    top += count
+    let body = root
+    for depth in 0..4u64 {
+        let node = env.base_exprs[expr_index(body.to_u64())]
+        let k = (node.flags >> 4).to_u64()
+        if node.tag != EXPR_APP || k == 0 || (node.info & FV_OVER) != 0 { return none }
+        let head = env.base_exprs[expr_index(node.c.to_u64())]
+        if head.tag == EXPR_BVAR {
+            if depth == 0 || head.a.to_u64() >= top || k + extra > 15 { return none }
+            let key = stack[top-1-head.a.to_u64()]
+            if key & 1 == 0 { return none }
+            let rhs = key-1
+            for _ in 0..(k+extra) {
+                let lam = env.base_exprs[expr_index(rhs.to_u64())]
+                if lam.tag != EXPR_LAM { return none }
+                rhs = lam.c
+            }
+            let mask = env.base_exprs[expr_index(rhs.to_u64())].info
+            if (mask & FV_OVER) != 0 { return none }
+            let from: [u32;16] = [0;16]
+            let cur = node
+            for i in 0..k {
+                if (mask >> (i+extra)) & 1 != 0 {
+                    let pos = cur.arg.to_u64()
+                    if pos == 0 || pos > top { return none }
+                    from[i+extra] = stack[top-pos]
+                }
+                cur = env.base_exprs[expr_index(cur.a.to_u64())]
+            }
+            for i in 0..extra { from[i] = args[i] | 1 }
+            let base = h.sp
+            let outer = if base == fr_at(fr) { fr } else { h.copy_frame(fr, mask >> (k+extra)) }
+            for i in 0..(k+extra) {
+                let j = k+extra-1-i
+                let value = if (mask>>j) & 1 == 0 { 0u32 } else { h.selector_value(env,fr,from[j])? }
+                h.push_stk(value)
+            }
+            let out = h.eval(env,rhs,fr_more(outer,k+extra))?
+            h.sp = base
+            return (out,depth)
+        }
+        if head.tag != EXPR_CONST || depth == 3 { return none }
+        let d = h.decl_id(env,head.a)?
+        let c = h.cases_fn_of[d.to_u64()]
+        if c < 2 || env.decls[d.to_u64()].kind != DECL_DEF { return none }
+        let f = h.cases_fns[(c-2).to_u64()]
+        if f.i >= f.k || f.k.to_u64() > k { return none }
+        let r = env.rec_infos[f.rec_info.to_u64()]
+        if r.k || r.num_indices != 0 || r.rules_len == 0 { return none }
+        let cur = node
+        for _ in 0..(k-1-f.i.to_u64()) { cur = env.base_exprs[expr_index(cur.a.to_u64())] }
+        let pos = cur.arg.to_u64()
+        if pos == 0 || pos > top { return none }
+        let value = h.selector_value(env,fr,stack[top-pos])?
+        if r.rules_len == 1 && h.ctor_name(h.whnf_core(env,value)?) != env.rec_rules[r.rules_off.to_u64()].ctor { return none }
+        let major = h.whnf(env,value)?
+        let obj = h.nodes[node_index(major.to_u64())]
+        let (j,np,fields) = h.rule_for(env,r,major,obj)?
+        let more = k - f.k.to_u64()
+        let len = fields.to_u64()
+        if j == HC_NO || top+len+more > 16 || (len > 1 && obj.tag != V_APP) { return none }
+        let off = f.off.to_u64()+2*j.to_u64()
+        let ih = h.arms[off+1].to_u64()
+        let arm = env.base_exprs[expr_index(h.arms[off].to_u64())]
+        for i in 0..len {
+            if arm.tag != EXPR_APP || arm.arg.to_u64() != ih+1+i { return none }
+            arm = env.base_exprs[expr_index(arm.a.to_u64())]
+        }
+        let skip = len+ih
+        if arm.tag != EXPR_BVAR || arm.a.to_u64() < skip || arm.a.to_u64() >= skip+f.k.to_u64() { return none }
+        cur = node
+        for i in 0..more {
+            let ix = cur.arg.to_u64()
+            if ix == 0 || ix > top { return none }
+            stack[top+len+more-1-i] = stack[top-ix]
+            cur = env.base_exprs[expr_index(cur.a.to_u64())]
+        }
+        for _ in 0..(arm.a.to_u64()-skip) { cur = env.base_exprs[expr_index(cur.a.to_u64())] }
+        body = cur.b
+        for _ in 0..(len+more) {
+            let lam = env.base_exprs[expr_index(body.to_u64())]
+            if lam.tag != EXPR_LAM { return none }
+            body = lam.c
+        }
+        for i in 0..len {
+            stack[top+i] = if obj.tag == V_NAT { h.nat_pred(obj) } else { h.args[obj.b.to_u64()+np.to_u64()+i] }
+        }
+        top += len+more
+    }
+    none
+}
+
+@inline(never)
+fn Hc.replay_witness(mut h: Hc, env: Env, e: u32, fr: u64, follow: bool, hit: u32) -> u32 fails { HcStop } {
+    let left = h.steps_left()
+    h.branches.testing = true
+    h.branches.verifying = true
+    let settled = false
+    h.set_steps(HC_ARGS_STEPS)
+    defer {
+        h.branches.verifying = false
+        h.branches.testing = false
+        if !settled {
+            let used = HC_ARGS_STEPS - std.num.min(HC_ARGS_STEPS,h.steps_left())
+            h.set_steps(left-std.num.min(left,used))
+        }
+    }
+    let reference = h.try_branch(env,e,fr,follow)?
+    if reference == hit { h.branches.exact += 1 }
+    let spent = HC_ARGS_STEPS - h.steps_left()
+    settled = true
+    if spent > left {
+        h.branches.split += 1
+        h.set_steps(0)
+        h.step_on()?
+    }
+    h.set_steps(left - spent)
+    reference
+}

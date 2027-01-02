@@ -1,0 +1,55 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct Rejection {
+    at: u64 = 0,
+    verdict: str = "accept",
+    grouped: u64 = 0,
+    paths: u64 = 0,
+    path_steps: u64 = 0,
+    path_replays: u64 = 0,
+    fired: u64 = 0,
+    compared: u64 = 0,
+    split: u64 = 0,
+    fallback: u64 = 0,
+}
+
+pub fn weights(env: Env, cfg: CheckConfig) -> Rejection
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    if cfg.num_threads != 1 || env.bare_apps || !env.regions.list.is_empty() || hc2_there(true) {
+        fail KernelError.make("ProbeMode","")
+    }
+    let _ = validate_env(env,cfg,true)?
+    let engine = InOrder.new(env,cfg)?
+    defer { engine.hc[0].second.give_back() }
+    engine.hc[0].branches.audit = true
+    let result = Rejection {}
+    for i in 0..env.decls.len() {
+        try {
+            let next = engine.run(env,i,i+1,cfg)?
+            if next != i+1 { fail KernelError.make("ProbeCoverage","") }
+            result.at = next
+        } catch {
+            e => {
+                if e.kind != "TypeMismatch" { fail KernelError.make(e.kind,e.msg) }
+                result.verdict = e.kind.clone()
+                break
+            }
+        }
+    }
+    let b = engine.hc[0].branches
+    if b.fired != b.compared || b.paths != b.path_replays || b.composed != b.restored ||
+       b.segments > b.skipped_steps || b.skipped_steps != b.replayed_steps || b.reused != b.exact ||
+       b.planned != b.checked || b.chains != b.identical || b.forced != b.replayed || b.projected != b.confirmed {
+        fail KernelError.make("ReplayMismatch","")
+    }
+    result.grouped = b.grouped
+    result.paths = b.paths
+    result.path_steps = b.path_steps
+    result.path_replays = b.path_replays
+    result.fired = b.fired
+    result.compared = b.compared
+    result.split = b.split
+    result.fallback = engine.hc[0].gave_up
+    result
+}

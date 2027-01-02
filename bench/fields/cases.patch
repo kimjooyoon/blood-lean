@@ -1,0 +1,87 @@
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,2 +3,6 @@
+ struct BranchMeter {
++    grouped: u64 = 0,
++    paths: u64 = 0,
++    path_steps: u64 = 0,
++    path_replays: u64 = 0,
+     post: [PostFn; 8] = [PostFn {}; 8],
+@@ -97,2 +101,3 @@
+             h.branches.reused += 1
++            if !h.branches.verifying && h.steps_left() < HC_ARGS_STEPS { return h.replay_witness(env,e,fr,follow,hit)? }
+         }
+@@ -205,2 +210,6 @@
+ pub struct BranchChecks {
++    grouped: u64 = 0,
++    paths: u64 = 0,
++    path_steps: u64 = 0,
++    path_replays: u64 = 0,
+     composed: u64 = 0,
+@@ -268,2 +277,5 @@
+         total = after
++        if engine.hc[0].branches.paths != engine.hc[0].branches.path_replays {
++            fail KernelError.make("SelectionMismatch",env.name_to_str(env.decls[i].name))
++        }
+         if engine.hc[0].branches.composed != engine.hc[0].branches.restored {
+@@ -288,3 +300,4 @@
+     report.fallback = engine.hc[0].gave_up
+-    let checks = BranchChecks { composed: engine.hc[0].branches.composed, restored: engine.hc[0].branches.restored,
++    let checks = BranchChecks { paths: engine.hc[0].branches.paths, path_steps: engine.hc[0].branches.path_steps,
++                                path_replays: engine.hc[0].branches.path_replays, grouped: engine.hc[0].branches.grouped, composed: engine.hc[0].branches.composed, restored: engine.hc[0].branches.restored,
+                                 segments: engine.hc[0].branches.segments,
+@@ -360,2 +373,3 @@
+             else if a < inner && post != 0 { v = h.eval(env,args[extra + h.arms[post.to_u64()-1+a].to_u64()],fr)? }
++            else if a < inner && inner > 1 { v = h.args[field.to_u64() + inner - 1 - a] }
+             else if a < inner { v = field }
+--- a/vendor/leaner/src/nested.blood
++++ b/vendor/leaner/src/nested.blood
+@@ -25,3 +25,3 @@
+     let (j, np, nf) = h.rule_for(env, r, major, node)?
+-    if j == HC_NO || nf > 1 { return HC_NO }
++    if j == HC_NO || nf > 15 || (nf > 1 && (node.tag != V_APP || shift + nf.to_u64() + n - extra > 61)) { return HC_NO }
+     let rhs = h.arms[(f.off + 2 * j).to_u64()]
+@@ -30,5 +30,8 @@
+     let field = 0u32
+-    if nf != 0 {
+-        if arm.tag != EXPR_APP || arm.arg.to_u64() != ih + 1 { return HC_NO }
++    for i in 0..nf.to_u64() {
++        if arm.tag != EXPR_APP || arm.arg.to_u64() != ih + i + 1 { return HC_NO }
+         arm = env.base_exprs[expr_index(arm.a.to_u64())]
++    }
++    if nf > 1 { field = node.b + np }
++    else if nf == 1 {
+         field = if node.tag == V_NAT { h.nat_pred(node) } else { h.args[(node.b + np).to_u64()] }
+@@ -40,3 +43,3 @@
+     let target = cur.b
+-    if nf != 0 {
++    for i in 0..nf {
+         let lam = env.base_exprs[expr_index(target.to_u64())]
+@@ -46,2 +49,3 @@
+     let result = h.apply_arm(env, fr, args, n, extra, target, mn, params, shift + nf.to_u64(), ihs, nf.to_u64(), field, false, true)?
++    if result != HC_NO && nf > 1 && h.branches.audit { h.branches.grouped += 1 }
+     if result != HC_NO && extra == 1 && mn.tag == V_APP && node.tag == V_NAT && nf == 1 && (node.a | node.b | node.c) != 0 {
+--- a/vendor/leaner/src/compose.blood
++++ b/vendor/leaner/src/compose.blood
+@@ -80,3 +80,20 @@
+     let out = h.apply_arm(env,fr,args,n,extra,body,mn,params,nf.to_u64()+count,0,count,0,true,false,p.off+1)?
+-    if out != HC_NO && h.branches.audit {
++    if out == HC_NO {
++        let (value,steps) = h.select_path(env,fr,args,n,p,body,mn,params,nf)?
++        if value != HC_NO && h.branches.audit {
++            h.branches.paths += 1
++            h.branches.path_steps += steps
++            let left = h.steps_left()
++            defer { h.set_steps(left) }
++            h.set_steps(HC_MAX_STEPS)
++            let cur = h.eval_other(env,e,fr)?
++            for _ in 0..(2+steps) {
++                if cur == HC_NO { break }
++                cur = h.unfold(env,cur,false)?
++            }
++            if cur == value { h.branches.path_replays += 1 }
++        }
++        return value
++    }
++    if h.branches.audit {
+         h.branches.composed += 1

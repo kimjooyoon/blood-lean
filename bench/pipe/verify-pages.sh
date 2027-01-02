@@ -8,6 +8,7 @@ case "$profile" in
     nested) tag=nested; query=nested-speed ;;
     apart) tag=apart; query=apart-speed ;;
     route) tag=route; query=route-speed ;;
+    fields) tag=fields; query=fields-speed ;;
     compose) tag=compose; query=compose-speed ;;
     trail) tag=trail; query=trail-speed ;;
     witness) tag=witness; query=witness-speed ;;
@@ -32,7 +33,7 @@ mkdir "$tmp/empty"
         {jsonrpc:"2.0",id:(.key+1),method:"tools/call",params:{name:"graph",arguments:{node:.value.id}}}' > ../calls
     cat ../hello ../calls | "$bin" mcp > ../reply
     : > ../score
-    if [[ $tag == route || $tag == relay || $tag == pivot || $tag == witness || $tag == trail || $tag == compose ]]; then
+    if [[ $tag == route || $tag == relay || $tag == pivot || $tag == witness || $tag == trail || $tag == compose || $tag == fields ]]; then
         sample() {
             jq -sc --args 'INDEX(.params.arguments.node) as $ix |
                 $ARGS.positional|to_entries[]|$ix[.value]+{id:(.key+1)}' "$@" < ../calls > ../batch
@@ -47,10 +48,21 @@ mkdir "$tmp/empty"
                 {queries:$ks,calls:length,cli_bytes:([$ks[]|. as $k|($raw|split("\n"))[$ids|index($k)]|utf8bytelength+1]|add),
                  mcp_request_bytes:($input|utf8bytelength),mcp_reply_bytes:($output|utf8bytelength)} end' ../result >> ../score
         }
-        if [[ $tag == relay || $tag == pivot || $tag == witness || $tag == trail || $tag == compose ]]; then
+        if [[ $tag == relay || $tag == pivot || $tag == witness || $tag == trail || $tag == compose || $tag == fields ]]; then
             sample "$tag-perf" "$tag-wtn" "$tag-mathlib"
             sample "$tag-speed"
-            if [[ $tag == witness ]]; then
+            if [[ $tag == fields ]]; then
+                sample fields-perf fields-verdict fields-wtn fields-mathlib fields-audit fields-reject
+                sample fields-result
+                jq -e 'INDEX(.id) as $p | $p["fields-speed"].body as $s | $p["fields-verdict"].body as $v |
+                  $p["fields-audit"].body as $a | $p["fields-reject"].body as $b |
+                  $s == {official:false,order:["compose","fields"],mac:$s.mac,wtn:$s.wtn,mathlib:$s.mathlib} and
+                  ([$s.mac,$s.wtn,$s.mathlib]|map({official:false,order:$s.order}+.)) ==
+                  [$p["fields-perf"].body,$p["fields-wtn"].body,$p["fields-mathlib"].body] and
+                  $p["fields-result"].body == {official:false,order:$s.order,mac:($s.mac|{n,x}),
+                    accept_x:$v.accept.x,reject_x:$v.reject.x,wtn:($s.wtn|{decls,roots,vs_lean,vs_parent:.x,met,pairs,wins}),
+                    mathlib:($s.mathlib|{x,rss}),paths:[$a.paths,$a.path_replays],bad:[$b.paths,$b.path_replays]}' ../index >/dev/null
+            elif [[ $tag == witness ]]; then
                 sample witness-score witness-omit witness-wtn witness-audit
                 sample witness-result
                 jq -e 'INDEX(.id) as $p | $p["witness-result"].body as $r |
@@ -123,7 +135,7 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
     ($pages[0]|map(.body)) as $data | ($pages[0]|map(.id)) as $keys |
     ($keys|index($query)) as $i |
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
-    (if $tag=="route" or $tag=="relay" or $tag=="pivot" or $tag=="witness" or $tag=="trail" or $tag=="compose" then
+    (if $tag=="route" or $tag=="relay" or $tag=="pivot" or $tag=="fields" or $tag=="witness" or $tag=="trail" or $tag=="compose" then
         {score:{before:$score[0],after:$score[1],metric:"utf8",first_id:1,includes_handshake:false}}
      elif $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
         mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}
@@ -132,8 +144,8 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
         {arena:{query:$keys[$n],cli_bytes:($stdout|split("\n")|.[$n]|size),
            mcp_request_bytes:($calls|split("\n")|.[$n]|size),mcp_reply_bytes:($reply|split("\n")|.[$n+1]|size)}}
      else {} end) as $group |
-    ((if $tag=="witness" or $tag=="trail" or $tag=="compose" then
-        if ($score|length)!=(if $tag=="trail" or $tag=="compose" then 6 else 4 end) or $score[2].calls!=(if $tag=="compose" then 6 elif $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
+    ((if $tag=="fields" or $tag=="witness" or $tag=="trail" or $tag=="compose" then
+        if ($score|length)!=(if $tag=="trail" or $tag=="compose" then 6 else 4 end) or $score[2].calls!=(if $tag=="compose" or $tag=="fields" then 6 elif $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
            ($score[3]|.mcp_request_bytes+.mcp_reply_bytes)>=($score[2]|.mcp_request_bytes+.mcp_reply_bytes)
         then error("result_cost") else
            {result:{before:$score[2],after:$score[3],metric:"utf8",first_id:1,includes_handshake:false}}

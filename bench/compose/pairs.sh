@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-src=bench/compose
-out=.build/compose
+profile=${1:-compose}
+case "$profile" in compose|fields) ;; *) exit 2 ;; esac
+src=bench/$profile
+out=.build/$profile
 tmp=$(mktemp -d "$out/compare.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 pair() { "$out/measure" kernel pool "$1" "$2" pairs; }

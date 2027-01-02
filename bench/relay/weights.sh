@@ -8,6 +8,7 @@ case "$target" in
     witness) parent=pivot ;;
     trail) parent=witness ;;
     compose) parent=trail ;;
+    fields) parent=compose ;;
     *) exit 2 ;;
 esac
 src=bench/$target
