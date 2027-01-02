@@ -10,6 +10,9 @@ const PR696_BLOOD: str = "0.0.29"
 const ADMISSION_REV: str = "acc5fc7e14bc6b2afb22cfb2eb3bfeca07e2e203"
 const ADMISSION_BLOOD: str = "0.0.29"
 const ADMISSION_HEAD: str = "74e84a7bffb8b0c5b48bba7c2f87aaed7c6b46c2"
+const REDEX_REV: str = "cde720ff0cf29d129907221c6122e5c6d9c8d81c"
+const REDEX_BLOOD: str = "0.0.29"
+const REDEX_HEAD: str = "9b6dc9af21c00c6dcac1c78d2d2f715baf6ff35c"
 const ARENA_RATE: u64 = 6_000_000_000
 
 @derive(std.Json)
@@ -202,6 +205,7 @@ priv fn score_with_times(data: [u8], archive: str, local: Set<str>, mut playable
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:PR695_REV, blood:PR695_BLOOD })
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:PR696_REV, blood:PR696_BLOOD })
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:ADMISSION_REV, blood:ADMISSION_BLOOD })
+    pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:REDEX_REV, blood:REDEX_BLOOD })
     let ids = Map.new<str,u64>()
     let scores = Vec.new<ArenaStanding>()
     loop {

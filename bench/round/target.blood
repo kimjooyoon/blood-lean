@@ -1,0 +1,203 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct CiLimit {
+    position: u64 = 1,
+    peer: str = "",
+    best: u64 = 0,
+    total: u64,
+    must_save: u64 = 0,
+    one_less_max: Option<u64> = .None,
+    selected: Vec<FocusItem> = [],
+    fixed: u64 = 0,
+    selected_max: u64 = 0,
+}
+
+@derive(std.Json)
+struct CiTarget {
+    run: str,
+    published_rank: bool = false,
+    candidates: u64,
+    complete: u64,
+    cases: u64,
+    labels: u64,
+    instructions: CiLimit,
+    wall_ns: CiLimit,
+}
+
+priv fn complete_check(r: ArenaStanding) -> bool {
+    r.declines==0 && r.false_accept==0 && r.false_reject==0 &&
+        r.matched_perf_instructions.is_some() && r.matched_perf_max_rss.is_some()
+}
+
+priv fn ci_limit(d: CiDelta, board: ArenaBoard, times: Map<str,u64>, metric: str) -> CiLimit fails { Failure } {
+    let elapsed = metric=="wall_ns"
+    let out = CiLimit { total:if elapsed { d.new_wall_ns } else { d.new_instructions } }
+    let found = false
+    for r in board.standings {
+        if !complete_check(r) { continue }
+        let count = if elapsed { times.lookup(r.checker) ?? 0 } else { r.matched_perf_instructions ?? 0 }
+        ensure(count>0,"ci_count")?
+        if r.checker=="blood-lean" {
+            ensure(count==out.total,"ci_cost")?
+            found = true
+            continue
+        }
+        if count<out.total { out.position += 1 }
+        if out.best==0 || count<out.best || (count==out.best && r.checker.cmp(out.peer)==.Less) {
+            out.peer = r.checker.clone()
+            out.best = count
+        }
+    }
+    ensure(found && out.best>0,"ci_competitor")?
+    out.must_save = if out.total>=out.best { out.total-out.best+1 } else { 0u64 }
+    let q = ci_focus(d,metric,"100",.Some(out.must_save))?
+    ensure(q.total==out.total && out.total-q.covered<out.best,"ci_fixed")?
+    out.fixed = out.total-q.covered
+    out.selected_max = out.best-out.fixed-1
+    out.selected = q.selected.clone()
+    out.one_less_max = q.one_less_max
+    move out
+}
+
+priv fn ci_target(file: str, id: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure } {
+    let pin = ci_pin(id)?
+    let a = ci_read(file,pin)?
+    let d = std.json.decode<CiDelta>(ci_pairs(a,a,pin,pin,false)?)?
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(file,67108864)?
+    let inputs = Vec.new<ArenaTask>()
+    let files = Set.new<str>()
+    let times = Map.new<str,u64>()
+    let board = score_with_times(raw.view_of(),"",files,mut inputs,true,mut times)?
+    ensure(board.results_sha256==a.digest && board.matched_perf==d.matched &&
+        board.good+board.bad==a.labeled && a.correct==a.labeled,"ci_labels")?
+    let eligible = 0u64
+    for r in board.standings { if complete_check(r) { eligible += 1 } }
+    let result = CiTarget { run:pin.run.clone(), candidates:board.checkers, complete:eligible,
+        cases:d.matched, labels:a.labeled, instructions:ci_limit(d,board,times,"instructions")?,
+        wall_ns:ci_limit(d,board,times,"wall_ns")? }
+    "${std.json.encode(result)}\n"
+}
+
+@derive(std.Json)
+struct CiLabels {
+    runs: Vec<str>,
+    labeled: Vec<u64>,
+    correct: Vec<u64>,
+    shared: u64 = 0,
+    identical: u64 = 0,
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    different: Vec<str> = [],
+}
+
+priv fn ci_labels(left: str, right: str, old_id: str, new_id: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let first = ci_pin(old_id)?
+    let second = ci_pin(new_id)?
+    ensure(first.run!=second.run,"ci_identical")?
+    let a = ci_read(left,first)?
+    let b = ci_read(right,second)?
+    let result = CiLabels { runs:[first.run.clone(),second.run.clone()],
+        labeled:[a.labeled,b.labeled],correct:[a.correct,b.correct] }
+    for row in a.rows {
+        if row.expected=="either" { continue }
+        let .Some(i) = b.by_name.lookup(row.name) else { continue }
+        let y = b.rows[i]
+        if row.sha256!=y.sha256 || row.expected!=y.expected { continue }
+        result.shared += 1
+        if row.actual!=y.actual { result.different.push(row.name.clone()); continue }
+        result.identical += 1
+        if row.expected=="accept" && row.actual=="accepted" { result.accepted += 1 }
+        if row.expected=="reject" && row.actual=="rejected" { result.rejected += 1 }
+    }
+    ensure(result.shared>0,"ci_empty")?
+    "${std.json.encode(result)}\n"
+}
+
+priv fn ci_target_controls(d: CiDelta) fails { Failure } {
+    let board = ArenaBoard { leader:ArenaStanding { checker:"" },results_sha256:"",revision:"",
+        timestamp:"",checkers:5 }
+    let times = Map.new<str,u64>()
+    for name in ["blood-lean","z","a","wrong","skip"] {
+        let ours = name=="blood-lean"
+        let n = if ours { 15u64 } else if name=="z" || name=="a" { 10u64 } else { 1u64 }
+        let row = ArenaStanding { checker:name.clone(),matched_perf_instructions:.Some(n),matched_perf_max_rss:.Some(1) }
+        if name=="wrong" { row.false_accept = 1 }
+        if name=="skip" { row.declines = 1 }
+        let _ = times.insert(name.clone(),if ours { 9u64 } else { n })
+        board.standings.push(move row)
+    }
+    let inst = ci_limit(d,board,times,"instructions")?
+    let time = ci_limit(d,board,times,"wall_ns")?
+    ensure(inst.position==3 && inst.peer=="a" && inst.best==10 && inst.must_save==6 &&
+        inst.selected.len()==2 && inst.selected_max==4 && inst.fixed==5 && time.position==1 &&
+        time.must_save==0 && time.selected.is_empty() && time.fixed==9 && time.selected_max==0,"ci_limit")?
+}
+
+@derive(std.Json)
+struct CiGroup {
+    outcome: str,
+    cases: u64 = 0,
+    instructions: Vec<u64> = [0,0],
+    wall_ns: Vec<u64> = [0,0],
+    peak_bytes: Vec<u64> = [0,0],
+    instruction_wins: u64 = 0,
+    wall_wins: u64 = 0,
+    rss_wins: u64 = 0,
+}
+
+priv fn ci_group(d: CiDelta, outcome: str) -> str fails { Failure } {
+    ensure(outcome=="accept" || outcome=="reject" || outcome=="all","ci_group")?
+    let g = CiGroup { outcome:outcome.clone() }
+    for row in d.cases {
+        if outcome!="all" && row.expected!=outcome { continue }
+        g.cases += 1
+        g.instructions[0] += row.before
+        g.instructions[1] += row.after
+        g.wall_ns[0] += row.old_ns
+        g.wall_ns[1] += row.new_ns
+        g.peak_bytes[0] = std.num.max(g.peak_bytes[0],row.old_rss)
+        g.peak_bytes[1] = std.num.max(g.peak_bytes[1],row.new_rss)
+        if row.before>row.after { g.instruction_wins += 1 }
+        if row.old_ns>row.new_ns { g.wall_wins += 1 }
+        if row.old_rss>row.new_rss { g.rss_wins += 1 }
+    }
+    ensure(g.cases>0,"ci_empty")?
+    "${std.json.encode(g)}\n"
+}
+
+priv fn history_row(d: CiDelta, side: u64, latest: CiDelta) -> str fails { Failure } {
+    ensure(d.matched==latest.matched && d.matched==d.perf[side] && d.correct[side]==d.labeled[side],"ci_coverage")?
+    for i in 0..d.cases.len() {
+        let a = d.cases[i]
+        let b = latest.cases[i]
+        ensure(a.name==b.name && a.sha256==b.sha256 && a.expected==b.expected,"ci_scope")?
+    }
+    let rev = if side==0 { d.baseline.clone() } else { d.candidate.clone() }
+    let wall = if side==0 { d.old_wall_ns } else { d.new_wall_ns }
+    let inst = if side==0 { d.old_instructions } else { d.new_instructions }
+    let peak = if side==0 { d.old_peak_rss } else { d.new_peak_rss }
+    let speed = wall.to_f64()/latest.new_wall_ns.to_f64()
+    let work = inst.to_f64()/latest.new_instructions.to_f64()
+    let rss = peak.to_f64()/latest.new_peak_rss.to_f64()
+    "${d.runs[side]}\t${rev[..12]}\t${d.correct[side]}\t${d.matched}\t$wall\t$inst\t$peak\t$speed\t$work\t$rss\n"
+}
+
+priv fn ci_history(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let latest = ci_data(file,false,"696","696@cde720ff0cf2")?
+    let a = ci_data("bench/round/ci.json",false,"691","695")?
+    let b = ci_data("bench/round/pr.json",false,"695","696")?
+    let c = ci_data("bench/round/resubmit.json",false,"696@e642869f50d8","696")?
+    ensure(history_row(a,1,latest)?==history_row(b,0,latest)? &&
+        history_row(b,1,latest)?==history_row(c,1,latest)? &&
+        history_row(c,1,latest)?==history_row(latest,0,latest)?,"ci_chain")?
+    let out = "run\trev\tcorrect\tperf\twall_ns\tinstructions\tpeak_bytes\twall_over_latest\twork_over_latest\trss_over_latest\n"
+    out.push(history_row(a,0,latest)?)
+    out.push(history_row(b,0,latest)?)
+    out.push(history_row(c,0,latest)?)
+    out.push(history_row(latest,0,latest)?)
+    out.push(history_row(latest,1,latest)?)
+    move out
+}

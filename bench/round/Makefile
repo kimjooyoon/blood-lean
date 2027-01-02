@@ -47,7 +47,8 @@ verify-round-focus: $(RB)/compare
 
 round-focus round-focus-cost: $(RB)/compare
 	@$(RB)/compare $(patsubst round-%,pr-%,$@) "$${FROM_PR:-696@e642869f50d8}" "$${PR:-696}" "$${FILE:-$(RD)/resubmit.json}" "$${KEY:-instructions}" "$${PERCENT:-90}"
-round-ci round-pr round-pr-peers round-pr-cpu: $(RB)/compare
+.PHONY: round-pr-target round-pr-labels
+round-ci round-pr round-pr-peers round-pr-cpu round-pr-target round-pr-labels: $(RB)/compare
 	@sh $(RD)/ci.sh "$@"
 
 round-pr-table: $(RB)/compare
@@ -103,7 +104,7 @@ round-live: $(RB)/compare
 	if test -z "$${FILE:-}"; then \
 		FILE="$$tmp/results.json"; \
 		curl -qfsSL --retry 2 --max-time 90 --max-filesize 67108864 'https://arena.lean-lang.org/results.json' -o "$$FILE"; \
-	fi; $(RB)/compare pr-live "$${PR:-696}" "$$FILE"
+	fi; $(RB)/compare pr-live "$${PR:-696@cde720ff0cf2}" "$$FILE"
 
 .PHONY: verify-round-pr
 verify-round-pr: $(RB)/compare verify-round-focus

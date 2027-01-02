@@ -29,4 +29,14 @@ theorem minimum {xs chosen : List Nat} (goal p : Nat)
   have lim := upper shares p
   omega
 
+theorem mustChange {xs chosen other : List Nat} (peer p after : Nat)
+    (subset : chosen.Sublist xs)
+    (covered : xs.sum + 1 - peer ≤ chosen.sum)
+    (certificate : chosen.length = 0 ∨ (chosen.length - 1) * p + excess xs p < xs.sum + 1 - peer)
+    (affected : other.Sublist xs)
+    (wins : xs.sum - other.sum + after < peer) :
+    chosen.length ≤ other.length ∧ after + xs.sum < peer + other.sum := by
+  have need : xs.sum + 1 - peer ≤ other.sum := by omega
+  exact ⟨(minimum _ p subset covered certificate).2 other affected need, by omega⟩
+
 end Focus

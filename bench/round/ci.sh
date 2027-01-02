@@ -16,16 +16,16 @@ pr_file() {
 }
 case "${1:-round-ci}" in
     round-ci) old=691; new=695 ;;
-    round-pr|round-pr-cpu) old=${FROM_PR:-695}; new=${PR:-696} ;;
-    round-pr-peers)
+    round-pr|round-pr-cpu|round-pr-labels) old=${FROM_PR:-695}; new=${PR:-696} ;;
+    round-pr-peers|round-pr-target)
         new=${PR:-696}
         file=$(pr_file "$new")
-        "$tool" pr-peers "$new" "$file"
+        "$tool" "${1#round-}" "$new" "$file"
         exit 0 ;;
     *) exit 2 ;;
 esac
 left=$(pr_file "$old")
 right=$(pr_file "$new")
 mode=pr
-if test "${1:-}" = round-pr-cpu; then mode=pr-cpu; fi
+case "${1:-}" in round-pr-cpu|round-pr-labels) mode=${1#round-} ;; esac
 "$tool" "$mode" "$old" "$new" "$left" "$right"

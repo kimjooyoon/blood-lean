@@ -70,13 +70,41 @@ redex-certify: redex-coverage redex-proof $(RX_BIN)/audit $(RX_BIN)/arena $(RX_B
 	@bash $(RX)/pipe.sh
 	@sh $(RX)/checks.sh
 
-redex-node: $(RX_BIN)/measure
+RX_NEW := 696@cde720ff0cf2
+.PHONY: redex-linux redex-history redex-local verify-redex-linux
+redex-linux: $(RB)/compare
+	@$(RB)/compare pr-table 696 $(RX_NEW) "$(RX)/linux.json" "$${KEY:-}"
+
+redex-history: $(RB)/compare
+	@sh $(RX)/linux.sh --fetch
+
+verify-redex-linux: $(RB)/compare verify-round-focus
+	@sh $(RX)/linux.sh
+
+redex-local: $(RX_BIN)/arena $(RB)/compare $(EXPORT) .build/arena-2027-01-01/sha256
+	@set -eu; tmp=$$(mktemp -d $(RX_BIN)/focus.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
+	$(RB)/compare pr-focus 696 $(RX_NEW) $(RX)/linux.json "$${KEY:-instructions}" "$${PERCENT:-90}" "$$tmp"
+
+RX_AGENT := $(filter history linux linux/% focus/% cost/%,$(KEY))
+RX_MEASURE := $(filter-out root graph/% competitors peer/% limit/% cpu labels,$(KEY))
+redex-node: $(if $(RX_AGENT),$(RB)/compare,$(if $(RX_MEASURE),$(RX_BIN)/measure))
 	@case "$${KEY:-root}" in root) jq -ce '.nodes.root' $(RX)/graph.json ;; \
+	history) $(RB)/compare pr-history "$(RX)/linux.json" ;; \
+	linux/accept|linux/reject|linux/all) $(RB)/compare pr-group 696 $(RX_NEW) "$(RX)/linux.json" "$${KEY#*/}" ;; \
+	linux|linux/*) key=$${KEY#linux}; $(RB)/compare pr-table 696 $(RX_NEW) "$(RX)/linux.json" "$${key#/}" ;; \
+	focus/*|cost/*) mode=pr-focus; if test "$${KEY%%/*}" = cost; then mode=pr-focus-cost; fi; \
+	    $(RB)/compare "$$mode" 696 $(RX_NEW) "$(RX)/linux.json" "$${KEY#*/}" "$${PERCENT:-90}" ;; \
+	limit/*) jq -ce --arg metric "$${KEY#limit/}" 'if $$metric=="wall_ns" or $$metric=="instructions" then del(.instructions,.wall_ns)+{($$metric):.[$$metric]} else error("metric") end' $(RX)/target.json ;; \
+	competitors) cat $(RX)/peers.tsv ;; \
+	peer/*) awk -F '\t' -v k="$${KEY#peer/}" 'NR==1{header=$$0} $$2==k && NR>1{print header;print;ok=1} END{if(!ok)exit 2}' $(RX)/peers.tsv ;; \
+	labels) cat $(RX)/labels.json ;; \
+	cpu) cat $(RX)/linux-cpu.tsv ;; \
 	graph/*) jq -ce --arg key "$${KEY#graph/}" '.nodes[$$key]' $(RX)/graph.json ;; \
 	kernel/*) $(RX_BIN)/measure kernel pool $(RX)/kernel.json $(RX)/repeat.json "$${KEY#kernel/}" ;; \
 	ci/*) $(RX_BIN)/measure table "$(RX)/ci.json" "$${KEY#*/}" ;; \
 	stream/*) jq -ce --arg key "$${KEY#stream/}" '.cases[]|select(.name==$$key)' $(RX)/stream.json ;; \
-	wtn|process|accepted|rejected|ci|checks|context|budget|stream|all) sh $(RX)/report.sh "$$KEY" ;; \
+	wtn|process|phases|accepted|rejected|ci|checks|context|budget|stream|all) sh $(RX)/report.sh "$$KEY" ;; \
 	*) exit 2 ;; esac
 
 verify-redex: $(RX_BIN)/measure redex-proof $(RX_BIN)/audit

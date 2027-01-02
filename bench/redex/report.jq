@@ -1,8 +1,16 @@
 def delta($a;$b): {before:$a,after:$b,change_ppm:((($b/$a)-1)*1e6|round)};
 def suite($r):
   {cases:$r[1],repeats:3,ns:delta($r[2];$r[3]),instructions:delta($r[5];$r[6]),peak_rss:delta($r[8];$r[9])};
+def mid:
+  sort | (length/2|floor) as $m |
+  if length%2==1 then .[$m] else ((.[$m-1]+.[$m])/2|floor) end;
+def module_sum($field): group_by(.module)|map(map(.[$field][])|mid)|add;
 def process($tool):
-  map(select(.tool==$tool)) | {retired:(map(.retired)|add),peak:(map(.peak_rss)|max)};
+  map(select(.tool==$tool) | . as $r |
+      .timed=[range(0;7) as $i | $r.load_ns[$i]+$r.ns[$i]+$r.identity_ns[$i]]) |
+  {retired:(map(.retired)|add),peak:(map(.peak_rss)|max),
+   load:module_sum("load_ns"),kernel:module_sum("ns"),identity:module_sum("identity_ns"),
+   timed:module_sum("timed"),interfaces:(unique_by(.module)|map(.interfaces)|add)};
 if length!=11 then error("arity") else . end |
 . as [$wt,$a,$b,$ci,$cost,$checks,$stream,$board,$base,$old,$semantic] |
 if ($wt.runs!=224 or $wt.pairs!=32 or $wt.decls!=3525 or $wt.roots!=24 or
@@ -26,10 +34,15 @@ if ($table|map(.[0]))!=["accepted","rejected","total"] or ($table|map(.[1]))!=[4
 then error("table") else . end |
 ($a.visits+$b.visits) as $visits |
 ($visits|process(2)) as $before | ($visits|process(3)) as $after |
+if ($before.kernel!=$wt.admission_ns or $after.kernel!=$wt.trial_ns or $before.interfaces!=320 or $after.interfaces!=320)
+then error("phases") else . end |
 {official:false,reference:"admission",candidate:"redex",revision:$a.revisions[1],cpu:$a.cpu,compiler:$a.compiler,
  wtn:{runs:$wt.runs,pairs:$wt.pairs,wins:$wt.wins,decls:$wt.decls,roots:$wt.roots,
       ns:delta($wt.admission_ns;$wt.trial_ns),lean_ns:$wt.lean_ns,vs_lean:$wt.vsLean},
  process:{visits:32,repeats:7,instructions:delta($before.retired;$after.retired),peak_rss:delta($before.peak;$after.peak)},
+ phases:{interfaces:$after.interfaces,load_ns:delta($before.load;$after.load),
+         kernel_roots_ns:delta($before.kernel;$after.kernel),identity_ns:delta($before.identity;$after.identity),
+         combined_ns:delta($before.timed;$after.timed)},
  budget:{goal_x:$wt.goal_x,max_ns:$wt.max_ns,trial_ns:$wt.trial_ns,remaining_x:($wt.trial_ns/$wt.max_ns),met:$wt.meets_target},
  ci:suite($table[2]),accepted:suite($table[0]),rejected:suite($table[1]),
  stream:{cases:($stream.cases|length),bytes:$stream.bytes,largest:$stream.largest,timed:false},

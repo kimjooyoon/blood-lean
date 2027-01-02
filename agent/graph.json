@@ -696,12 +696,19 @@
         "ci/regressions",
         "stream",
         "context",
-        "graph/<key>"
+        "graph/<key>",
+        "linux",
+        "labels",
+        "limit/instructions",
+        "cost/instructions",
+        "peer/<checker>",
+        "history"
       ],
       "check": [
         "verify-redex",
         "redex-results",
-        "redex-stream"
+        "redex-stream",
+        "verify-redex-linux"
       ]
     }
   }

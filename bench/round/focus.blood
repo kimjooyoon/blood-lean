@@ -20,7 +20,7 @@ struct CiFocus {
     selected: Vec<FocusItem> = [],
 }
 
-priv fn ci_focus(d: CiDelta, metric: str, percent: str) -> CiFocus fails { Failure } {
+priv fn ci_focus(d: CiDelta, metric: str, percent: str, required: Option<u64> = .None) -> CiFocus fails { Failure } {
     let pct = std.num.parse_u64(percent) ?? 0
     ensure(pct>0 && pct<=100 && "$pct"==percent,"ci_percent")?
     ensure(d.cases.len()<=1024,"ci_size")?
@@ -41,7 +41,7 @@ priv fn ci_focus(d: CiDelta, metric: str, percent: str) -> CiFocus fails { Failu
     weights.sort_by { a,b =>
         if a.weight>b.weight { .Less } else if a.weight<b.weight { .Greater } else { a.name.cmp(b.name) }
     }
-    out.target = (out.total*pct+99)/100
+    out.target = required ?? ((out.total*pct+99)/100)
     for item in weights {
         if out.covered>=out.target { break }
         out.covered += item.weight
@@ -88,8 +88,9 @@ struct FocusCheck {
 
 priv fn ci_replay_focus(d: CiDelta, query: CiFocus, tmp: str) -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
-    ensure(tmp.starts_with(".build/admission/focus.") && !tmp.contains(".."),"ci_tmp")?
-    let exe = ".build/admission/arena"
+    let profile = if d.candidate == REDEX_REV { "redex" } else { "admission" }
+    ensure(tmp.starts_with(".build/$profile/focus.") && !tmp.contains(".."),"ci_tmp")?
+    let exe = ".build/$profile/arena"
     let report = FocusCheck { binary:file_key(exe)?,metric:query.metric.clone(),percent:query.percent,
         runs:query.runs.clone(),matched:d.matched }
     for pick in query.selected {
@@ -103,7 +104,7 @@ priv fn ci_replay_focus(d: CiDelta, query: CiFocus, tmp: str) -> str
             let side = if row.expected=="accept" { "good" } else { "bad" }
             let file = "$base/$side/$key.ndjson"
             ensure(file_key(file)?==row.sha256,"ci_input")?
-            let sample = MacSamples { checker:"admission" }
+            let sample = MacSamples { checker:profile.clone() }
             sample_argv(mut sample,file,[exe.clone(),file.clone()])?
             let expected = if row.expected=="accept" { 0u8 } else { 1u8 }
             ensure(case_status(sample.exit,expected)=="correct","ci_decision")?
@@ -127,6 +128,13 @@ priv fn ci_focus_controls() -> str fails { Failure } {
         d.cases.push(CiMatch { name:name.clone(),sha256:"",expected:"accept",before:8,after:5,
             old_ns:4,new_ns:3,old_rss:1,new_rss:1 })
     }
+    d.new_instructions = 15
+    d.new_wall_ns = 9
+    ci_target_controls(d)?
+    let tight = ci_focus(d,"instructions","100",.Some(11))?
+    let tie = ci_focus(d,"instructions","100",.Some(10))?
+    let zero = ci_focus(d,"instructions","100",.Some(0))?
+    ensure(tight.selected.len()==3 && tie.selected.len()==2 && zero.selected.is_empty(),"ci_budget")?
     let empty = ci_focus(d,"regressed","100")?
     let tied = ci_focus(d,"instructions","66")?
     let next = ci_focus(d,"instructions","67")?

@@ -10,11 +10,11 @@
   "nodes": {
     "root": {
       "profile": "redex",
-      "official": false,
       "reference": "admission",
       "keys": [
         "wtn",
         "process",
+        "phases",
         "budget",
         "kernel/<module>",
         "ci",
@@ -26,14 +26,30 @@
         "stream/<case>",
         "checks",
         "context",
-        "graph/<key>"
+        "graph/<key>",
+        "linux",
+        "linux/<case>",
+        "labels",
+        "cpu",
+        "peer/<checker>",
+        "competitors",
+        "limit/<metric>",
+        "focus/<metric>",
+        "cost/<metric>",
+        "linux/accept",
+        "linux/reject",
+        "linux/all",
+        "history"
       ],
       "next": [
         "kernel",
         "proof",
         "evidence",
-        "sources"
-      ]
+        "sources",
+        "linux",
+        "limits"
+      ],
+      "published_rank": false
     },
     "kernel": {
       "patch": "contract.patch",
@@ -93,7 +109,8 @@
       "check": [
         "verify-redex",
         "redex-results",
-        "redex-stream"
+        "redex-stream",
+        "verify-redex-linux"
       ],
       "measure": [
         "redex-kernel",
@@ -110,7 +127,23 @@
         ],
         "unit": "ns",
         "scope": "kernel_recheck",
-        "pair": "matched_module_visit"
+        "pair": "matched_module_visit",
+        "phases": {
+          "combined_ns": "sum(module.median(load_ns+kernel_roots_ns+identity_ns))",
+          "source": "src/profile.blood",
+          "included": [
+            "read_env",
+            "validate_all",
+            "index_snapshot",
+            "attest",
+            "compare_roots"
+          ],
+          "excluded": [
+            "process_start",
+            "read_reference",
+            "decode_snapshot"
+          ]
+        }
       },
       "ci": {
         "input": "ci.json",
@@ -136,6 +169,67 @@
       "lean": "https://github.com/leanprover/lean4/blob/master/src/kernel/type_checker.cpp",
       "related": "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/34/Efficient-Proof-Engines-with-Lambda-DAGs",
       "arena": "https://github.com/leanprover/lean-kernel-arena/pull/696"
+    },
+    "linux": {
+      "stage": "pull_request",
+      "published_rank": false,
+      "mathlib": false,
+      "case_key": [
+        "name",
+        "sha256",
+        "outcome"
+      ],
+      "compare": "linux.json",
+      "labels": "labels.json",
+      "first": "696",
+      "second": "696@cde720ff0cf2",
+      "head": "9b6dc9af21c00c6dcac1c78d2d2f715baf6ff35c",
+      "candidate": "cde720ff0cf29d129907221c6122e5c6d9c8d81c",
+      "run": "https://github.com/leanprover/lean-kernel-arena/actions/runs/53247125650",
+      "verify": "redex-history",
+      "applications": [
+        "linux",
+        "cpu",
+        "labels",
+        "peer/blood-lean",
+        "competitors",
+        "focus/regressed",
+        "cost/instructions",
+        "history",
+        "linux/accept",
+        "linux/reject"
+      ],
+      "local_recheck": [
+        "redex-local",
+        "KEY=instructions",
+        "PERCENT=90"
+      ],
+      "history": "history.tsv",
+      "reference": "acc5fc7e14bc6b2afb22cfb2eb3bfeca07e2e203"
+    },
+    "limits": {
+      "input": "peers.tsv",
+      "output": "target.json",
+      "proof": "../round/Minimum.lean",
+      "theorem": "Focus.mustChange",
+      "conditions": [
+        "false_accept==0",
+        "false_reject==0",
+        "declines==0",
+        "perf_ok==perf_total"
+      ],
+      "metric": [
+        "instructions",
+        "wall_ns"
+      ],
+      "position": "1+count(complete && metric<ours)",
+      "best": "min(other.complete.metric)",
+      "must_save": "max(0,total+1-best)",
+      "selected": "min_size(sum(selected)>=must_save)",
+      "fixed": "total-sum(selected)",
+      "selected_max": "best-fixed-1",
+      "unit": "per_input",
+      "achievability": "unknown"
     }
   }
 }
