@@ -1,0 +1,53 @@
+--- a/vendor/leaner/src/parser.blood
++++ b/vendor/leaner/src/parser.blood
+@@ -1006,7 +1006,7 @@
+     let all = if n < 131_072 { n } else { n | 65_535 }
+     env.base_exprs = Vec.filled<ExprNode>(all, blank_expr())
+     // About one in five expressions gets an entry. `n` is a high estimate.
+-    let places = if n > 178_956_970 { 67_108_864 } else { n * 3 / 8 }
++    let places = if n >= 67_108_864 { std.num.min(n / 5, 67_108_864) } else { n * 3 / 8 }
+     sc.copies = blank_copies(next_pow2(if places > MIN_COPIES { places } else { MIN_COPIES }))
+ }
+
+@@ -1037,7 +1037,7 @@
+ // or three quarters when it is so big that memory matters more.
+ @inline(always)
+ fn copies_room(n: u64) -> u64 {
+-    if n < 67_108_864 { n / 2 } else { n / 4 * 3 }
++    if n < 33_554_432 { n / 2 } else { n / 4 * 3 }
+ }
+
+ // Makes the table of copies big enough for `more` further expressions.
+@@ -1050,7 +1050,7 @@
+ fn more_copies(mut sc: Scratch, more: u64) {
+     let n = sc.copies.len() / COPY_WORDS
+     while sc.linked + more > copies_room(n) {
+-        n *= if n >= 262_144 && n <= 16_777_216 { 4 } else { 2 }
++        n *= if n >= 262_144 && n < 16_777_216 { 4 } else { 2 }
+     }
+     let bigger = blank_copies(n)
+     let last = (n - 1) * COPY_WORDS
+@@ -1332,11 +1332,18 @@
+     } else if e.tag == EXPR_LET {
+         d = e.d
+     } else if (m & MANY) == 0 && id < COPY_IDS {
+-        if e.tag == EXPR_APP {
+-            d = find_first(xs, mut copies, mut linked, last, expr_id(id).to_u64(), copy_id(e.a, xs[expr_index(e.a.to_u64())]), copy_id(e.b, xs[expr_index(e.b.to_u64())]), 0, 0, m, l, r)
+-        } else if e.tag == EXPR_LAM || e.tag == EXPR_FORALL {
+-            let kind = if e.tag == EXPR_LAM { KIND_LAM } else { KIND_ALL }
+-            d = find_first(xs, mut copies, mut linked, last, expr_id(id).to_u64(), copy_id(e.b, xs[expr_index(e.b.to_u64())]), copy_id(e.c, xs[expr_index(e.c.to_u64())]), kind, own, m, l, r)
++        if e.tag == EXPR_APP || e.tag == EXPR_LAM || e.tag == EXPR_FORALL {
++            let app = e.tag == EXPR_APP
++            let x = if app { e.a } else { e.b }
++            let y = if app { e.b } else { e.c }
++            let lhs = xs[expr_index(x.to_u64())]
++            let rhs = xs[expr_index(y.to_u64())]
++            let a = copy_id(x, lhs)
++            let b = copy_id(y, rhs)
++            if !is_first(d.to_u64(), a, b) || lhs.tag == EXPR_LET || rhs.tag == EXPR_LET || (lhs.info | rhs.info).to_i64() < 0 {
++                let kind = if app { 0u32 } else if e.tag == EXPR_LAM { KIND_LAM } else { KIND_ALL }
++                d = find_first(xs, mut copies, mut linked, last, d.to_u64(), a, b, kind, own, m, l, r)
++            }
+         } else if e.tag == EXPR_PROJ && m != 0 {
+             d = find_proj(xs, mut copies, mut linked, last, expr_id(id).to_u64(), copy_id(e.c, xs[expr_index(e.c.to_u64())]), e.a, e.b)
+         }

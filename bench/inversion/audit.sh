@@ -2,11 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-bounded}
-case "$profile" in bounded|scatter) ;; *) exit 2 ;; esac
+case "$profile" in bounded|scatter|span) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 p=bench/inversion
 dir=.build/inversion
-if [[ $target_profile == scatter ]]; then dir=$out; fi
+if [[ $target_profile != bounded ]]; then dir=$out; fi
 mkdir -p "$dir"
 tmp=$(mktemp -d "$dir/audit.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT

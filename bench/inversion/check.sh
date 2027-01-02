@@ -2,10 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-bounded}
-case "$profile" in bounded|scatter) ;; *) exit 2 ;; esac
+case "$profile" in bounded|scatter|span) ;; *) exit 2 ;; esac
 out=.build/inversion
 probe=$out
-if [[ $profile == scatter ]]; then probe=.build/scatter; fi
+if [[ $profile != bounded ]]; then probe=.build/$profile; fi
 tmp=$(mktemp -d "$out/masks.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 "$out/source" lean > "$tmp/InversionTest.lean"

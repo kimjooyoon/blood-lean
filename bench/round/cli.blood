@@ -20,6 +20,7 @@ pub fn round_cli(args: Vec<str>) -> str
     if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="frontier" { return library_summary(args[2],"frontier")? }
     if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="bounded" { return library_summary(args[2],"bounded")? }
     if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="scatter" { return library_summary(args[2],"scatter")? }
+    if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="span" { return library_summary(args[2],"span")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="route" { return library_trial("route")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="relay" { return library_trial("relay")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="pivot" { return library_trial("pivot")? }
@@ -32,6 +33,7 @@ pub fn round_cli(args: Vec<str>) -> str
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="frontier" { return library_trial("frontier")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="bounded" { return library_trial("bounded")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="scatter" { return library_trial("scatter")? }
+    if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="span" { return library_trial("span")? }
     if args.len()==2 && args[0]=="mathlib-summary" { return library_summary(args[1])? }
     if args.len()==1 && args[0]=="mathlib-trial" { return library_trial()? }
     if args.len()==1 && args[0]=="pr-focus-controls" { return ci_focus_controls()? }

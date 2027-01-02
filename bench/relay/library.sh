@@ -13,6 +13,7 @@ case "$profile" in
     frontier) parent=congruent ;;
     bounded) parent=frontier ;;
     scatter) parent=bounded ;;
+    span) parent=bounded ;;
     *) exit 2 ;;
 esac
 src=bench/$profile

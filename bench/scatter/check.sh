@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+profile=${1:-scatter}
+case "$profile" in scatter|span) ;; *) exit 2 ;; esac
 p=bench/scatter
-out=.build/scatter
+out=.build/$profile
 tmp=$(mktemp -d "$out/test.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 "$out/lab-trial" smoke | jq -e '.smoke=="ok" and .masks==65536 and .spread_masks==65536' > /dev/null
@@ -17,13 +19,13 @@ printf '%s  %s\n' 48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a
 "$out/lab-trial" branches "$tmp/input" --serial > "$tmp/branches"
 jq -e '.declarations==2330 and .eager.fallback==0 and .lazy.fallback==0 and .shadow.fallback==0 and
     .shadow.fired==.shadow.compared' "$tmp/branches" > /dev/null
-bash bench/inversion/check.sh scatter > "$tmp/inversion"
-jq -se '.[1].profile=="scatter" and (.[0]|del(.profile,.verify))==(.[1]|del(.profile,.verify))' \
+bash bench/inversion/check.sh "$profile" > "$tmp/inversion"
+jq -se --arg profile "$profile" '.[1].profile==$profile and (.[0]|del(.profile,.verify))==(.[1]|del(.profile,.verify))' \
     bench/inversion/report.json "$tmp/inversion" > /dev/null
-bash bench/bounded/test.sh full scatter > "$tmp/cases"
+bash bench/bounded/test.sh full "$profile" > "$tmp/cases"
 jq -se '.[0].cases==.[1].cases and .[0].sha256==.[1].sha256 and .[1].roots==8 and (.[1].serial|length)==2' \
     bench/bounded/test.json "$tmp/cases" > /dev/null
-sh bench/scratch/check.sh scatter > "$tmp/local"
+sh bench/scratch/check.sh "$profile" > "$tmp/local"
 cmp "$tmp/local" bench/bounded/local.json
 jq -sce '
     . as [$l,$g,$i,$c] |

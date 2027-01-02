@@ -1,0 +1,39 @@
+namespace leaner
+
+pub fn StreamParser.slots(sp: StreamParser) -> u64 { sp.sc.copies.len() / COPY_WORDS }
+pub fn StreamParser.entries(sp: StreamParser) -> u64 { sp.sc.linked }
+
+pub fn span_guards() -> u64 {
+    let deferred = 0u64
+    for idx in 0u64..12 {
+        let tagged = idx >= 6
+        let tag = [EXPR_APP, EXPR_LAM, EXPR_FORALL][idx % 3]
+        let xs = Vec.filled<ExprNode>(4, blank_expr())
+        let copies = blank_copies(8)
+        let linked = 0u64
+        xs[0].tag = EXPR_SORT
+        xs[1].tag = if tagged { EXPR_LET } else { EXPR_CONST }
+        xs[1].d = if tagged { 0 } else { 4 }
+        xs[1].info = if tagged { ODD } else { 0 }
+        let x = if idx % 6 < 3 { 4u32 } else { 0u32 }
+        let y = 4u32 - x
+        for i in 2u64..4 {
+            xs[i].tag = tag
+            if tag == EXPR_APP {
+                xs[i].a = x
+                xs[i].b = y
+            } else {
+                xs[i].b = x
+                xs[i].c = y
+            }
+            index_expr(mut xs.items.slice_mut(0, 4), mut copies.items.slice_mut(0, 8 * COPY_WORDS), mut linked, 7 * COPY_WORDS, i)
+            if xs[i].d != 8 { return 99 }
+            if i == 2 && linked == 0 {
+                if tagged { return 99 }
+                deferred += 1
+            }
+        }
+        if linked != 1 { return 99 }
+    }
+    deferred
+}

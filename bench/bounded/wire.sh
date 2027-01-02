@@ -85,10 +85,23 @@ jq -e 'INDEX(.id) as $ix |
        next:["bounded-scatter-wtn","bounded-scatter-lib","bounded-slots","bounded-stacks"]}' ../index >/dev/null
 measure bounded-scatter-wtn bounded-scatter-lib bounded-slots >> ../score
 measure bounded-scatter >> ../score
+jq -e 'INDEX(.id) as $ix |
+    $ix["bounded-span-wtn"].body as $k |
+    $ix["bounded-span-lib"].body as $l |
+    $ix["bounded-feed"].body as $t |
+    $ix["bounded-span-proof"].body as $p |
+    $ix["bounded-span"].body == {
+       order:$k.order,official:$k.official,submitted:$k.submitted,change:$k.change,
+       wtn:($k.wtn|{ns,lean_ns,decls,roots,wins,pairs,met}),
+       mathlib:($l.mathlib|{ns,n,instructions,rss}),
+       index:($t.fifo|{block,expressions,bytes}),wtn_4k_sum:$t.wtn_sums[0].bytes,witnesses:$p.proof.rejected,
+       next:["bounded-span-wtn","bounded-span-lib","bounded-feed","bounded-span-proof"]}' ../index >/dev/null
+measure bounded-span-wtn bounded-span-lib bounded-feed bounded-span-proof >> ../score
+measure bounded-span >> ../score
 jq -sce --slurpfile pages ../index '
     def saves($n): .[0].calls==$n and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes;
-    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(4)) and (.[6:8]|saves(3))
+    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(4)) and (.[6:8]|saves(3)) and (.[8:10]|saves(4))
     then {unit:"UTF-8",includes_handshake:false,cli:"stdout with LF",mcp:"request and reply with LF",
         nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]},delta:{before:.[4],after:.[5]},
-        scatter:{before:.[6],after:.[7]}}
+        scatter:{before:.[6],after:.[7]},span:{before:.[8],after:.[9]}}
     else error("wire") end' ../score

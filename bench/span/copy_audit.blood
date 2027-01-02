@@ -1,0 +1,93 @@
+namespace blood_lean.copy_audit
+
+@derive(std.Json)
+struct Trace {
+    block: u64,
+    hint: u64,
+    slot_bytes: u64,
+    bytes: u64,
+    sha256: str,
+    expressions: u64,
+    ids: str,
+    entries: u64,
+    capacity: u64,
+    steps: Vec<Vec<u64>>,
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        try {
+            let args = std.os.args()
+            if args.len() == 1 && args[0] == "guards" {
+                std.sys.Stdio.write_out("${leaner.span_guards()}\n")?
+                return 0
+            }
+            if args.len() != 3 { return 2 }
+            let slot = leaner.audit_storage()?.copy_bytes
+            let hash = std.crypto.Sha256.new()
+            let fd = std.sys.Fs.open(args[0], .Read)?
+            defer { std.sys.Fs.close_quiet(move fd) }
+            let size = std.num.parse_u64(args[1]) ?? std.u64.MAX
+            let block = std.num.parse_u64(args[2]) ?? 0
+            if size > 17_179_869_184 || block == 0 || block > 4_194_304 { return 2 }
+            let parser = leaner.StreamParser.new(size - size / 8)
+            let chunk = std.bytes.Bytes.with_capacity(block)
+            let read = 0u64
+            let steps: Vec<Vec<u64>> = []
+            let old = parser.slots()
+            steps.push([0, 0, 0, old])
+            loop {
+                let n = 0u64
+                while n < block {
+                    let count = std.sys.Fs.read_some_max(fd, mut chunk, block - n)?
+                    if count == 0 { break }
+                    n += count
+                }
+                if n == 0 { break }
+                parser.feed_chunk(chunk.view_of())?
+                read += n
+                if old != parser.slots() {
+                    old = parser.slots()
+                    steps.push([read, parser.dense_exprs(), parser.entries(), old])
+                }
+                hash.update(chunk.view_of())
+                chunk.clear()
+            }
+            if size != 0 && read != size { return 1 }
+            parser.flush_carry()?
+            let entries = parser.entries()
+            let capacity = parser.slots()
+            if capacity <= entries || entries > parser.dense_exprs() { return 1 }
+            let env = leaner.StreamParser.finish(move parser)?
+            if env.base_exprs.len() == 0 { return 1 }
+            let ids = std.crypto.Sha256.new()
+            let bytes = Vec.with_capacity<u8>(65536)
+            for e in env.base_exprs {
+                let id = e.d
+                bytes.push((id & 255).to_u8())
+                bytes.push(((id >> 8) & 255).to_u8())
+                bytes.push(((id >> 16) & 255).to_u8())
+                bytes.push((id >> 24).to_u8())
+                if bytes.len() == 65536 {
+                    ids.update(bytes.view_of())
+                    bytes.clear()
+                }
+            }
+            if bytes.len() != 0 { ids.update(bytes.view_of()) }
+            let digest = Vec.with_capacity<u8>(32)
+            for byte in hash.finish() { digest.push(byte) }
+            let data = Vec.with_capacity<u8>(32)
+            for byte in ids.finish() { data.push(byte) }
+            let result = Trace {
+                block, hint: size, slot_bytes: slot, bytes: read, sha256: std.text.to_hex(digest),
+                expressions: env.base_exprs.len(), ids: std.text.to_hex(data), entries, capacity, steps: move steps,
+            }
+            std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+            return 0
+        } catch {
+            leaner.KernelError { kind, .. } => { std.sys.Stdio.eprintln("$kind") },
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("io") },
+        }
+    }
+    1
+}

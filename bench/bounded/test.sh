@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-bounded}
-case "$profile" in bounded|scatter) ;; *) exit 2 ;; esac
+case "$profile" in bounded|scatter|span) ;; *) exit 2 ;; esac
 out=.build/$profile
 mode=${1:-full}
 case "$mode" in smoke|full) ;; *) exit 2 ;; esac
