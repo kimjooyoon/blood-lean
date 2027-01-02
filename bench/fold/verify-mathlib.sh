@@ -5,6 +5,7 @@ tool=.build/round/compare
 case "${1:-fold}" in
     fold) left=redex; right=fold; set -- ;;
     route) left=apart; right=route; set -- route ;;
+    pivot) left=relay; right=pivot; set -- pivot ;;
     relay) left=route; right=relay; set -- relay ;;
     *) exit 2 ;;
 esac

@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 test "$(uname -sm)" = "Darwin arm64"
 profile=${1:-route}
-case "$profile" in route|relay) ;; *) exit 2 ;; esac
+case "$profile" in route|relay|pivot) ;; *) exit 2 ;; esac
 out=.build/$profile
 archive=blood-lean-$profile-macos-arm64.tar.gz
 tmp=$(mktemp -d "$out/dist.XXXXXXXX")

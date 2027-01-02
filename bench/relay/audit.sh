@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/relay
+profile=${1:-relay}
+case "$profile" in relay|pivot) ;; *) exit 2 ;; esac
+out=.build/$profile
 tmp=$(mktemp -d "$out/audit.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 tool=$out/lab-trial
@@ -9,8 +11,10 @@ for file in .build/wtn/{Chain,Budget}.ndjson .build/arena-2027-01-01/good/perf/{
     name=$(basename "$file" .ndjson)
     digest=$(shasum -a 256 "$file" | cut -d' ' -f1)
     "$tool" branches "$file" --serial > "$tmp/report"
-    jq -ec --arg name "$name" --arg digest "$digest" '
-        if .eager.fallback==0 and .lazy.fallback==0 and .shadow.fallback==0 and
+    jq -ec --arg profile "$profile" --arg name "$name" --arg digest "$digest" '
+        if ($profile!="pivot" or (.shadow.planned==.shadow.checked and
+           ($name!="magma-list-deep-n36" or .shadow.planned>800000))) and
+           .eager.fallback==0 and .lazy.fallback==0 and .shadow.fallback==0 and
            .shadow.fired==.shadow.compared and .shadow.chains==.shadow.identical and
            .shadow.forwarded>=.shadow.chains and .shadow.forced==.shadow.replayed and
            (if $name=="magma-list-deep-n36" then .shadow.forced>0 else .shadow.chains>0 end) and .shadow.projected==.shadow.confirmed and
@@ -23,5 +27,6 @@ jq -sec 'if length==5 and (map(.sha256)|unique|length)==5 then
      forwarded:map(.shadow.forwarded)|add,forced:map(.shadow.forced)|add,replayed:map(.shadow.replayed)|add,
      fired:map(.shadow.fired)|add,
     compared:map(.shadow.compared)|add,nested:map(.shadow.nested)|add,single:map(.shadow.single)|add,
-     paired:map(.shadow.paired)|add,four:map(.shadow.four)|add,split:map(.shadow.split)|add}
+     paired:map(.shadow.paired)|add,four:map(.shadow.four)|add,split:map(.shadow.split)|add} +
+     (if .[0].shadow|has("planned") then {planned:map(.shadow.planned)|add,checked:map(.shadow.checked)|add} else {} end)
     else error("coverage") end' "$tmp/rows"

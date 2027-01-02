@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-apart}
-case "$profile" in apart|route|relay) ;; *) exit 2 ;; esac
+case "$profile" in apart|route|relay|pivot) ;; *) exit 2 ;; esac
 out=.build/$profile
 tmp=$(mktemp -d "$out/audit.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT

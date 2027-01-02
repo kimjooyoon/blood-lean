@@ -26,7 +26,10 @@ case "$1" in
             if test "$profile" = fold || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
                 previous=redex
                 constant=REDEX_REV
-                if test "$target_profile" = relay; then
+                if test "$target_profile" = pivot; then
+                    previous=relay
+                    constant=RELAY_REV
+                elif test "$target_profile" = relay; then
                     previous=route
                     constant=ROUTE_REV
                 elif test "$profile" = route; then

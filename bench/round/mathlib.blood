@@ -38,6 +38,7 @@ priv fn library_sample(mut samples: MacSamples) -> u64
 }
 
 priv fn library_profiles(feed: str) -> (str, str) fails { Failure } {
+    if feed == "pivot" { return ("relay","pivot") }
     if feed == "relay" { return ("route","relay") }
     if feed == "route" { return ("apart","route") }
     if feed == "fifo" { return ("pipe","burst") }

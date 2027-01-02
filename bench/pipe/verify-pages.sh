@@ -8,6 +8,7 @@ case "$profile" in
     nested) tag=nested; query=nested-speed ;;
     apart) tag=apart; query=apart-speed ;;
     route) tag=route; query=route-speed ;;
+    pivot) tag=pivot; query=pivot-speed ;;
     relay) tag=relay; query=relay-speed ;;
     *) exit 2 ;;
 esac
@@ -28,7 +29,7 @@ mkdir "$tmp/empty"
         {jsonrpc:"2.0",id:(.key+1),method:"tools/call",params:{name:"graph",arguments:{node:.value.id}}}' > ../calls
     cat ../hello ../calls | "$bin" mcp > ../reply
     : > ../score
-    if [[ $tag == route || $tag == relay ]]; then
+    if [[ $tag == route || $tag == relay || $tag == pivot ]]; then
         sample() {
             jq -sc --args 'INDEX(.params.arguments.node) as $ix |
                 $ARGS.positional|to_entries[]|$ix[.value]+{id:(.key+1)}' "$@" < ../calls > ../batch
@@ -43,9 +44,15 @@ mkdir "$tmp/empty"
                 {queries:$ks,calls:length,cli_bytes:([$ks[]|. as $k|($raw|split("\n"))[$ids|index($k)]|utf8bytelength+1]|add),
                  mcp_request_bytes:($input|utf8bytelength),mcp_reply_bytes:($output|utf8bytelength)} end' ../result >> ../score
         }
-        if [[ $tag == relay ]]; then
-            sample relay-perf relay-wtn relay-mathlib
-            sample relay-speed
+        if [[ $tag == relay || $tag == pivot ]]; then
+            sample "$tag-perf" "$tag-wtn" "$tag-mathlib"
+            sample "$tag-speed"
+            if [[ $tag == pivot ]]; then
+                jq -e 'INDEX(.id) as $p | $p["pivot-speed"].body as $s |
+                  $s == {official:false,order:["relay","pivot"],mac:$s.mac,wtn:$s.wtn,mathlib:$s.mathlib} and
+                  ([$s.mac,$s.wtn,$s.mathlib]|map({official:false,order:$s.order}+.)) ==
+                  [$p["pivot-perf"].body,$p["pivot-wtn"].body,$p["pivot-mathlib"].body]' ../index >/dev/null
+            fi
         else
             sample route-linux route-target route-history
             sample route-score
@@ -61,7 +68,7 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
     ($pages[0]|map(.body)) as $data | ($pages[0]|map(.id)) as $keys |
     ($keys|index($query)) as $i |
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
-    (if $tag=="route" or $tag=="relay" then
+    (if $tag=="route" or $tag=="relay" or $tag=="pivot" then
         {score:{before:$score[0],after:$score[1],metric:"utf8",first_id:1,includes_handshake:false}}
      elif $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
         mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}

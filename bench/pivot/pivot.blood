@@ -1,0 +1,65 @@
+namespace leaner
+
+struct ArmPlan {
+    expr: u32 = HC_NO,
+    visible: u32 = 0,
+    levels: u32 = 0,
+    ctor: u32 = 0,
+    arity: u32 = 0,
+    outer: u32 = 0,
+    inner: u32 = 0,
+    obj: u32 = 0,
+    ind: u32 = 0,
+    idx: u32 = 0,
+}
+
+@inline(never)
+fn Hc.plan_arm(mut h: Hc, env: Env, e: u32, fr: u64, outer: u32, inner: u32, obj: u32,
+               mn: VNode, target: u32, shift: u64, args: [u32; 16], n: u64) {
+    let x = env.base_exprs[expr_index(outer.to_u64())]
+    let y = env.base_exprs[expr_index(inner.to_u64())]
+    let z = env.base_exprs[expr_index(obj.to_u64())]
+    if x.tag != EXPR_BVAR || y.tag != EXPR_BVAR || z.tag != EXPR_BVAR { return }
+    let app = env.base_exprs[expr_index(target.to_u64())]
+    let argc = (app.flags >> 4).to_u64()
+    if app.tag != EXPR_APP || app.arg != 1 || argc == 0 || argc > 14 || (app.flags & FLAG_CONST_HEAD) != 0 { return }
+    let head = env.base_exprs[expr_index(app.c.to_u64())]
+    if head.tag != EXPR_BVAR || head.a.to_u64() < shift { return }
+    let idx = head.a.to_u64() + 1 - shift
+    if idx >= n { return }
+    let rhs = args[idx]
+    for i in 0..(argc + 1) {
+        let lam = env.base_exprs[expr_index(rhs.to_u64())]
+        if lam.tag != EXPR_LAM { return }
+        rhs = lam.c
+    }
+    let term = env.base_exprs[expr_index(rhs.to_u64())]
+    if term.tag != EXPR_APP || term.arg != 2 || term.info != 3 || (term.flags >> 4) != 1 { return }
+    let proj = env.base_exprs[expr_index(term.a.to_u64())]
+    if proj.tag != EXPR_PROJ { return }
+    let src = env.base_exprs[expr_index(proj.c.to_u64())]
+    if src.tag != EXPR_BVAR || src.a != 0 { return }
+    h.branches.plan = ArmPlan { expr: e, visible: h.visible, levels: fr_lv(fr),
+        ctor: h.ctor_name(mn.a), arity: mn.c, outer: x.a, inner: y.a, obj: z.a, ind: proj.a, idx: proj.b }
+}
+
+@inline(never)
+fn Hc.planned_arm(mut h: Hc, env: Env, fr: u64) -> u32 fails { HcStop } {
+    let p = h.branches.plan
+    if h.visible != p.visible || fr_lv(fr) != p.levels { return HC_NO }
+    let a = h.var(fr,p.outer)?
+    let m = h.whnf(env,a)?
+    let mn = h.nodes[node_index(m.to_u64())]
+    if mn.tag != V_APP || mn.c != p.arity || h.ctor_name(m) != p.ctor { return HC_NO }
+    let b = h.var(fr,p.inner)?
+    let v = h.whnf(env,b)?
+    let node = h.nodes[node_index(v.to_u64())]
+    if node.tag != V_NAT || (node.a | node.b | node.c) == 0 { return HC_NO }
+    let arg = h.nat_pred(node)
+    let s = h.var(fr,p.obj)?
+    h.enter()?
+    let f = h.field(env,s,p.ind,p.idx,1)?
+    let out = if f == HC_NO { HC_NO } else { h.apply1(env,f,arg)? }
+    h.leave()
+    out
+}

@@ -35,6 +35,11 @@ on:
       - 'bench/relay/Makefile'
       - 'bench/relay/RelayTest.ndjson.gz'
       - 'bench/relay/test.sh'
+      - 'bench/relay/mutations.sh'
+      - 'bench/pivot/*.blood'
+      - 'bench/pivot/Makefile'
+      - 'bench/pivot/PivotTest.ndjson.gz'
+      - 'bench/pivot/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -72,6 +77,11 @@ on:
       - 'bench/relay/Makefile'
       - 'bench/relay/RelayTest.ndjson.gz'
       - 'bench/relay/test.sh'
+      - 'bench/relay/mutations.sh'
+      - 'bench/pivot/*.blood'
+      - 'bench/pivot/Makefile'
+      - 'bench/pivot/PivotTest.ndjson.gz'
+      - 'bench/pivot/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -90,4 +100,4 @@ jobs:
           persist-credentials: false
       - run: bash bench/lens/verify.sh
       - run: make smoke
-      - run: make -s -f bench/relay/Makefile fold-smoke pipe-smoke burst-smoke relay-smoke
+      - run: make -s -f bench/pivot/Makefile fold-smoke pipe-smoke burst-smoke pivot-smoke

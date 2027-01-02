@@ -5,6 +5,7 @@ profile=${2:-route}
 case "$profile" in
     route) parent=apart ;;
     relay) parent=route ;;
+    pivot) parent=relay ;;
     *) exit 2 ;;
 esac
 src=bench/$profile
@@ -39,18 +40,22 @@ jq -sce --arg profile "$profile" --arg parent "$parent" --slurpfile old bench/$p
        ($audit.cases|length)!=5 or $audit.fired!=$audit.compared or $audit.paired==0 or $audit.four==0 or
        any($audit.cases[];.shadow.fired!=.shadow.compared or .shadow.projected!=.shadow.confirmed or
           .shadow.fallback!=0 or .eager.fallback!=0 or .lazy.fallback!=0) or
-       ($profile=="relay" and any($audit.cases[];
+       ($profile=="pivot" and ($audit.planned<800000 or any($audit.cases[];
+          .shadow.planned!=.shadow.checked or (.name=="magma-list-deep-n36" and .shadow.planned<800000)))) or
+       (($profile=="relay" or $profile=="pivot") and any($audit.cases[];
           .shadow.forced!=.shadow.replayed or .shadow.chains!=.shadow.identical or
           .shadow.chains>.shadow.forwarded or .shadow.chains==0 or
           (.name=="magma-list-deep-n36" and .shadow.forced==0))) or
        any((["fired","compared","split","paired","four","nested","single"]+
-           (if $profile=="relay" then ["chains","identical","forwarded","replayed","forced"] else [] end))[];. as $key|
+           (if $profile=="pivot" then ["planned","checked"] else [] end)+
+           (if $profile=="relay" or $profile=="pivot" then ["chains","identical","forwarded","replayed","forced"] else [] end))[];. as $key|
           $audit[$key]!=($audit.cases|map(.shadow[$key])|add))
     then error("route_scope") else
     {profile:$profile,official:false,order:[$parent,$profile],batches:2,mac:($tab|batch("total")),
      accept:($tab|batch("accepted")),reject:($tab|batch("rejected")),
-     wtn:{decls:$w.decls,roots:$w.roots,runs:$w.runs,ns:[$w[$parent+"_ns"],$w.trial_ns],
-       x:($w["vs_"+$parent]|round4),lean_ns:$w.lean_ns,vs_lean:($w.vsLean|round4),goal_x:$w.goal_x,met:$w.meets_target},
+     wtn:({decls:$w.decls,roots:$w.roots,runs:$w.runs,ns:[$w[$parent+"_ns"],$w.trial_ns],
+       x:($w["vs_"+$parent]|round4),lean_ns:$w.lean_ns,vs_lean:($w.vsLean|round4),goal_x:$w.goal_x,met:$w.meets_target} +
+        (if $profile=="pivot" then {pairs:$w.pairs,wins:$w.wins,limit_ns:$w.max_ns} else {} end)),
      audit:($audit|del(.cases,.v,.official,.serial)),make:("verify-"+$profile)} end' \
     "$src/ci.json" "$src/second.json" "$src/kernel.json" "$src/repeat.json" "$tmp/wtn" \
     "$src/audit.json" "$src/stream.json" "$src/controls.json" "$src/transport.json" > "$tmp/result"

@@ -1,0 +1,80 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -227,2 +227,12 @@
+     }
++    if bits < 256 && std.u64.popcount(m) <= 4 {
++        let from = fr_at(fr) + skip + 1
++        let low = std.simd.u32x4.load_slice(h.stk[0][0..65800u64], from)
++        let high = std.simd.u32x4.load_slice(h.stk[0][0..65800u64], from + 4)
++        let perm = std.simd.u32x4.load_slice(h.packs[0][0..4096u64], bits * 16)
++        let pos = std.simd.u32x4.to_u8_bits(perm)
++        let near = std.simd.u8x16.swizzle(std.simd.u32x4.to_u8_bits(low), pos)
++        let far = std.simd.u8x16.swizzle(std.simd.u32x4.to_u8_bits(high), pos ^ std.simd.u8x16.splat(16))
++        return h.found_many(a, std.simd.u32x4.from_u8_bits(near | far))
++    }
+     h.find_far(a, m, fr)
+@@ -917,2 +927,3 @@
+ fn Hc.clear(mut h: Hc) {
++    h.branches.plan.expr = HC_NO
+     h.branches.dropped += h.nodes.len()
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,2 +3,5 @@
+ struct BranchMeter {
++    plan: ArmPlan = ArmPlan {},
++    planned: u64 = 0,
++    checked: u64 = 0,
+     enabled: bool = true,
+@@ -43,2 +46,10 @@
+         return HC_NO
++    }
++    let fast = HC_NO
++    if follow && h.branches.plan.expr == e {
++        fast = h.planned_arm(env,fr)?
++        if fast != HC_NO {
++            if !h.branches.audit { return fast }
++            h.branches.planned += 1
++        }
+     }
+@@ -92,3 +103,3 @@
+     if out == HC_NO {
+-        out = h.nested_arm(env, fr, args, n, extra, body, mn, params, shift, ihs)?
++        out = h.nested_arm(env, fr, args, n, extra, body, mn, params, shift, ihs, e, args[at])?
+         nested = out != HC_NO
+@@ -121,2 +132,3 @@
+     if h.branches.audit {
++        if fast != HC_NO && fast == out { h.branches.checked += 1 }
+         let hold = !h.branches.verifying && h.steps_left() < HC_ARGS_STEPS
+@@ -168,2 +180,4 @@
+ pub struct BranchChecks {
++    planned: u64 = 0,
++    checked: u64 = 0,
+     forwarded: u64 = 0,
+@@ -217,2 +231,5 @@
+         total = after
++        if engine.hc[0].branches.planned != engine.hc[0].branches.checked {
++            fail KernelError.make("ArmMismatch", env.name_to_str(env.decls[i].name))
++        }
+         if engine.hc[0].branches.chains != engine.hc[0].branches.identical || engine.hc[0].branches.forced != engine.hc[0].branches.replayed {
+@@ -225,3 +242,4 @@
+     report.fallback = engine.hc[0].gave_up
+-    let checks = BranchChecks { forwarded: engine.hc[0].branches.forwarded, chains: engine.hc[0].branches.chains,
++    let checks = BranchChecks { planned: engine.hc[0].branches.planned, checked: engine.hc[0].branches.checked,
++                                forwarded: engine.hc[0].branches.forwarded, chains: engine.hc[0].branches.chains,
+                                 identical: engine.hc[0].branches.identical, forced: engine.hc[0].branches.forced,
+--- a/vendor/leaner/src/nested.blood
++++ b/vendor/leaner/src/nested.blood
+@@ -4,3 +4,3 @@
+ fn Hc.nested_arm(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, extra: u64, body: u32,
+-                 mn: VNode, params: u32, shift: u64, ihs: u64) -> u32 fails { HcStop } {
++                 mn: VNode, params: u32, shift: u64, ihs: u64, e: u32, outer: u32) -> u32 fails { HcStop } {
+     let term = env.base_exprs[expr_index(body.to_u64())]
+@@ -45,3 +45,7 @@
+     }
+-    h.apply_arm(env, fr, args, n, extra, target, mn, params, shift + nf.to_u64(), ihs, nf.to_u64(), field, false, true)?
++    let result = h.apply_arm(env, fr, args, n, extra, target, mn, params, shift + nf.to_u64(), ihs, nf.to_u64(), field, false, true)?
++    if result != HC_NO && extra == 1 && mn.tag == V_APP && node.tag == V_NAT && nf == 1 && (node.a | node.b | node.c) != 0 {
++        h.plan_arm(env,e,fr,outer,args[extra + p - shift - 1],args[0],mn,target,shift + 1,args,n)
++    }
++    result
+ }
