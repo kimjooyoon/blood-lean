@@ -1,0 +1,71 @@
+namespace leaner
+
+@inline(never)
+fn Hc.nested_arm(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, extra: u64, body: u32,
+                 mn: VNode, params: u32, shift: u64, ihs: u64) -> u32 fails { HcStop } {
+    let term = env.base_exprs[expr_index(body.to_u64())]
+    let k = (term.flags >> 4).to_u64()
+    if term.tag != EXPR_APP || k == 0 || (term.flags & FLAG_CONST_HEAD) == 0 { return HC_NO }
+    let head = env.base_exprs[expr_index(term.c.to_u64())]
+    if head.tag != EXPR_CONST { return HC_NO }
+    let d = h.decl_id(env, head.a)?
+    let c = h.cases_fn_of[in_table(d.to_u64(), h.cases_fn_of.len())]
+    if c < 2 || env.decls[d.to_u64()].kind != DECL_DEF { return HC_NO }
+    let f = h.cases_fns[(c - 2).to_u64()]
+    if f.k.to_u64() != k || f.i >= f.k { return HC_NO }
+    let r = env.rec_infos[f.rec_info.to_u64()]
+    if r.rules_len <= 1 { return HC_NO }
+    let cur = term
+    for i in 0..(k - 1 - f.i.to_u64()) { cur = env.base_exprs[expr_index(cur.a.to_u64())] }
+    let p = cur.arg.to_u64()
+    if p <= shift || p > shift + n - extra { return HC_NO }
+    let arg = h.eval(env, args[extra + p - shift - 1], fr)?
+    let major = h.whnf(env, arg)?
+    let node = h.nodes[node_index(major.to_u64())]
+    let (j, np, nf) = h.rule_for(env, r, major, node)?
+    if j == HC_NO || nf > 1 { return HC_NO }
+    let rhs = h.arms[(f.off + 2 * j).to_u64()]
+    let ih = h.arms[(f.off + 2 * j + 1).to_u64()].to_u64()
+    let arm = env.base_exprs[expr_index(rhs.to_u64())]
+    let field = 0u32
+    if nf != 0 {
+        if arm.tag != EXPR_APP || arm.arg.to_u64() != ih + 1 { return HC_NO }
+        arm = env.base_exprs[expr_index(arm.a.to_u64())]
+        field = if node.tag == V_NAT { h.nat_pred(node) } else { h.args[(node.b + np).to_u64()] }
+    }
+    let skip = ih + nf.to_u64()
+    if arm.tag != EXPR_BVAR || arm.a.to_u64() < skip || arm.a.to_u64() >= skip + k { return HC_NO }
+    cur = term
+    for i in 0..(arm.a.to_u64() - skip) { cur = env.base_exprs[expr_index(cur.a.to_u64())] }
+    let target = cur.b
+    if nf != 0 {
+        let lam = env.base_exprs[expr_index(target.to_u64())]
+        if lam.tag != EXPR_LAM { return HC_NO }
+        target = lam.c
+    }
+    h.apply_arm(env, fr, args, n, extra, target, mn, params, shift + nf.to_u64(), ihs, nf.to_u64(), field)?
+}
+
+@inline(never)
+fn Hc.audit_nested(mut h: Hc, env: Env, app: VNode, d: u32, us: u32, f: CasesFn, major: u32, out: u32, nested: bool) -> bool fails { HcStop } {
+    let vb = h.vlen
+    for i in 0..app.c {
+        h.push_arg(if i == f.i { major } else { h.args[(app.b + i).to_u64()] })
+    }
+    let full = h.apply(env, app.a, vb)?
+    let normalized = h.nodes[node_index(full.to_u64())]
+    if normalized.tag != V_APP || normalized.a != app.a || normalized.c != app.c { return false }
+    let mid = h.cases_step(env, normalized, d, us, f, false)?
+    if mid == HC_NO { return false }
+    if !nested { return mid == out }
+    let second = h.nodes[node_index(mid.to_u64())]
+    if second.tag != V_APP { return false }
+    let hd = h.head_of(second)
+    if hd.tag != V_CONST { return false }
+    let decl = h.node_decl(hd)?
+    let c = h.cases_fn(env, decl)?
+    if c < 2 { return false }
+    let inner = h.cases_fns[(c - 2).to_u64()]
+    if second.c < inner.k { return false }
+    h.cases_step(env, second, decl, hd.b, inner, false)? == out
+}

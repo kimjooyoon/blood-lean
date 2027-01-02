@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-tmp=$(mktemp -d .build/burst/transport.XXXXXXXX)
+profile=${1:-burst}
+case "$profile" in burst|nested) ;; *) exit 2 ;; esac
+tmp=$(mktemp -d .build/$profile/transport.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
 cp bench/burst/Transport.lean "$tmp/"
 lean -R "$tmp" -DwarningAsError=true -o "$tmp/Transport.olean" "$tmp/Transport.lean"
@@ -34,11 +36,11 @@ for name in original control constant projected; do
         got=0
         args=("$file")
         if [[ $mode == serial ]]; then args=(--serial "$file"); fi
-        .build/burst/arena "${args[@]}" || got=$?
+        .build/$profile/arena "${args[@]}" || got=$?
         test "$got" = "$rc"
     done
     printf '%s\t%s\t%s\n' "$name" "$rc" "$(shasum -a 256 "$file" | cut -d' ' -f1)" >> "$tmp/rows"
 done
-jq -Rn '[inputs|split("\t")|{name:.[0],exit:(.[1]|tonumber),sha256:.[2]}] |
+jq -Rn --arg profile "$profile" '[inputs|split("\t")|{name:.[0],exit:(.[1]|tonumber),sha256:.[2]}] |
     if (map(.sha256)|unique|length)!=4 then error("transport_duplicates") else
-    {engines:["lean","burst","burst-serial"],cases:.} end' -c < "$tmp/rows"
+    {engines:["lean",$profile,($profile+"-serial")],cases:.} end' -c < "$tmp/rows"

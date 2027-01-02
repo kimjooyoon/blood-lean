@@ -10,23 +10,26 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
-        case "$profile" in stream|admission|quotient|redex|fold|burst) src=bench/$profile ;; esac
+        case "$profile" in stream|admission|quotient|redex|fold|burst|nested) src=bench/$profile ;; esac
         cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
         case "$profile" in
-            redex|fold|burst) sed "s/quotient/$profile/g" bench/quotient/trial_profile.blood > "$tmp/src/trial_profile.blood" ;;
+            redex|fold|burst|nested) sed "s/quotient/$profile/g" bench/quotient/trial_profile.blood > "$tmp/src/trial_profile.blood" ;;
             *) cp "$src/trial_profile.blood" "$tmp/src/" ;;
         esac
-        if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient || test "$profile" = redex || test "$profile" = fold || test "$profile" = burst; then
-            if test "$profile" = quotient || test "$profile" = redex || test "$profile" = fold || test "$profile" = burst; then
+        if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient || test "$profile" = redex || test "$profile" = fold || test "$profile" = burst || test "$profile" = nested; then
+            if test "$profile" = quotient || test "$profile" = redex || test "$profile" = fold || test "$profile" = burst || test "$profile" = nested; then
                 git apply --unidiff-zero --directory="$tmp" -p1 bench/admission/controls.patch
             fi
             controls=$src/controls.patch
-            if test "$profile" = redex || test "$profile" = fold || test "$profile" = burst; then controls=bench/quotient/controls.patch; fi
+            if test "$profile" = redex || test "$profile" = fold || test "$profile" = burst || test "$profile" = nested; then controls=bench/quotient/controls.patch; fi
             git apply --unidiff-zero --directory="$tmp" -p1 < "$controls"
-            if test "$profile" = fold || test "$profile" = burst; then
+            if test "$profile" = fold || test "$profile" = burst || test "$profile" = nested; then
                 previous=redex
                 constant=REDEX_REV
-                if test "$profile" = burst; then
+                if test "$profile" = nested; then
+                    previous=burst
+                    constant=BURST_REV
+                elif test "$profile" = burst; then
                     previous=fold
                     constant=FOLD_REV
                 fi
@@ -50,9 +53,14 @@ case "$1" in
                 mkdir -p "$tmp/bench/round"
                 cp bench/round/profile.sh bench/round/Golden.ndjson.gz "$tmp/bench/round/"
                 profdata=${4:-$(xcrun --find llvm-profdata)}
-                (cd "$tmp" && sh bench/round/profile.sh "$kit" "$profdata" arena "$profile")
+                training=$profile
+                if test "$profile" = nested; then training=burst; fi
+                (cd "$tmp" && sh bench/round/profile.sh "$kit" "$profdata" arena "$training")
                 mv "$tmp/.build/round/arena" "$out/$1"
                 exit 0 ;;
+            smoke)
+                test "$profile" = nested
+                entry=blood_lean.lab.main ;;
             descriptor)
                 test "$profile" = pipe
                 cp bench/pipe/test.blood "$tmp/src/"

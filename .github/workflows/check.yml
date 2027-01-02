@@ -19,6 +19,8 @@ on:
       - 'bench/pipe/*.blood'
       - 'bench/pipe/descriptor.sh'
       - 'bench/burst/*.blood'
+      - 'bench/nested/nested.blood'
+      - 'bench/nested/Makefile'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -40,6 +42,8 @@ on:
       - 'bench/pipe/*.blood'
       - 'bench/pipe/descriptor.sh'
       - 'bench/burst/*.blood'
+      - 'bench/nested/nested.blood'
+      - 'bench/nested/Makefile'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -57,4 +61,4 @@ jobs:
         with:
           persist-credentials: false
       - run: make smoke
-      - run: make -s -f bench/burst/Makefile fold-smoke pipe-smoke burst-smoke
+      - run: make -s -f bench/nested/Makefile fold-smoke pipe-smoke burst-smoke nested-smoke

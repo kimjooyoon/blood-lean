@@ -1,0 +1,44 @@
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -15,0 +16,2 @@
++    nested: u64 = 0,
++    single: u64 = 0,
+@@ -42 +44 @@
+-    if r.rules_len <= 1 { return HC_NO }
++    if r.rules_len == 0 || (r.rules_len == 1 && (r.k || r.num_indices != 0)) { return HC_NO }
+@@ -70 +72,3 @@
+-    let out = h.apply_arm(env, fr, args, n, extra, body, mn, params, shift, ihs)?
++    let out = h.apply_arm(env, fr, args, n, extra, body, mn, params, shift, ihs, 0, 0)?
++    if r.rules_len == 1 && out == HC_NO { return HC_NO }
++    let nested = false
+@@ -71,0 +76,4 @@
++        out = h.nested_arm(env, fr, args, n, extra, body, mn, params, shift, ihs)?
++        nested = out != HC_NO
++    }
++    if out == HC_NO {
+@@ -103,2 +111,8 @@
+-        if app.tag == V_APP && app.a == head && app.c.to_u64() == n && h.cases_step(env, app, d, hd.b, f, false)? == out {
+-            h.branches.compared += 1
++        if app.tag == V_APP && app.a == head && app.c.to_u64() == n {
++            if nested || r.rules_len == 1 {
++                if nested { h.branches.nested += 1 }
++                if r.rules_len == 1 { h.branches.single += 1 }
++                if h.audit_nested(env, app, d, hd.b, f, major, out, nested)? { h.branches.compared += 1 }
++            } else if h.cases_step(env, app, d, hd.b, f, false)? == out {
++                h.branches.compared += 1
++            }
+@@ -119,0 +134,2 @@
++    nested: u64 = 0,
++    single: u64 = 0,
+@@ -164 +180,2 @@
+-    let checks = BranchChecks { fallback: report.fallback, fired: engine.hc[0].branches.fired,
++    let checks = BranchChecks { nested: engine.hc[0].branches.nested, single: engine.hc[0].branches.single,
++                                fallback: report.fallback, fired: engine.hc[0].branches.fired,
+@@ -185 +202 @@
+-                mn: VNode, params: u32, shift: u64, ihs: u64) -> u32 fails { HcStop } {
++                mn: VNode, params: u32, shift: u64, ihs: u64, inner: u64, field: u32) -> u32 fails { HcStop } {
+@@ -209 +226 @@
+-            if v <= ihs || v > shift + n - extra { return HC_NO }
++            if v == 0 || (v > inner && v <= inner + ihs) || v > shift + n - extra { return HC_NO }
+@@ -225,0 +243 @@
++            else if a < inner { v = field }

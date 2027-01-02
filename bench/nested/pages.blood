@@ -1,0 +1,15 @@
+namespace blood_lean
+
+fn nested_node(key: str) -> str {
+    match key {
+        "nested" => r#"{"v":1,"profile":"nested","official":false,"next":["nested-speed","nested-cases","nested-wtn","nested-checks","nested-rejected","nested-cost","nested-method"]}"#,
+        "nested-speed" => r#"{"official":false,"profiles":["burst","nested"],"mac":{"cases":51,"wall_ns":[4944432335,4078594416],"x":1.2123,"instructions":[53799742455,44951582380],"peak_rss":[1162788864,761511936]},"wtn":{"decls":3525,"roots":24,"runs":224,"ns":[4507125,4434354],"lean_ns":368800332,"vs_lean":83.1689,"x":1.0164,"goal_x":10000,"met":false}}"#,
+        "nested-cases" => r#"{"order":["burst","nested"],"selected_by":"53258454229","rows":[{"name":"perf/ite-taken-branch-bad","ns":[1199458292,1225003833],"x":0.9791,"instructions":[13464263839,13179380788],"rss":[705101824,676118528]},{"name":"perf/magma-list-deep-n36","ns":[720906667,314816333],"x":2.2899,"instructions":[8681220217,3573867389],"rss":[369623040,190365696]},{"name":"perf/magma-list-pair-n21","ns":[1365410500,960107167],"x":1.4221,"instructions":[12587484957,9936736286],"rss":[1162788864,761511936]},{"name":"perf/short-circuit-and-bad","ns":[960428875,956490458],"x":1.0041,"instructions":[9411370963,9409153519],"rss":[504053760,503693312]}]}"#,
+        "nested-wtn" => r#"{"order":["lean","burst","nested"],"unit":"ns","scope":"kernel+roots","reuse_verdict":false,"pairs":32,"wins":25,"rows":[{"name":"Chain","decls":1931,"roots":17,"runs":112,"ns":[186913958,2263438,2226479]},{"name":"Budget","decls":1594,"roots":7,"runs":112,"ns":[181886374,2243687,2207875]}],"goal_ns":36880,"make":"nested-kernel"}"#,
+        "nested-checks" => r#"{"serial":true,"matched":129973,"nested":63541,"single":40181,"inputs":[["Chain",381,7,0],["Budget",498,14,0],["magma-list-pair-n7",8,39214,0],["magma-list-deep-n21",62654,946,0]],"stream":{"count":10,"bytes":13838513753,"largest":6744548877},"transport":[0,0,1,1],"make":["nested-audit","nested-coverage","nested-stream","nested-check","nested-proof"]}"#,
+        "nested-rejected" => r#"{"order":["burst","nested"],"scope":"ci","ns":[2242996710,2264417708],"largest":[{"name":"perf/ite-taken-branch-bad","ns":[1199458292,1225003833]}]}"#,
+        "nested-cost" => r#"{"query":"nested-speed","calls":1,"metric":"utf8","precomputed":true,"cli_bytes":330,"raw_bytes":75958,"table_bytes":7352,"wire":"bench/nested/wire.json"}"#,
+        "nested-method" => r#"{"machine":"Apple M4","system":"macOS 27.3.1 arm64","compiler":"blood 0.0.29 (#c8e66b85, store vintage #0a10e4f8)","wall":"sum_per_case_median","instructions":"sum_per_case_median","rss":"max_bytes","rounds":3,"files":"bench/nested/ci.tsv","build":["93f35baf1eab81fdada96f0c96157b25acadfc57d286ee089ce98ba4faefc3dc","95c14811b94efaa34c994922bedc2fa14d7862e5d273674e9c7cdb8890f42122"],"proof":"bench/nested/Selection.lean","scope":"de_bruijn_lookup_and_application","full_equivalence":false}"#,
+        _ => r#"{"error":"unknown_node","next":["nested"]}"#,
+    }
+}

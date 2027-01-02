@@ -2,9 +2,11 @@
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
-tmp=$(mktemp -d .build/burst/boundary.XXXXXXXX)
+profile=${1:-burst}
+case "$profile" in burst|nested) ;; *) exit 2 ;; esac
+tmp=$(mktemp -d .build/$profile/boundary.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
-exe=.build/burst/arena
+exe=.build/$profile/arena
 good=tests/fixtures/identity.ndjson
 block=1048576
 length() { wc -c < "$1" | tr -d ' '; }
