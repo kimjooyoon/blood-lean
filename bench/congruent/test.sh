@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-case ${2:-congruent} in congruent|frontier) out=.build/${2:-congruent} ;; *) exit 2 ;; esac
+case ${2:-congruent} in congruent|frontier|bounded) out=.build/${2:-congruent} ;; *) exit 2 ;; esac
 mode=${1:-full}
 case "$mode" in smoke|full) ;; *) exit 2 ;; esac
 tmp=$(mktemp -d "$out/fixture.XXXXXXXX")

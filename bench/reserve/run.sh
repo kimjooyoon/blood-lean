@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-reserve}
-case "$profile" in reserve|congruent) parent=fields ;; frontier) parent=congruent ;; retention) parent=frontier ;; *) exit 2 ;; esac
+case "$profile" in reserve|congruent) parent=fields ;; frontier) parent=congruent ;; retention|bounded) parent=frontier ;; *) exit 2 ;; esac
 out=.build/$profile
 src=bench/$profile
 work=$(mktemp -d "$out/run.XXXXXXXX")
@@ -40,5 +40,6 @@ jq -sce --arg trial "$profile" --arg parent "$parent" --slurpfile ref "bench/$pa
     report + {total:metrics("total"),rejected_input:metrics("perf/ite-taken-branch-bad"),
         accepted_input:metrics("perf/magma-list-pair-n21"),accepted:metrics("accepted"),rejected:metrics("rejected")} +
         (if $trial=="frontier" then {branch:metrics("perf/ite-taken-branch"),short:metrics("perf/short-circuit-and"),
-         tree:metrics("perf/args-before-unfold-tree")} elif $trial=="congruent" then {small:metrics("perf/magma-list-pair-n7")} else {} end)' \
+         tree:metrics("perf/args-before-unfold-tree")} elif $trial=="bounded" then {discarded:metrics("perf/discarded-argument-chain"),fold:metrics("perf/let-fold"),
+         tree:metrics("perf/args-before-unfold-tree"),bad:metrics("perf/short-circuit-and-bad")} elif $trial=="congruent" then {small:metrics("perf/magma-list-pair-n7")} else {} end)' \
     --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" "$src/ci.json" "$src/second.json"

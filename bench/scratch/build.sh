@@ -26,7 +26,7 @@ case "$1" in
             if test "$profile" = fold || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
                 previous=redex
                 constant=REDEX_REV
-                if test "$target_profile" = retention; then
+                if test "$target_profile" = retention || test "$target_profile" = bounded; then
                     previous=frontier
                     constant=FRONTIER_REV
                 elif test "$target_profile" = frontier; then

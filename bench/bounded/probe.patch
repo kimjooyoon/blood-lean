@@ -1,0 +1,19 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -4988,3 +4988,9 @@
+     if h.careful { return h.try_same_head(env, a, b, HC_ARGS_STEPS)? }
+-    h.eq_same_head(env, a, b)?
++    if h.trying { return h.eq_same_head(env, a, b)? }
++    let s = h.mark(64)
++    h.trying = true
++    let r = try { h.eq_same_head(env, a, b)? } catch { HcStop { .. } => false }
++    h.trying = false
++    h.rollback(s)
++    r
+ }
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -372,2 +372,3 @@
+     let hc = fast_engine(env, cfg, move second)
++    hc[0].retry_depth = cfg.retry_depth
+     InOrder { tc: move tc, hc: move hc, ind: IndDirect.new(false), left: move left, next: 0, tables: move tables }

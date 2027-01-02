@@ -1,0 +1,36 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct ProbeAudit {
+    checked: u64 = 0,
+    fallback: u64 = 0,
+    tried: u64 = 0,
+    matched: u64 = 0,
+    stopped: u64 = 0,
+    different: u64 = 0,
+    spent: u64 = 0,
+    max_grant: u64 = 0,
+    invalid: u64 = 0,
+}
+
+pub fn weights(env: Env, move cfg: CheckConfig) -> ProbeAudit
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    if cfg.num_threads != 1 || env.bare_apps || !env.regions.list.is_empty() || hc2_there(true) {
+        fail KernelError.make("ProbeMode", "")
+    }
+    let _ = validate_env(env, cfg, true)?
+    cfg.retry_depth = true
+    let engine = InOrder.new(env, cfg)?
+    defer { engine.hc[0].second.give_back() }
+    for i in 0..env.decls.len() {
+        if engine.run(env, i, i+1, cfg)? != i+1 { fail KernelError.make("ProbeRange", "") }
+    }
+    let r = std.mem.replace(mut engine.hc[0].test_probe, ProbeAudit {})
+    r.checked = env.decls.len()
+    r.fallback = engine.hc[0].gave_up
+    if r.invalid != 0 || r.max_grant > 64 || r.spent > 64*r.tried ||
+        r.matched + r.stopped + r.different != r.tried {
+        fail KernelError.make("ProbeAccounting", "")
+    }
+    r
+}

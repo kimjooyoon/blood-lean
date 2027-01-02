@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-trail}
-case "$profile" in trail|compose|fields|congruent|frontier) ;; *) exit 2 ;; esac
+case "$profile" in trail|compose|fields|congruent|frontier|bounded) ;; *) exit 2 ;; esac
 out=.build/$profile
 mode=${1:-full}
 tmp=$(mktemp -d "$out/cases.XXXXXXXX")

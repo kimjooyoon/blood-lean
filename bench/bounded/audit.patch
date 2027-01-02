@@ -1,0 +1,25 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -447,2 +447,3 @@
+ pub struct Hc {
++    test_probe: ProbeAudit = ProbeAudit {},
+     branches: BranchMeter = BranchMeter {},
+@@ -4990,6 +4991,17 @@
+     let s = h.mark(64)
++    h.test_probe.tried += 1
++    h.test_probe.max_grant = std.num.max(h.test_probe.max_grant, s.given)
+     h.trying = true
+-    let r = try { h.eq_same_head(env, a, b)? } catch { HcStop { .. } => false }
++    let stop = false
++    let r = try { h.eq_same_head(env, a, b)? } catch { HcStop { .. } => { stop = true; false } }
+     h.trying = false
++    let left = h.steps_left()
+     h.rollback(s)
++    if r { h.test_probe.matched += 1 }
++    else if stop { h.test_probe.stopped += 1 }
++    else { h.test_probe.different += 1 }
++    if s.given > s.steps / 2 || left > s.given || h.steps_left()+s.given != s.steps+left ||
++        h.depth != s.depth || h.sp != s.stk || h.vlen != s.vals || h.tmp.len() != s.tmp ||
++        h.subs.len() != s.subs || h.wlen != s.wide { h.test_probe.invalid += 1 }
++    else { h.test_probe.spent += s.given - left }
+     r

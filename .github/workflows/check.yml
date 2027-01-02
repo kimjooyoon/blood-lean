@@ -78,6 +78,12 @@ on:
       - 'bench/frontier/audit.sh'
       - 'bench/frontier/audit.json'
       - 'bench/frontier/probe.sh'
+      - 'bench/bounded/*.sha256'
+      - 'bench/bounded/Makefile'
+      - 'bench/bounded/BoundedTest.ndjson.gz'
+      - 'bench/bounded/test.sh'
+      - 'bench/bounded/test.json'
+      - 'bench/bounded/golden.json'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -158,6 +164,12 @@ on:
       - 'bench/frontier/audit.sh'
       - 'bench/frontier/audit.json'
       - 'bench/frontier/probe.sh'
+      - 'bench/bounded/*.sha256'
+      - 'bench/bounded/Makefile'
+      - 'bench/bounded/BoundedTest.ndjson.gz'
+      - 'bench/bounded/test.sh'
+      - 'bench/bounded/test.json'
+      - 'bench/bounded/golden.json'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -176,4 +188,4 @@ jobs:
           persist-credentials: false
       - run: bash bench/lens/verify.sh
       - run: make smoke
-      - run: make -s -f bench/frontier/Makefile fold-smoke pipe-smoke burst-smoke frontier-smoke frontier-audit
+      - run: make -s -f bench/bounded/Makefile fold-smoke pipe-smoke burst-smoke bounded-smoke frontier-audit

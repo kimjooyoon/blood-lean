@@ -11,6 +11,7 @@ case "$profile" in
     fields) parent=compose ;;
     reserve|congruent) parent=fields ;;
     frontier) parent=congruent ;;
+    bounded) parent=frontier ;;
     *) exit 2 ;;
 esac
 src=bench/$profile

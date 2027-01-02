@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 kit=$PWD/.tools/blood/blood
 profile=${2:-agent}
-case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean|route/control|relay/blood-lean|relay/control|pivot/blood-lean|pivot/control|witness/blood-lean|witness/control|trail/blood-lean|trail/control|compose/blood-lean|compose/control|fields/blood-lean|congruent/blood-lean|frontier/blood-lean) ;; *) exit 2 ;; esac
+case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean|route/control|relay/blood-lean|relay/control|pivot/blood-lean|pivot/control|witness/blood-lean|witness/control|trail/blood-lean|trail/control|compose/blood-lean|compose/control|fields/blood-lean|congruent/blood-lean|frontier/blood-lean|bounded/blood-lean) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 mkdir -p "$out"
 stage=$(mktemp -d "$out/agent.XXXXXXXX")
@@ -79,10 +79,15 @@ if test "$1" != counts; then
             git apply --unidiff-zero --directory="$stage" -p1 bench/congruent/graph.patch
             cp bench/congruent/pages.blood "$stage/src/congruent_pages.blood"
         fi
-        if test "$target_profile" = frontier; then
+        if test "$target_profile" = frontier || test "$target_profile" = bounded; then
             verify_hashes bench/frontier/pages.sha256
             git apply --unidiff-zero --directory="$stage" -p1 bench/frontier/graph.patch
             cp bench/frontier/pages.blood "$stage/src/frontier_pages.blood"
+        fi
+        if test "$target_profile" = bounded; then
+            verify_hashes bench/bounded/pages.sha256
+            git apply --unidiff-zero --directory="$stage" -p1 bench/bounded/graph.patch
+            cp bench/bounded/pages.blood "$stage/src/bounded_pages.blood"
         fi
     fi
 fi
