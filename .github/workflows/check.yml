@@ -48,6 +48,12 @@ on:
       - 'bench/witness/Makefile'
       - 'bench/witness/WitnessTest.ndjson.gz'
       - 'bench/witness/test.sh'
+      - 'bench/trail/*.blood'
+      - 'bench/trail/*.sha256'
+      - 'bench/trail/cases.patch'
+      - 'bench/trail/Makefile'
+      - 'bench/trail/TrailTest.ndjson.gz'
+      - 'bench/trail/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -98,6 +104,12 @@ on:
       - 'bench/witness/Makefile'
       - 'bench/witness/WitnessTest.ndjson.gz'
       - 'bench/witness/test.sh'
+      - 'bench/trail/*.blood'
+      - 'bench/trail/*.sha256'
+      - 'bench/trail/cases.patch'
+      - 'bench/trail/Makefile'
+      - 'bench/trail/TrailTest.ndjson.gz'
+      - 'bench/trail/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -116,4 +128,4 @@ jobs:
           persist-credentials: false
       - run: bash bench/lens/verify.sh
       - run: make smoke
-      - run: make -s -f bench/witness/Makefile fold-smoke pipe-smoke burst-smoke witness-smoke
+      - run: make -s -f bench/trail/Makefile fold-smoke pipe-smoke burst-smoke trail-smoke

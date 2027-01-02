@@ -1,0 +1,67 @@
+namespace leaner
+
+@inline(never)
+fn Hc.follow_arm(mut h: Hc, env: Env, n: VNode, fr: u64, v: u32) -> u32 fails { HcStop } {
+    let p = h.branches.plan
+    if !h.branches.enabled || h.branches.walking || h.window.on || h.visible != p.visible || fr_lv(fr) != p.levels ||
+        p.inner != 0 || p.outer == 0 || p.obj == 0 || p.outer >= n.c || p.obj >= n.c { return HC_NO }
+    let a = h.var(fr, p.outer)?
+    let first = h.whnf(env,a)?
+    let initial = h.nodes[node_index(first.to_u64())]
+    if initial.tag != V_APP || initial.c != p.arity || h.ctor_name(first) != p.ctor { return HC_NO }
+    let b = h.var(fr, 0)?
+    let count = h.whnf(env,b)?
+    let index = h.nodes[node_index(count.to_u64())]
+    if index.tag != V_NAT || index.b != 0 || index.c != 0 || index.a < 2 { return HC_NO }
+    h.branches.walking = true
+    defer { h.branches.walking = false }
+    let q = h.branches.plan
+    if q.visible != p.visible || q.expr != p.expr || q.ctor != p.ctor || q.arity != p.arity || q.levels != p.levels ||
+        q.outer != p.outer || q.inner != p.inner || q.obj != p.obj || q.ind != p.ind || q.idx != p.idx { return HC_NO }
+    let limit = std.num.min(4096u64, index.a.to_u64())
+    let at = 0u64
+    let s = h.var(fr, p.obj)?
+    let f = HC_NO
+    loop {
+        h.enter()?
+        let next = h.field(env,s,p.ind,p.idx,1)?
+        h.leave()
+        if next == HC_NO { break }
+        let part = h.nodes[node_index(next.to_u64())]
+        if part.tag != V_APP || part.a != n.a || part.c + 1 != n.c { break }
+        if at == 0 && h.trail.len() != 0 && h.trail[0] == next {
+            at = std.num.min(h.trail.len(),limit)
+            f = h.trail[at - 1]
+        } else {
+            if at == 0 { h.trail.clear() }
+            h.trail.push(next)
+            at += 1
+            f = next
+        }
+        if at == limit { break }
+        let cur = h.nodes[node_index(f.to_u64())]
+        a = h.args[(cur.b + (cur.c - p.outer)).to_u64()]
+        s = h.args[(cur.b + (cur.c - p.obj)).to_u64()]
+        h.step_on()?
+        let m = h.whnf(env,a)?
+        let mn = h.nodes[node_index(m.to_u64())]
+        if mn.tag != V_APP || mn.c != p.arity || h.ctor_name(m) != p.ctor { break }
+    }
+    if at == 0 { return HC_NO }
+    let tail = h.mk_nat(index.a.to_u64() - at)
+    let out = h.apply1(env,f,tail)?
+    if h.branches.audit {
+        h.branches.segments += 1
+        h.branches.skipped_steps += at
+        let left = h.steps_left()
+        defer { h.set_steps(left) }
+        h.set_steps(HC_MAX_STEPS)
+        let replay = v
+        for i in 0..at {
+            replay = h.unfold(env,replay,true)?
+            if replay == HC_NO { break }
+        }
+        if replay == out { h.branches.replayed_steps += at }
+    }
+    out
+}

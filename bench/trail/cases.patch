@@ -1,0 +1,61 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -449,2 +449,3 @@
+     evidence: Vec<u64>,
++    trail: Vec<u32>,
+     ls: LevelStore,
+@@ -871,2 +872,3 @@
+         evidence: [],
++        trail: [],
+         submemo: Vec.filled<AtomEnt>(MEMO_SLOTS, AtomEnt { key: 0, val: 0, q: 0 }),
+@@ -933,2 +935,3 @@
+     h.evidence.clear()
++    h.trail.clear()
+     h.branches.dropped += h.nodes.len()
+@@ -4288,2 +4291,10 @@
+         let frame = fr_make(lv, h.sp, sb - h.sp)
++        if force && h.branches.plan.expr == body && n.tag == V_APP && c == 1 && decl.kind == DECL_DEF && used == n.c && used >= 3 {
++            let out = h.follow_arm(env,n,frame,v)?
++            if out != HC_NO {
++                h.sp = sb
++                h.leave()
++                return out
++            }
++        }
+         r = if force { h.branch_value(env, body, frame)? } else { h.eval(env, body, frame)? }
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,2 +3,6 @@
+ struct BranchMeter {
++    walking: bool = false,
++    segments: u64 = 0,
++    skipped_steps: u64 = 0,
++    replayed_steps: u64 = 0,
+     witness: FieldWitness = FieldWitness {},
+@@ -193,2 +197,5 @@
+ pub struct BranchChecks {
++    segments: u64 = 0,
++    skipped_steps: u64 = 0,
++    replayed_steps: u64 = 0,
+     reused: u64 = 0,
+@@ -246,2 +253,5 @@
+         total = after
++        if engine.hc[0].branches.skipped_steps != engine.hc[0].branches.replayed_steps {
++            fail KernelError.make("TrailMismatch", env.name_to_str(env.decls[i].name))
++        }
+         if engine.hc[0].branches.reused != engine.hc[0].branches.exact {
+@@ -260,3 +270,6 @@
+     report.fallback = engine.hc[0].gave_up
+-    let checks = BranchChecks { reused: engine.hc[0].branches.reused, exact: engine.hc[0].branches.exact,
++    let checks = BranchChecks { segments: engine.hc[0].branches.segments,
++                                skipped_steps: engine.hc[0].branches.skipped_steps,
++                                replayed_steps: engine.hc[0].branches.replayed_steps,
++                                reused: engine.hc[0].branches.reused, exact: engine.hc[0].branches.exact,
+                                 planned: engine.hc[0].branches.planned, checked: engine.hc[0].branches.checked,
+--- a/vendor/leaner/src/pivot.blood
++++ b/vendor/leaner/src/pivot.blood
+@@ -41,2 +41,4 @@
+     if src.tag != EXPR_BVAR || src.a != 0 { return }
++    if h.branches.walking { return }
++    h.trail.clear()
+     h.branches.plan = ArmPlan { expr: e, visible: h.visible, levels: fr_lv(fr),

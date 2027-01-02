@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-redex}
-case "$profile" in redex|fold|pipe|burst|nested|apart|route|relay|pivot|witness) ;; *) exit 2 ;; esac
+case "$profile" in redex|fold|pipe|burst|nested|apart|route|relay|pivot|witness|trail) ;; *) exit 2 ;; esac
 out=.build/$profile
 tmp=$(mktemp -d "$out/stream.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT

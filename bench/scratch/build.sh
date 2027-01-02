@@ -26,7 +26,10 @@ case "$1" in
             if test "$profile" = fold || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
                 previous=redex
                 constant=REDEX_REV
-                if test "$target_profile" = witness; then
+                if test "$target_profile" = trail; then
+                    previous=witness
+                    constant=WITNESS_REV
+                elif test "$target_profile" = witness; then
                     previous=pivot
                     constant=PIVOT_REV
                 elif test "$target_profile" = pivot; then
@@ -67,7 +70,7 @@ case "$1" in
             arena)
                 mkdir -p "$tmp/bench/round"
                 cp bench/round/profile.sh bench/round/Golden.ndjson.gz "$tmp/bench/round/"
-                if test "$target_profile" = witness && test "$(uname -sm)" = "Darwin arm64"; then
+                if { test "$target_profile" = witness || test "$target_profile" = trail; } && test "$(uname -sm)" = "Darwin arm64"; then
                     verify_hashes bench/witness/profile.sha256
                     git apply --directory="$tmp" -p1 bench/witness/profile.patch
                 fi

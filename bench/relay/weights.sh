@@ -6,6 +6,7 @@ case "$target" in
     relay) parent=route ;;
     pivot) parent=relay ;;
     witness) parent=pivot ;;
+    trail) parent=witness ;;
     *) exit 2 ;;
 esac
 src=bench/$target

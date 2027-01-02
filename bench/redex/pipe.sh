@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-redex}
-case "$profile" in redex|fold|pipe|burst|nested|apart|route|relay|pivot|witness) ;; *) exit 2 ;; esac
+case "$profile" in redex|fold|pipe|burst|nested|apart|route|relay|pivot|witness|trail) ;; *) exit 2 ;; esac
 tool=.build/$profile/arena
 input=.build/arena-2027-01-01
 good=$input/good/bugs/nat-log2-not-native.ndjson

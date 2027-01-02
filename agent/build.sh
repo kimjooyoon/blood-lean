@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 kit=$PWD/.tools/blood/blood
 profile=${2:-agent}
-case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean|route/control|relay/blood-lean|relay/control|pivot/blood-lean|pivot/control|witness/blood-lean|witness/control) ;; *) exit 2 ;; esac
+case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean|route/control|relay/blood-lean|relay/control|pivot/blood-lean|pivot/control|witness/blood-lean|witness/control|trail/blood-lean|trail/control) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 mkdir -p "$out"
 stage=$(mktemp -d "$out/agent.XXXXXXXX")
@@ -44,20 +44,25 @@ if test "$1" != counts; then
         if test "$1" != control; then
             git apply --unidiff-zero --directory="$stage" -p1 bench/lens/slots.patch
         fi
-        if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness; then
+        if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail; then
             verify_hashes bench/relay/pages.sha256
             git apply --unidiff-zero --directory="$stage" -p1 bench/relay/graph.patch
             cp bench/relay/pages.blood "$stage/src/relay_pages.blood"
         fi
-        if test "$target_profile" = pivot || test "$target_profile" = witness; then
+        if test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail; then
             verify_hashes bench/pivot/pages.sha256
             git apply --unidiff-zero --directory="$stage" -p1 bench/pivot/graph.patch
             cp bench/pivot/pages.blood "$stage/src/pivot_pages.blood"
         fi
-        if test "$target_profile" = witness; then
+        if test "$target_profile" = witness || test "$target_profile" = trail; then
             verify_hashes bench/witness/pages.sha256
             git apply --unidiff-zero --directory="$stage" -p1 bench/witness/graph.patch
             cp bench/witness/pages.blood "$stage/src/witness_pages.blood"
+        fi
+        if test "$target_profile" = trail; then
+            verify_hashes bench/trail/pages.sha256
+            git apply --unidiff-zero --directory="$stage" -p1 bench/trail/graph.patch
+            cp bench/trail/pages.blood "$stage/src/trail_pages.blood"
         fi
     fi
 fi

@@ -7,6 +7,7 @@ case "${1:-fold}" in
     route) left=apart; right=route; set -- route ;;
     pivot) left=relay; right=pivot; set -- pivot ;;
     witness) left=pivot; right=witness; set -- witness ;;
+    trail) left=witness; right=trail; set -- trail ;;
     relay) left=route; right=relay; set -- relay ;;
     *) exit 2 ;;
 esac
