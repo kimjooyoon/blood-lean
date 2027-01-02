@@ -1,0 +1,24 @@
+namespace blood_lean
+
+pub fn reject_roots(file: str, targets: Vec<str>) -> u64
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, leaner.KernelError, Failure } {
+    let env = read_env(file)?
+    let stats = leaner.run_env(env, policy(1))?
+    ensure(stats.total_decls == env.decls.len() && stats.gave_up == 0, "environment")?
+    let only: Vec<u64> = []
+    let seen = Set.new<str>()
+    for i in 0..env.decls.len() {
+        let d = env.decls[i]
+        if d.kind != leaner.DECL_THM { continue }
+        let name = show_name(env, d.name)
+        if targets.contains(name) {
+            ensure(seen.insert(name.clone()), "duplicate")?
+            only.push(i)
+        }
+    }
+    ensure(!targets.is_empty() && only.len() == targets.len(), "scope")?
+    let n = negative_cases(mut env, only, false)?
+    ensure(n == targets.len(), "negatives")?
+    n
+}

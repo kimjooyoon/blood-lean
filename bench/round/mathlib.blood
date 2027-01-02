@@ -44,6 +44,7 @@ priv fn library_profiles(feed: str) -> (str, str) fails { Failure } {
     if feed == "fields" { return ("compose","fields") }
     if feed == "reserve" { return ("fields","reserve") }
     if feed == "congruent" { return ("fields","congruent") }
+    if feed == "scatter" { return ("bounded","scatter") }
     if feed == "bounded" { return ("frontier","bounded") }
     if feed == "frontier" { return ("congruent","frontier") }
     if feed == "witness" { return ("pivot","witness") }

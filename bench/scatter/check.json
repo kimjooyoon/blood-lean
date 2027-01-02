@@ -1,0 +1,1 @@
+{"local":{"archive":493,"added":2,"binders":1456},"golden":2330,"mask_decl":88,"mask_roots":56,"original":"accept","mutations":[{"accepted":26,"rejected":26},{"accepted":14,"rejected":15}],"cases":82,"checks":["kernel-ref","smoke-serial","arena-serial","arena-default"],"official":false,"scope":"fixtures"}

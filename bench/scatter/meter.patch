@@ -1,0 +1,66 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -393,7 +393,9 @@
+ @overflow(wrap)
+ fn Hc.found_many(mut h: Hc, a: u64, v: simd<u32, 4>) -> Found {
+     if h.trace.seen.len() > 0 { h.trace.r.lookups += 1 }
+-    let slot = in_table(hash_wide(v, a) & h.many_mask, h.many.len())
++    let code = map_slot(v, a, h.trace.mode)
++    if h.trace.mode == 13 && code != reference_slot(v, a) { h.trace.full = true }
++    let slot = in_table(code & h.many_mask, h.many.len())
+     if h.many[slot].a == a && same_wide(h.many[slot], v) {
+         return Found { key: a, vals: v, slot, val: h.many[slot].val, ty: h.many[slot].ty }
+     }
+--- a/vendor/leaner/src/retention.blood
++++ b/vendor/leaner/src/retention.blood
+@@ -19,12 +19,14 @@
+     pub two: u64 = 0,
+     pub three: u64 = 0,
+     pub four: u64 = 0,
++    pub suffix: u64 = 0,
+     pub evictions: u64 = 0,
+     pub evicted_types: u64 = 0,
+     pub fallback: u64 = 0,
+ }
+
+ struct Retention {
++    mode: u64 = 0,
+     seen: Vec<ManyEnt> = [],
+     r: ReadCounts = ReadCounts {},
+     used: u64 = 0,
+@@ -56,6 +58,8 @@
+     else { x.r.zero += 1 }
+     if (old.val != 0 || old.ty != 0) && (old.a != at.key || !same_wide(old, at.vals)) {
+         x.r.evictions += 1
++        let z = std.simd.u32x4.to_array(old.vals)
++        if old.a == at.key && w[0] == z[0] && w[1] == z[1] { x.r.suffix += 1 }
+         if old.ty != 0 { x.r.evicted_types += 1 }
+     }
+     let seed = trace_seed(at)
+@@ -89,7 +93,7 @@
+     let a = Found { key: 4, vals: std.simd.u32x4.from_array([4, 8, 12, 16]), slot: 0, val: 0, ty: 0 }
+     let b = a
+     b.vals = std.simd.u32x4.from_array([4, 8, 12, 32])
+-    if (trace_seed(a) & 3) != (trace_seed(b) & 3) || hash_wide(a.vals, a.key) != hash_wide(b.vals, b.key) {
++    if (trace_seed(a) & 3) != (trace_seed(b) & 3) || map_slot(a.vals, a.key, 0) != map_slot(b.vals, b.key, 0) {
+         fail KernelError.make("TraceFixture", "")
+     }
+     x.observe(a, 12, 0, empty)
+@@ -113,7 +117,7 @@
+     if !x.full { fail KernelError.make("TraceLimit", "") }
+ }
+
+-pub fn retention(env: Env, cfg: CheckConfig, allocation: Vec<u64>) -> Vec<ReadCounts>
++pub fn retention(env: Env, cfg: CheckConfig, allocation: Vec<u64>, mode: u64) -> Vec<ReadCounts>
+     needs { std.tasks.Tasks, Pages } fails { KernelError } {
+     retention_audit()?
+     let workers = cfg.num_threads
+@@ -144,6 +148,8 @@
+             }
+             if std.mem.size_of<ManyEnt>() != 32 { fail KernelError.make("EntrySize", "") }
++            if mode == 13 && w == 0 { slot_audit(mut hc[0])? }
+             hc[0].trace.seen = many_memo(131072)
++            hc[0].trace.mode = mode
+             hc[0].trace.r.scale = scale
+             hc[0].trace.r.slots = hc[0].many.len()
+             hc[0].trace.r.start = pos

@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/bounded
+profile=${2:-bounded}
+case "$profile" in bounded|scatter) ;; *) exit 2 ;; esac
+out=.build/$profile
 mode=${1:-full}
 case "$mode" in smoke|full) ;; *) exit 2 ;; esac
 tmp=$(mktemp -d "$out/cases.XXXXXXXX")

@@ -1,0 +1,24 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -365,2 +365,1 @@
+-// The first two values select a bucket. All four must match.
+ @inline(always)
+@@ -368,4 +367,4 @@
+ fn hash_wide(v: simd<u32, 4>, a: u64) -> u64 {
+-    let w = std.simd.u32x4.to_array(v)
+-    hc_slot(a ^ hc_id_key(w[1], w[0]))
++    let w = std.simd.u64x2.to_array(std.simd.u64x2.from_u8_bits(std.simd.u32x4.to_u8_bits(v)))
++    (((a ^ (w[1] >> 2)) * HC_MUL) + w[0] * 0xc103abebd5a8b785) >> 32
+ }
+--- a/vendor/leaner/src/lanes.blood
++++ b/vendor/leaner/src/lanes.blood
+@@ -588,4 +588,8 @@
+         let altered = std.simd.u32x4.from_array(left)
+-        if i >= 2 && hash_wide(v, 9) != hash_wide(altered, 9) { return false }
++        if (hash_wide(v, 9) == hash_wide(altered, 9)) != (i == 2) { return false }
+         if same_wide(slot, altered) { return false }
++    }
++    for other in [[4u32,8,13,16], [4u32,12,12,190332608]] {
++        let collision = std.simd.u32x4.from_array(other)
++        if hash_wide(v, 9) != hash_wide(collision, 9) || same_wide(slot, collision) { return false }
+     }

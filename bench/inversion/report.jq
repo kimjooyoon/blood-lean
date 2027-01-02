@@ -27,7 +27,7 @@ if $masks!=[{constructors:4,comparisons:504,masked:[31,32,32,31],payload_bits:63
     then error("single_field") else {slot:$slot,kind:$kind,accepted:($code=="0")} end] as $mutants |
 if ($mutants|map([.slot,.kind])|sort)!=[$slots[] as $s | range(4)|[$s,.]]
 then error("product") else
-{profile:"bounded",lean:.[0].meta.lean.version,export_sha256:$hash,decls:88,roots:56,arity:65,
+{profile:$profile,lean:.[0].meta.lean.version,export_sha256:$hash,decls:88,roots:56,arity:65,
  masks:$masks[0],slots_0_based:$slots,marker_bit:63,lane_width:8,changed_fields:1,
  domains:["Nat","Prop","Mark","Nat → Mark"],original:"accept",
  mutations:{accepted:($mutants|map(select(.accepted))|length),rejected:($mutants|map(select(.accepted|not))|length),
@@ -35,5 +35,6 @@ then error("product") else
  checks:["kernel-ref","smoke-serial","arena-serial","arena-default"],timing:false,
  proof:"bench/inversion/Lanes.lean",source:"bench/inversion/source.blood",
  reference:"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/85/Definitional-Inversion-Without-Normalisation",
- verify:["make","-s","-f","bench/inversion/Makefile","verify-inversion"]}
+ verify:(if $profile=="scatter" then ["make","-s","-f","bench/scatter/Makefile","scatter-check"]
+         else ["make","-s","-f","bench/inversion/Makefile","verify-inversion"] end)}
 end end

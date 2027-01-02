@@ -74,9 +74,21 @@ jq -e 'INDEX(.id) as $ix |
        next:["bounded-arena","bounded-speed","bounded-trim","bounded-since"]}' ../index >/dev/null
 measure bounded-arena bounded-speed bounded-trim bounded-since >> ../score
 measure bounded-delta >> ../score
+jq -e 'INDEX(.id) as $ix |
+    $ix["bounded-scatter-wtn"].body as $k |
+    $ix["bounded-scatter-lib"].body as $l |
+    $ix["bounded-slots"].body as $f |
+    $ix["bounded-scatter"].body == {
+       order:$k.order,official:$k.official,submitted:$k.submitted,both_modules_faster:$k.both_modules_faster,
+       fixed_repeats:$f.fixed.repeats,wtn:($k.wtn|{ns,lean_ns,decls,roots,wins,pairs,met}),
+       mathlib:($l.mathlib|{n,ns,instructions,rss}),
+       next:["bounded-scatter-wtn","bounded-scatter-lib","bounded-slots","bounded-stacks"]}' ../index >/dev/null
+measure bounded-scatter-wtn bounded-scatter-lib bounded-slots >> ../score
+measure bounded-scatter >> ../score
 jq -sce --slurpfile pages ../index '
     def saves($n): .[0].calls==$n and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes;
-    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(4))
+    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(4)) and (.[6:8]|saves(3))
     then {unit:"UTF-8",includes_handshake:false,cli:"stdout with LF",mcp:"request and reply with LF",
-        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]},delta:{before:.[4],after:.[5]}}
+        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]},delta:{before:.[4],after:.[5]},
+        scatter:{before:.[6],after:.[7]}}
     else error("wire") end' ../score

@@ -9,7 +9,8 @@ bash "$p/public.sh" | cmp - "$p/public.json"
 jq -sce --rawfile table "$p/peers.tsv" --rawfile history "$p/history.tsv" --rawfile cpu "$p/linux-cpu.tsv" \
     -f bench/nested/arena.jq "$p"/{linux,labels,target,peak,rates}.json > "$tmp/peers"
 jq -sce -f bench/frontier/arena.jq "$tmp/peers" "$p"/{sources,gap,job}.json > "$tmp/arena"
-jq -sce --slurpfile arena "$tmp/arena" '
+jq -sce -f bench/scatter/pages.jq bench/scatter/{summary,hot,report,proof,joint}.json > "$tmp/scatter"
+jq -sce --slurpfile arena "$tmp/arena" --slurpfile scatter "$tmp/scatter" '
     def prefix: sub("^frontier-";"bounded-");
     def metric: {wins,losses,ties,faster,min_omissions:(.remove|length),first:.remove[0],without_largest};
     def cut: {batches,wall_ns:(.wall_ns|metric),instructions:(.instructions|metric)};
@@ -65,7 +66,7 @@ jq -sce --slurpfile arena "$tmp/arena" '
      {id:"bounded-platform",body:($pl|del(.improved_work,.regressed_work))},
      {id:"bounded-build",body:{verify:$s.build,measure:["make","-f","bench/bounded/Makefile","bounded-sample"],
        dist:["make","-f","bench/bounded/Makefile","bounded-dist"],exe:[$e.baseline,$e.candidate],
-       suite:"bench/bounded/BoundedTest.lean",mutations:"bench/bounded/test.json",official_comparison:"bounded-arena"}}] + $peers[1:] |
+       suite:"bench/bounded/BoundedTest.lean",mutations:"bench/bounded/test.json",official_comparison:"bounded-arena"}}] + $scatter[0] + $peers[1:] |
     .[0].body.next=map(.id)[1:] |
     if any(.[];.body|tojson|utf8bytelength>1024) then error("page_limit") else . end' \
     "$p"/{summary,effect,test,library,pairs,trim,bands,bins,platform,public,stream,labels}.json > "$tmp/index"

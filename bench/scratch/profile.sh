@@ -1,5 +1,5 @@
 target_profile=$profile
-case "$target_profile" in congruent|frontier|retention|bounded) with_congruence=yes ;; *) with_congruence=no ;; esac
+case "$target_profile" in congruent|frontier|retention|bounded|scatter) with_congruence=yes ;; *) with_congruence=no ;; esac
 if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness || test "$target_profile" = trail || test "$target_profile" = compose || test "$target_profile" = prefilter || test "$target_profile" = fields || test "$target_profile" = reserve || test "$with_congruence" = yes; then profile=route; fi
 case "$profile" in
     scratch|rows|agent|stream|admission|quotient|redex|fold|pipe|burst|nested|apart|route) ;;
@@ -140,16 +140,22 @@ apply_kernel() {
             pin=$PWD/bench/congruent/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = frontier || test "$target_profile" = retention || test "$target_profile" = bounded; then
+        if test "$target_profile" = frontier || test "$target_profile" = retention || test "$target_profile" = bounded || test "$target_profile" = scatter; then
             verify_hashes bench/frontier/input.sha256
             git apply --directory="$1" -p1 bench/frontier/resume.patch
             pin=$PWD/bench/frontier/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = bounded; then
+        if test "$target_profile" = bounded || test "$target_profile" = scatter; then
             verify_hashes bench/bounded/input.sha256
             git apply --directory="$1" -p1 bench/bounded/probe.patch
             pin=$PWD/bench/bounded/applied.sha256
+            (cd "$1" && verify_hashes "$pin")
+        fi
+        if test "$target_profile" = scatter; then
+            verify_hashes bench/scatter/input.sha256
+            git apply --directory="$1" -p1 bench/scatter/slot.patch
+            pin=$PWD/bench/scatter/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
         if test "$target_profile" = retention; then

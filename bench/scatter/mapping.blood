@@ -1,0 +1,70 @@
+namespace leaner
+
+@inline(always)
+@overflow(wrap)
+fn map_slot(v: simd<u32, 4>, a: u64, mode: u64) -> u64 {
+    let w = std.simd.u32x4.to_array(v)
+    let pair = hc_key(w[1], w[0])
+    let tail = hc_key(w[3], w[2])
+    if mode == 0 { return hc_slot(a ^ hc_id_key(w[1], w[0])) }
+    if mode == 1 { return hc_slot(a ^ ((pair >> 23) | (pair << 41)) ^ ((tail >> 15) | (tail << 49))) }
+    if mode == 2 { return hc_slot(a ^ (pair >> 2)) }
+    if mode == 3 { return hc_slot((a ^ (pair >> 2)) + tail * HC_MUL2) }
+    if mode == 4 { return hc_slot(a ^ (pair >> 2) ^ ((tail >> 2) * HC_MUL2)) }
+    if mode == 5 { return hc_slot(a ^ (tail >> 2) ^ ((pair >> 2) * HC_MUL2)) }
+    if mode == 6 { return hc_slot(a ^ (pair >> 2) ^ tail) }
+    if mode == 7 { return hc_slot(a ^ (pair >> 2) ^ ((tail >> 5) | (tail << 59))) }
+    if mode == 8 { return hc_slot(a ^ tail ^ (pair * HC_MUL2)) }
+    if mode == 9 { return hc_slot((a ^ tail) + pair * HC_MUL2) }
+    if mode == 10 { return hc_slot(a ^ (tail >> 2) ^ (pair * HC_MUL2)) }
+    if mode == 11 { return hc_slot((a ^ (tail >> 2)) + pair * HC_MUL2) }
+    if mode == 12 { return hc_slot((a ^ (tail >> 2)) + (pair >> 2) * HC_MUL2) }
+    if mode == 13 { return hash_wide(v, a) }
+    if mode == 14 { return hc_slot((a ^ tail) + pair * 0x9e3779b97f4a7c15) }
+    hc_slot((a ^ (tail >> 2)) + (pair >> 2) * 0x9e3779b97f4a7c15)
+}
+@overflow(wrap)
+fn reference_slot(v: simd<u32, 4>, a: u64) -> u64 {
+    let w = std.simd.u32x4.to_array(v)
+    hc_slot((a ^ (hc_key(w[3], w[2]) >> 2)) + hc_key(w[1], w[0]) * 0x9e3779b97f4a7c15)
+}
+
+fn slot_audit(mut h: Hc) fails { KernelError } {
+    let seen = Vec.filled<u8>(8192, 0)
+    let base = std.simd.u32x4.from_array([4,8,12,16])
+    let key = 0x38e1c24700100044u64
+    for i in 0u64..8192 {
+        let v = std.simd.u32x4.from_array([4,8,12,i.to_u32()*4])
+        let code = hash_wide(v, key)
+        let at = code & 8191
+        if seen[at] != 0 || code != reference_slot(v, key) || map_slot(v, key, 0) != map_slot(base, key, 0) {
+            fail KernelError.make("FourthLane", "")
+        }
+        seen[at] = 1
+    }
+    let mask = h.many_mask
+    let old = h.many[0]
+    h.many_mask = 0
+    for mode in 0u64..16 {
+        h.trace.mode = mode
+        let root = h.found_many(key, base)
+        h.keep_read(root, 40, 44)
+        for i in 0u64..6 {
+            let w = std.simd.u32x4.to_array(base)
+            let a = key
+            if i < 4 { w[i] += 4 } else if i == 4 { a += 1 } else { a += 4_294_967_296 }
+            let probe = h.found_many(a, std.simd.u32x4.from_array(w))
+            if probe.slot != 0 || probe.val != 0 || probe.ty != 0 { fail KernelError.make("FalseHit", "") }
+            h.keep_type(probe, 48)
+            let miss = h.found_many(key, base)
+            if miss.ty != 0 || miss.val != 0 { fail KernelError.make("Replaced", "") }
+            h.keep_read(root, 40, 0)
+            h.keep_type(root, 44)
+            let hit = h.found_many(key, base)
+            if hit.ty != 44 || hit.val != 40 { fail KernelError.make("LostHit", "") }
+        }
+    }
+    h.many[0] = old
+    h.many_mask = mask
+    h.trace.mode = 0
+}

@@ -1,0 +1,26 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct Mapping {
+    mode: u64,
+    rows: Vec<leaner.ReadCounts>,
+}
+
+@derive(std.Json)
+struct MapStudy {
+    sha256: str,
+    variants: Vec<Mapping>,
+}
+
+pub fn weights(file: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let sha256 = file_key(file)?
+    let env = read_env(file)?
+    let variants: Vec<Mapping> = []
+    for mode in 0u64..16 {
+        let rows = leaner.retention(env, policy(8), [4,4,4,4,4,4,4,4], mode)?
+        variants.push(Mapping { mode, rows: move rows })
+    }
+    if file_key(file)? != sha256 { fail leaner.KernelError.make("InputChanged", "") }
+    std.json.encode(MapStudy { sha256, variants: move variants })
+}
