@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-relay}
-case "$profile" in relay|pivot) ;; *) exit 2 ;; esac
+case "$profile" in relay|pivot|witness) ;; *) exit 2 ;; esac
 out=.build/$profile
 tmp=$(mktemp -d "$out/audit.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
@@ -12,7 +12,9 @@ for file in .build/wtn/{Chain,Budget}.ndjson .build/arena-2027-01-01/good/perf/{
     digest=$(shasum -a 256 "$file" | cut -d' ' -f1)
     "$tool" branches "$file" --serial > "$tmp/report"
     jq -ec --arg profile "$profile" --arg name "$name" --arg digest "$digest" '
-        if ($profile!="pivot" or (.shadow.planned==.shadow.checked and
+        if ($profile!="witness" or (.shadow.reused==.shadow.exact and
+           ($name!="magma-list-pair-n21" or .shadow.reused>190000))) and
+           (($profile!="pivot" and $profile!="witness") or (.shadow.planned==.shadow.checked and
            ($name!="magma-list-deep-n36" or .shadow.planned>800000))) and
            .eager.fallback==0 and .lazy.fallback==0 and .shadow.fallback==0 and
            .shadow.fired==.shadow.compared and .shadow.chains==.shadow.identical and
@@ -28,5 +30,6 @@ jq -sec 'if length==5 and (map(.sha256)|unique|length)==5 then
      fired:map(.shadow.fired)|add,
     compared:map(.shadow.compared)|add,nested:map(.shadow.nested)|add,single:map(.shadow.single)|add,
      paired:map(.shadow.paired)|add,four:map(.shadow.four)|add,split:map(.shadow.split)|add} +
+     (if .[0].shadow|has("reused") then {reused:map(.shadow.reused)|add,exact:map(.shadow.exact)|add} else {} end) +
      (if .[0].shadow|has("planned") then {planned:map(.shadow.planned)|add,checked:map(.shadow.checked)|add} else {} end)
     else error("coverage") end' "$tmp/rows"

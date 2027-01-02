@@ -1,0 +1,103 @@
+include bench/pivot/Makefile
+.DEFAULT_GOAL := witness-build
+WS := bench/witness
+WS_BIN := .build/witness
+WS_BASE := $(PV_BASE) $(WS)/input.sha256 $(WS)/applied.sha256 $(WS)/cases.patch $(WS)/witness.blood $(SG)/build.sh
+WS_AGENT := $(PV_AGENT) $(WS)/graph.patch $(WS)/pages.sha256 $(WS)/pages.blood
+.PHONY: witness-build witness-smoke witness-proof witness-coverage witness-check witness-audit witness-pages witness-dist verify-witness
+witness-build: $(WS_BIN)/arena $(WS_BIN)/lab-trial $(WS_BIN)/blood-lean
+
+$(WS_BIN)/arena: $(filter-out bench/arena/build.sh,$(ROUND_DEPS))
+$(WS_BIN)/shadow: $(AP)/audit.patch $(wildcard $(AP)/audit_*.blood)
+$(WS_BIN)/binders: $(wildcard bench/binders/*.blood)
+$(WS_BIN)/arena $(WS_BIN)/shadow $(WS_BIN)/binders $(WS_BIN)/smoke: $(WS_BASE)
+	@sh $(SG)/build.sh $(@F) witness >&2
+
+$(WS_BIN)/measure: $(RX_BENCH) $(WS)/controls.sha256 $(SG)/build.sh
+	@sh $(SG)/build.sh measure witness >&2
+
+$(WS_BIN)/lab-trial: $(WS_BASE) $(RD)/Golden.ndjson.gz $(AP)/lab.sh
+	@sh $(AP)/lab.sh witness >&2
+
+$(WS_BIN)/blood-lean: $(WS_BASE) $(WS_AGENT)
+	@sh agent/build.sh blood-lean witness >&2
+
+witness-smoke: $(WS_BIN)/smoke $(RD)/Golden.ndjson.gz $(WS)/golden.json
+	@set -eu; tmp=$$(mktemp -d $(WS_BIN)/gold.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	gzip -dc $(RD)/Golden.ndjson.gz > "$$tmp/input"; \
+	printf '%s  %s\n' 48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11 "$$tmp/input" | shasum -a 256 -c -s; \
+	$(WS_BIN)/smoke branches "$$tmp/input" --serial > "$$tmp/result"; cmp "$$tmp/result" $(WS)/golden.json
+	@bash $(AP)/controls.sh smoke witness
+	@bash $(RT)/test.sh smoke witness | cmp - $(RT)/test.json
+	@bash $(RL)/test.sh smoke witness | cmp - $(RL)/test.json
+	@bash $(PV)/test.sh smoke witness | cmp - $(PV)/test.json
+	@bash $(WS)/test.sh smoke | cmp - $(WS)/test.json
+	@bash $(PV)/equality.sh smoke witness | cmp - $(PV)/equality.json
+
+witness-proof: pivot-proof
+	@lean -DwarningAsError=true $(WS)/Witness.lean
+
+witness-audit: $(WS_BIN)/lab-trial .build/arena-2027-01-01/sha256
+	@bash $(RL)/audit.sh witness | cmp - $(WS)/audit.json
+
+witness-coverage: $(WS_BIN)/lab-trial $(REF) $(BIN) corpus-checks
+	@set -eu; tmp=$$(mktemp -d $(WS_BIN)/coverage.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(WS_BIN)/lab-trial smoke > "$$tmp/smoke"; jq -e '.smoke=="ok"' "$$tmp/smoke" >/dev/null; \
+	$(WS_BIN)/lab-trial memo > "$$tmp/memo"; cmp "$$tmp/memo" agent/memo.json; \
+	$(WS_BIN)/lab-trial schedule all > "$$tmp/schedule"; cmp "$$tmp/schedule" bench/scheduling.json; \
+	$(WS_BIN)/lab-trial semantics all > "$$tmp/semantics"; cmp "$$tmp/semantics" bench/semantics.json
+
+witness-check: witness-build witness-proof witness-audit $(WS_BIN)/smoke $(WS_BIN)/shadow $(WS_BIN)/binders $(BIN) $(LAB) $(EXPORT) $(REF)
+	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
+	@bash bench/lens/wire.sh $(WS_BIN)/blood-lean | cmp - bench/lens/wire.json
+	@bash $(RT)/test.sh full witness | cmp - $(RT)/test.json
+	@bash $(RL)/test.sh full witness | cmp - $(RL)/test.json
+	@bash $(PV)/test.sh full witness | cmp - $(PV)/test.json
+	@bash $(WS)/test.sh full | cmp - $(WS)/test.json
+	@bash $(PV)/equality.sh full witness | cmp - $(PV)/equality.json
+	@bash $(AP)/audit.sh witness | cmp - $(AP)/audit.json
+	@bash $(AP)/controls.sh full witness | cmp - $(WS)/controls.json
+	@bash $(RX)/pipe.sh witness
+	@bash $(BU)/boundary.sh witness
+	@bash $(BU)/transport.sh witness | cmp - $(WS)/transport.json
+	@sh $(SG)/check.sh witness
+
+witness-pages: $(WS_BIN)/blood-lean $(WS_BIN)/measure $(RB)/compare
+	@bash $(PIPE)/verify-pages.sh witness | cmp - $(WS)/wire.json
+
+verify-witness: witness-proof witness-smoke witness-pages
+	@bash $(RT)/verify.sh verify witness
+	@sh $(FD)/verify-mathlib.sh witness
+	@bash $(RL)/library.sh witness | cmp - $(WS)/library.json
+	@cd $(WS) && shasum -a 256 -c -s sha256
+
+witness-dist: $(WS_BIN)/arena verify-witness
+	@sh $(RT)/dist.sh witness
+
+.PHONY: witness-ci witness-kernel witness-mathlib witness-stream
+witness-ci: $(PV_BIN)/arena $(WS_BIN)/arena $(WS_BIN)/measure $(EXPORT) .build/arena-2027-01-01/sha256
+	@set -eu; tmp=$$(mktemp -d $(WS_BIN)/run.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
+	for key in perf/grind-ring-5 perf/unit-like-eta-fail; do sh bench/arena/replay-input.sh "$$key" "$$tmp" >&2; done; \
+	$(WS_BIN)/measure run ci "$$tmp"
+
+witness-kernel: $(SB)/lab-trial $(PV_BIN)/lab-trial $(WS_BIN)/lab-trial $(WS_BIN)/measure $(REF)
+	@$(WS_BIN)/measure kernel
+
+witness-mathlib: $(RB)/compare $(PV_BIN)/arena $(WS_BIN)/arena
+	@if ! test -f .build/arena-library/good/mathlib.ndjson.zst; then sh bench/arena/library.sh --prepare mathlib >&2; fi
+	@$(RB)/compare mathlib-trial witness
+
+witness-stream: $(WS_BIN)/arena replay-inputs
+	@bash $(RX)/stream.sh witness
+
+.PHONY: witness-weights witness-trace
+$(WS_BIN)/weights: $(WS_BASE) $(RL)/weigh.blood $(RL)/weigh_main.blood $(RL)/weights.blood $(RL)/weights.patch $(RL)/weights.sh
+	@bash $(RL)/weights.sh --build witness
+
+witness-weights: $(WS_BIN)/weights
+	@bash $(RL)/weights.sh "" witness | cmp - $(WS)/weights.json
+	@cat $(WS)/weights.json
+
+witness-trace: $(WS_BIN)/lab-trial
+	@bash $(RL)/trace.sh witness

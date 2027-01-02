@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/pivot
+profile=${2:-pivot}
+case "$profile" in pivot|witness) ;; *) exit 2 ;; esac
+out=.build/$profile
 mode=${1:-full}
 tmp=$(mktemp -d "$out/equality.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT

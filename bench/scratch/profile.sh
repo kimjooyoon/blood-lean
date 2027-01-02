@@ -1,5 +1,5 @@
 target_profile=$profile
-if test "$target_profile" = relay || test "$target_profile" = pivot; then profile=route; fi
+if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness; then profile=route; fi
 case "$profile" in
     scratch|rows|agent|stream|admission|quotient|redex|fold|pipe|burst|nested|apart|route) ;;
     *) exit 2 ;;
@@ -90,18 +90,25 @@ apply_kernel() {
             pin=$PWD/bench/route/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = relay || test "$target_profile" = pivot; then
+        if test "$target_profile" = relay || test "$target_profile" = pivot || test "$target_profile" = witness; then
             verify_hashes bench/relay/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/relay/cases.patch
             cp bench/relay/relay.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/relay/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
-        if test "$target_profile" = pivot; then
+        if test "$target_profile" = pivot || test "$target_profile" = witness; then
             verify_hashes bench/pivot/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/pivot/cases.patch
             cp bench/pivot/pivot.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/pivot/applied.sha256
+            (cd "$1" && verify_hashes "$pin")
+        fi
+        if test "$target_profile" = witness; then
+            verify_hashes bench/witness/input.sha256
+            git apply --unidiff-zero --directory="$1" -p1 bench/witness/cases.patch
+            cp bench/witness/witness.blood "$1/vendor/leaner/src/"
+            pin=$PWD/bench/witness/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
     fi

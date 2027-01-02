@@ -1,0 +1,78 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -448,2 +448,3 @@
+     branches: BranchMeter = BranchMeter {},
++    evidence: Vec<u64>,
+     ls: LevelStore,
+@@ -869,2 +870,3 @@
+         es: ExprStore.new(env),
++        evidence: [],
+         submemo: Vec.filled<AtomEnt>(MEMO_SLOTS, AtomEnt { key: 0, val: 0, q: 0 }),
+@@ -928,2 +930,5 @@
+     h.branches.plan.expr = HC_NO
++    h.branches.witness.expr = HC_NO
++    h.branches.testing = false
++    h.evidence.clear()
+     h.branches.dropped += h.nodes.len()
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,2 +3,6 @@
+ struct BranchMeter {
++    witness: FieldWitness = FieldWitness {},
++    testing: bool = false,
++    reused: u64 = 0,
++    exact: u64 = 0,
+     plan: ArmPlan = ArmPlan {},
+@@ -75,2 +79,10 @@
+     let arg = h.eval(env, args[at], fr)?
++    let hit = HC_NO
++    if h.branches.witness.expr == e {
++        hit = h.witness_arm(env,fr,args,n,arg,follow)?
++        if hit != HC_NO {
++            if !h.branches.audit { return hit }
++            h.branches.reused += 1
++        }
++    }
+     let major = h.whnf(env, arg)?
+@@ -98,3 +110,3 @@
+         if ihs != 0 || extra != 0 || nf == 0 || mn.tag != V_APP { return HC_NO }
+-        out = h.field_case(env,fr,args,n,body,mn,params,shift,follow)?
++        out = h.field_case(env,fr,args,n,body,mn,params,shift,follow,e,arg)?
+         if out == HC_NO { return HC_NO }
+@@ -132,2 +144,3 @@
+     if h.branches.audit {
++        if hit != HC_NO && hit == out { h.branches.exact += 1 }
+         if fast != HC_NO && fast == out { h.branches.checked += 1 }
+@@ -180,2 +193,4 @@
+ pub struct BranchChecks {
++    reused: u64 = 0,
++    exact: u64 = 0,
+     planned: u64 = 0,
+@@ -231,2 +246,5 @@
+         total = after
++        if engine.hc[0].branches.reused != engine.hc[0].branches.exact {
++            fail KernelError.make("WitnessMismatch", env.name_to_str(env.decls[i].name))
++        }
+         if engine.hc[0].branches.planned != engine.hc[0].branches.checked {
+@@ -242,3 +260,4 @@
+     report.fallback = engine.hc[0].gave_up
+-    let checks = BranchChecks { planned: engine.hc[0].branches.planned, checked: engine.hc[0].branches.checked,
++    let checks = BranchChecks { reused: engine.hc[0].branches.reused, exact: engine.hc[0].branches.exact,
++                                planned: engine.hc[0].branches.planned, checked: engine.hc[0].branches.checked,
+                                 forwarded: engine.hc[0].branches.forwarded, chains: engine.hc[0].branches.chains,
+--- a/vendor/leaner/src/fields.blood
++++ b/vendor/leaner/src/fields.blood
+@@ -4,3 +4,3 @@
+ fn Hc.field_case(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, body: u32, mn: VNode,
+-                 params: u32, shift: u64, follow: bool) -> u32 fails { HcStop } {
++                 params: u32, shift: u64, follow: bool, e: u32, arg: u32) -> u32 fails { HcStop } {
+     let term = env.base_exprs[expr_index(body.to_u64())]
+@@ -34,3 +34,7 @@
+     let field = h.args[source + shift - term.arg.to_u64()]
+-    h.apply_arm(env,fr,args,n,0,lam.c,mn,params,shift+1,0,1,field,follow)?
++    let out = h.apply_arm(env,fr,args,n,0,lam.c,mn,params,shift+1,0,1,field,follow)?
++    if out != HC_NO && shift == 2 && term.arg == 1 && p == 2 && node.tag == V_CONST && !h.branches.testing {
++        h.learn_field(env,e,fr,arg,lam.c)?
++    }
++    out
+ }

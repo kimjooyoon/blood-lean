@@ -42,6 +42,12 @@ on:
       - 'bench/pivot/test.sh'
       - 'bench/pivot/equality.sh'
       - 'bench/pivot/CastProbe.ndjson.gz'
+      - 'bench/witness/*.blood'
+      - 'bench/witness/*.sha256'
+      - 'bench/witness/cases.patch'
+      - 'bench/witness/Makefile'
+      - 'bench/witness/WitnessTest.ndjson.gz'
+      - 'bench/witness/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -86,6 +92,12 @@ on:
       - 'bench/pivot/test.sh'
       - 'bench/pivot/equality.sh'
       - 'bench/pivot/CastProbe.ndjson.gz'
+      - 'bench/witness/*.blood'
+      - 'bench/witness/*.sha256'
+      - 'bench/witness/cases.patch'
+      - 'bench/witness/Makefile'
+      - 'bench/witness/WitnessTest.ndjson.gz'
+      - 'bench/witness/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -104,4 +116,4 @@ jobs:
           persist-credentials: false
       - run: bash bench/lens/verify.sh
       - run: make smoke
-      - run: make -s -f bench/pivot/Makefile fold-smoke pipe-smoke burst-smoke pivot-smoke
+      - run: make -s -f bench/witness/Makefile fold-smoke pipe-smoke burst-smoke witness-smoke

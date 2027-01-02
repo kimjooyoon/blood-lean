@@ -6,6 +6,7 @@ case "${1:-fold}" in
     fold) left=redex; right=fold; set -- ;;
     route) left=apart; right=route; set -- route ;;
     pivot) left=relay; right=pivot; set -- pivot ;;
+    witness) left=pivot; right=witness; set -- witness ;;
     relay) left=route; right=relay; set -- relay ;;
     *) exit 2 ;;
 esac

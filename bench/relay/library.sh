@@ -5,6 +5,7 @@ profile=${1:-relay}
 case "$profile" in
     relay) parent=route ;;
     pivot) parent=relay ;;
+    witness) parent=pivot ;;
     *) exit 2 ;;
 esac
 src=bench/$profile

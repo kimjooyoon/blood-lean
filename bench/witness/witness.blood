@@ -1,0 +1,90 @@
+namespace leaner
+
+struct FieldWitness {
+    expr: u32 = HC_NO,
+    visible: u32 = 0,
+    levels: u32 = 0,
+    sample: u32 = 0,
+    rhs: u32 = 0,
+    ind: u32 = 0,
+}
+
+@inline(never)
+fn Hc.learn_field(mut h: Hc, env: Env, e: u32, fr: u64, arg: u32, rhs: u32) fails { HcStop } {
+    let a = env.base_exprs[expr_index(rhs.to_u64())]
+    if a.tag != EXPR_APP || a.arg != 1 { return }
+    let k = env.base_exprs[expr_index(a.a.to_u64())]
+    if k.tag != EXPR_BVAR || k.a < 3 { return }
+    let call = h.nodes[node_index(arg.to_u64())]
+    if call.tag != V_APP || call.c < 2 || call.c > 15 || call.wh == 0 { return }
+    let head = h.nodes[node_index(call.a.to_u64())]
+    if head.tag != V_CONST { return }
+    let end = (call.b+call.c).to_u64()
+    let x = h.nodes[node_index(h.args[end-2].to_u64())]
+    let y = h.nodes[node_index(h.args[end-1].to_u64())]
+    if x.tag != V_APP || y.tag != V_APP || x.a != y.a || h.top(arg) != 0 { return }
+    let g = h.ctor_fn(env,h.node_decl(head)?)?
+    if g < 2 { return }
+    let c = h.ctor_fns[(g-2).to_u64()]
+    if c.k != call.c || c.nf != 2 || c.lets != 0 { return }
+    h.branches.witness = FieldWitness { expr: e, visible: h.visible, levels: fr_lv(fr), sample: arg, rhs, ind: c.ind }
+}
+
+@inline(never)
+fn Hc.witness_arm(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, arg: u32, follow: bool) -> u32 fails { HcStop } {
+    let p = h.branches.witness
+    if h.visible != p.visible || fr_lv(fr) != p.levels || h.branches.testing { return HC_NO }
+    let call = h.nodes[node_index(arg.to_u64())]
+    let z = h.nodes[node_index(p.sample.to_u64())]
+    if call.tag != V_APP || call.wh != 0 || call.c != z.c || call.a != z.a { return HC_NO }
+    let x = call.b.to_u64()
+    let y = z.b.to_u64()
+    let at = call.c.to_u64()-2
+    for i in 0..at {
+        if h.args[x+i] != h.args[y+i] { return HC_NO }
+    }
+    if !h.certificate(env,h.args[x+at],h.args[y+at])? ||
+       !h.certificate(env,h.args[x+at+1],h.args[y+at+1])? { return HC_NO }
+    let field = h.direct_field(env,arg,p.ind,1)?
+    if field == HC_NO { return HC_NO }
+    h.apply_arm(env,fr,args,n,0,p.rhs,h.nodes[node_index(z.wh.to_u64())],0,3,0,1,field,follow)?
+}
+
+@inline(always)
+fn Hc.certificate(mut h: Hc, env: Env, a: u32, b: u32) -> bool fails { HcStop } {
+    if a == b { return true }
+    let key = hc_key(a,b)
+    let i = hc_slot(key) & 2047
+    if h.evidence.len() != 0 && (h.evidence[i] == key || h.evidence[i+1] == key) { return true }
+    if !h.check_witness(env,a,b)? { return false }
+    if h.evidence.len() == 0 { h.evidence = Vec.filled<u64>(2049,0) }
+    h.evidence[if h.evidence[i] == 0 { i } else { i+1 }] = key
+    true
+}
+
+@inline(never)
+fn Hc.check_witness(mut h: Hc, env: Env, a: u32, b: u32) -> bool fails { HcStop } {
+    let ca = h.nodes[node_index(a.to_u64())]
+    let cb = h.nodes[node_index(b.to_u64())]
+    if ca.tag != V_APP || cb.tag != V_APP || ca.a != cb.a || ca.c != cb.c ||
+        h.tag(ca.a) != V_CONST || h.top(a) != 0 || h.top(b) != 0 { return false }
+    h.branches.testing = true
+    defer { h.branches.testing = false }
+    let u = h.whnf(env,a)?
+    let v = h.whnf(env,b)?
+    if u == v { return true }
+    let x = h.nodes[node_index(u.to_u64())]
+    let y = h.nodes[node_index(v.to_u64())]
+    if x.tag != V_APP || y.tag != V_APP || x.c != 3 || y.c != 3 || x.a != y.a ||
+        h.args[x.b.to_u64()] != h.args[y.b.to_u64()] || h.proof_mask(env,x.a)? != 4 { return false }
+    let ctor = h.nodes[node_index(x.a.to_u64())]
+    if ctor.tag != V_CONST { return false }
+    let d = env.decls[h.node_decl(ctor)?.to_u64()]
+    if d.kind != DECL_CTOR { return false }
+    let c = env.ctor_infos[d.aux_idx.to_u64()]
+    if c.num_params != 1 || c.num_fields != 2 { return false }
+    let j = h.whnf(env,h.args[(x.b+1).to_u64()])?
+    let k = h.whnf(env,h.args[(y.b+1).to_u64()])?
+    if j != k || h.tag(j) != V_NAT { return false }
+    h.eq_proof(env,h.args[(x.b+2).to_u64()],h.args[(y.b+2).to_u64()])? == 1
+}
