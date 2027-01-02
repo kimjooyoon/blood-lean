@@ -324,14 +324,17 @@
         "pipe",
         "pipe-smoke",
         "pipe-check",
-        "pipe-replay"
+        "pipe-replay",
+        "pipe-pages"
       ],
       "binaries": [
         ".build/pipe/arena",
         ".build/pipe/blood-lean"
       ],
       "cli": [
-        ".build/pipe/blood-lean"
+        ".build/pipe/blood-lean",
+        "graph",
+        "fold"
       ],
       "mcp": [
         ".build/pipe/blood-lean",
@@ -339,7 +342,15 @@
       ],
       "result": "../pipe/results.json",
       "probe": "../pipe/prefilled.sh",
-      "anonymous_pipe": "/dev/stdin"
+      "anonymous_pipe": "/dev/stdin",
+      "pages": {
+        "entry": "fold",
+        "query": "fold-speed",
+        "source": "../pipe/pages.sh",
+        "snapshot": "../pipe/pages.blood",
+        "scope": "embedded",
+        "cost": "../pipe/wire.json"
+      }
     }
   }
 }

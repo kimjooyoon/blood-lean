@@ -749,8 +749,20 @@
         "fold-stream",
         "verify-fold-linux",
         "fold-smoke",
-        "pipe-smoke"
-      ]
+        "pipe-smoke",
+        "pipe-pages"
+      ],
+      "cli": [
+        ".build/pipe/blood-lean",
+        "graph",
+        "fold"
+      ],
+      "mcp": {
+        "name": "graph",
+        "arguments": {
+          "node": "fold"
+        }
+      }
     }
   }
 }

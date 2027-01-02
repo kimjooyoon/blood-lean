@@ -1,0 +1,7 @@
+--- a/src/graph.blood
++++ b/src/graph.blood
+@@ -3,0 +4 @@ priv fn node(key: str) -> str {
++    if key == "fold" || key.starts_with("fold-") { return fold_node(key) }
+@@ -5 +6 @@ priv fn node(key: str) -> str {
+-        "root" => r#"{"v":1,"entry":"graph","edges":{"goal":["target","semantics"],"check":["arith","plan","emit"],"release":["verify","pack","replay","deps","compare","defeq","transfers"],"agent":["mcp","status","limits","agent-bench"],"build":["tools","tests","wtn","bench","kernel-bench","distribution"],"basis":["implementation","code","research","license"]}}"#,
++        "root" => r#"{"v":1,"entry":"graph","edges":{"goal":["target","semantics"],"check":["arith","plan","emit"],"release":["verify","pack","replay","deps","compare","defeq","transfers"],"agent":["mcp","status","limits","agent-bench","fold"],"build":["tools","tests","wtn","bench","kernel-bench","distribution"],"basis":["implementation","code","research","license"]}}"#,

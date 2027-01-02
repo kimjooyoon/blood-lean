@@ -14,6 +14,11 @@ if test "$1" != counts; then
     verify_hashes agent/wire.sha256
     patch -s -f -F0 -d "$stage" -p1 <agent/wire.patch
     cp agent/transfers.blood "$stage/src/"
+    if test "$profile" = pipe; then
+        verify_hashes bench/pipe/pages.sha256
+        git apply --unidiff-zero --directory="$stage" -p1 bench/pipe/graph.patch
+        cp bench/pipe/pages.blood "$stage/src/"
+    fi
 fi
 case "$1" in
     blood-lean) entry=blood_lean.main ;;

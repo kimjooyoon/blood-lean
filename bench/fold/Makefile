@@ -110,7 +110,7 @@ fold-mathlib: $(RB)/compare $(RX_BIN)/arena $(FD_BIN)/arena
 
 pipe: $(PIPE_BIN)/arena $(PIPE_BIN)/blood-lean
 
-$(PIPE_BIN)/blood-lean: $(PIPE_BASE) $(AG_DEPS)
+$(PIPE_BIN)/blood-lean: $(PIPE_BASE) $(AG_DEPS) $(PIPE)/graph.patch $(PIPE)/pages.blood $(PIPE)/pages.sha256
 	@sh agent/build.sh blood-lean pipe >&2
 
 $(PIPE_BIN)/arena: $(PIPE_BASE) $(filter-out bench/arena/build.sh,$(ROUND_DEPS)) $(SG)/build.sh
@@ -126,13 +126,17 @@ pipe-smoke: $(PIPE_BIN)/descriptor
 $(PIPE_BIN)/binders: $(PIPE_BASE) $(wildcard bench/binders/*.blood) $(SG)/build.sh
 	@sh $(SG)/build.sh binders pipe >&2
 
-pipe-check: pipe pipe-smoke $(BIN) $(LAB) $(PIPE_BIN)/binders .build/arena-2027-01-01/sha256
+pipe-check: pipe pipe-smoke pipe-pages $(BIN) $(LAB) $(PIPE_BIN)/binders .build/arena-2027-01-01/sha256
 	@bash $(RX)/pipe.sh pipe
 	@sh agent/test.sh pipe
 	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
 	@sh $(SG)/check.sh pipe
 
-.PHONY: pipe-replay
+.PHONY: pipe-pages pipe-replay
+pipe-pages: $(PIPE_BIN)/blood-lean $(FD_BIN)/measure $(RB)/compare
+	@set -eu; tmp=$$(mktemp $(PIPE_BIN)/wire.XXXXXXXX); trap 'rm "$$tmp"' EXIT; \
+	bash $(PIPE)/verify-pages.sh > "$$tmp"; cmp "$$tmp" $(PIPE)/wire.json; cat "$$tmp"
+
 pipe-replay: pipe pipe-smoke $(BIN) $(LAB) $(PIPE_BIN)/binders .build/arena-2027-01-01/sha256 replay-inputs
 	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
 	@bash $(PIPE)/check.sh
