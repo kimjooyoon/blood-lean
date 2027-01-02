@@ -1,0 +1,53 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct MaskAudit {
+    constructors: u64 = 0,
+    comparisons: u64 = 0,
+    masked: Vec<u64> = [],
+    payload_bits: u64 = 63,
+    marker_reads: u64 = 0,
+}
+
+pub fn weights(env: Env, move cfg: CheckConfig) -> MaskAudit
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    if cfg.num_threads != 1 || env.bare_apps || !env.regions.list.is_empty() || hc2_there(true) {
+        fail KernelError.make("MaskMode", "")
+    }
+    let _ = validate_env(env, cfg, true)?
+    let engine = InOrder.new(env, cfg)?
+    defer { engine.hc[0].second.give_back() }
+    for i in 0..env.decls.len() {
+        if engine.run(env,i,i+1,cfg)? != i+1 { fail KernelError.make("MaskOrder","") }
+    }
+    let out = MaskAudit {}
+    for row in 0u64..4 {
+        let target = "InversionTest.Row${row}.mk"
+        for i in 0..env.decls.len() {
+            let name = env.decls[i].name
+            if env.name_to_str(name)!=target { continue }
+            if engine.hc[0].proof_args[i]!=0 { fail KernelError.make("MaskWarm",target) }
+            let head = engine.hc[0].mk_const(env,name,0)
+            let total = 0u64
+            for pass in 0u64..2 {
+                let mask = try { engine.hc[0].proof_mask(env,head)? } catch {
+                    HcStop { .. } => { fail KernelError.make("MaskHead",target) },
+                }
+                if mask>>63 != 0 || engine.hc[0].proof_args[i]!=(mask | 0x8000000000000000) {
+                    fail KernelError.make("MaskFlag",target)
+                }
+                out.marker_reads += 1
+                for bit in 0u64..63 {
+                    let skip = ((mask>>bit)&1)==1
+                    if skip!=((bit+row)%4>=2) { fail KernelError.make("MaskDomain",target) }
+                    if skip && pass==0 { total += 1 }
+                    out.comparisons += 1
+                }
+            }
+            out.masked.push(total)
+            out.constructors += 1
+        }
+    }
+    if out.constructors!=4 { fail KernelError.make("MaskCoverage","") }
+    move out
+}

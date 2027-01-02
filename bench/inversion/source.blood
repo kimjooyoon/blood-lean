@@ -1,0 +1,72 @@
+namespace blood_lean.inversion
+
+priv fn domain(k: u64) -> str {
+    match k {
+        0 => "Nat",
+        1 => "Prop",
+        2 => "Mark",
+        _ => "(Nat → Mark)",
+    }
+}
+
+priv fn argument(k: u64, changed: bool) -> str {
+    let n = if changed { "1" } else { "0" }
+    match k {
+        0 => n.clone(),
+        1 => if changed { "False" } else { "True" },
+        2 => "(Mark.mk $n)",
+        _ => "(fun _ => Mark.mk $n)",
+    }
+}
+
+priv fn generate(mode: str) -> str {
+    let slots: Vec<u64> = [0,1,6,7,8,15,16,55,56,61,62,63,64]
+    let out = ""
+    if mode=="lean" {
+        out.push("namespace InversionTest\nset_option maxRecDepth 4096\ninductive Mark : Prop where\n  | mk (n : Nat)\n")
+    }
+    if mode=="cases" { out.push("original original 0\n") }
+    for row in 0u64..4 {
+        let head = "Row$row"
+        let seed = "r${row}base"
+        if mode=="lean" {
+            out.push("inductive $head where\n  | mk : ")
+            for i in 0u64..65 { out.push(domain((i+row)%4)); out.push(" → ") }
+            out.push("$head\n")
+        }
+        for j in 0..slots.len()+1 {
+            let pos = if j==0 { 65 } else { slots[j-1] }
+            let name = if j==0 { seed.clone() } else { "r${row}slot$pos" }
+            if mode=="roots" { out.push("InversionTest.$name\n"); continue }
+            if mode=="cases" {
+                if j!=0 {
+                    let reject: u64 = if (pos+row)%4<2 { 1 } else { 0 }
+                    out.push("$seed $name $reject\n")
+                }
+                continue
+            }
+            let term = "${head}.mk"
+            for i in 0u64..65 {
+                term.push(" ")
+                term.push(argument((i+row)%4,i==pos))
+            }
+            out.push("theorem $name : $term = $term := Eq.refl ($term)\n")
+        }
+    }
+    if mode=="lean" { out.push("end InversionTest\n") }
+    move out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len()!=1 || (args[0]!="lean" && args[0]!="cases" && args[0]!="roots") { return 2 }
+        try {
+            std.sys.Stdio.write_out(generate(args[0]))?
+            return 0
+        } catch {
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("io"),
+        }
+    }
+    1
+}
