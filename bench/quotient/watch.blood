@@ -1,0 +1,24 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct SlotRun {
+    module: str,
+    export_sha256: str,
+    roots: u64,
+    decls: u64,
+    work: leaner.SlotWork,
+}
+
+pub fn watch_cli(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    ensure(args.len()==1,"locality_arguments")?
+    let key = args[0]
+    let (file,n,digest) = plan_input(key)?
+    let snap = open_snapshot(file)?
+    let _ = plan_roots(snap,key,n)?
+    let work = leaner.slot_work(snap.env,policy(8))?
+    ensure(file_key(file)?==digest,"locality_changed")?
+    return std.json.encode(SlotRun { module:key.clone(),export_sha256:digest.clone(),roots:n,
+        decls:snap.count,work })
+}

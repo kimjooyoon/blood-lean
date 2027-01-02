@@ -1,0 +1,65 @@
+namespace leaner
+
+fn probe_spine(mut h: Hc, i: u64) -> u32 {
+    let x = 0xffffffff00000000u64
+    if i < 384 {
+        let words: [u32; 16] = [4; 16]
+        words[7] = (i + 1).to_u32() * 4
+        return h.small_spine(4,words,8,x)
+    }
+    let start = h.vlen
+    for j in 0..17u64 { h.push_arg(if j == 16 { i.to_u32() * 4 } else { 4 }) }
+    let id = h.finish_spine(4,start,17,x)
+    h.vlen = start
+    id
+}
+
+fn probe_table(h: Hc) -> bool {
+    let mask = h.tab.len() - 1
+    let used = 0u64
+    if h.hashes.len() != node_limit(h.tab.len()) + 1 { return false }
+    for i in 0..h.tab.len() {
+        let entry = h.tab[i]
+        if entry == 0 { continue }
+        let place = node_index(hc_unbox(entry,mask))
+        if place == 0 || place >= h.nodes.len() { return false }
+        let hash = h.hashes[place].to_u64()
+        if hc_pack(hash,place,mask) != entry || !hc_match(entry,hash << 32,mask) { return false }
+        let slot = hash & mask
+        while slot != i {
+            if h.tab[slot] == 0 { return false }
+            slot = (slot + 1) & mask
+        }
+        used += 1
+    }
+    used + 1 == h.nodes.len()
+}
+
+pub fn audit_quotient() -> u64 fails { KernelError } {
+    let h = Hc.with_sizes(Env.new(),HcSizes {
+        reads:1024, nodes:256, slots:512, atoms:256, opened:256, uses:512, fields:512,
+        tab:512, ltab:512, evals:512, keep:1024, decls:0, least:0 })
+    let count = 0u64
+    for pass in 0..2u64 {
+        let first = h.nodes.len()
+        for i in 0..768u64 {
+            let j = if pass == 0 { i } else { 767 - i }
+            if node_index(probe_spine(mut h,j).to_u64()) != first + i {
+                fail KernelError.make("Merged", "$i")
+            }
+        }
+        if h.tab.len() != 2048 || h.tab[0] == 0 || h.tab[2047] == 0 || !probe_table(h) {
+            fail KernelError.make("Wrap", "$pass")
+        }
+        for i in 0..768u64 {
+            let j = if pass == 0 { 767 - i } else { i }
+            if node_index(probe_spine(mut h,j).to_u64()) != first + 767 - i {
+                fail KernelError.make("Lost", "$i")
+            }
+            count += 1
+        }
+        h.clear()
+        if h.nodes.len() != first || !probe_table(h) { fail KernelError.make("Clear", "$pass") }
+    }
+    count
+}

@@ -1,0 +1,90 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -443 +443,2 @@
+-    tab: Vec<u64>, // hash << 32 | id
++    tab: Vec<u32>,
++    hashes: Vec<u32>,
+@@ -820 +821,2 @@
+-        tab: flat_zero_u64(z.tab),
++        tab: flat_zero_u32(z.tab),
++        hashes: flat_zero_u32(node_limit(z.tab) + 1),
+@@ -925 +927,3 @@
+-    hc_fill0(mut h.tab)
++    let cap = h.tab.len()
++    h.tab = []
++    h.tab = flat_zero_u32(cap)
+@@ -1257,0 +1262,34 @@
++}
++
++@inline(always)
++fn hc_pack(hash: u64, place: u64, mask: u64) -> u32 {
++    ((hash & ~mask) | place).to_u32()
++}
++
++@inline(always)
++fn hc_match(ent: u32, x: u64, mask: u64) -> bool {
++    (ent.to_u64() ^ (x >> 32)) <= mask
++}
++
++@inline(always)
++fn hc_unbox(ent: u32, mask: u64) -> u64 {
++    small_id(ent.to_u64() & mask)
++}
++
++@inline(never)
++@overflow(wrap)
++fn Hc.grow_interner(mut h: Hc) {
++    let cap = h.tab.len() * 2
++    let mask = cap - 1
++    h.tab = []
++    h.tab = flat_zero_u32(cap)
++    let n = h.nodes.len()
++    let hashes = flat_zero_u32(node_limit(cap) + 1)
++    for i in 1..n {
++        let hash = h.hashes[i].to_u64()
++        let slot = hash & mask
++        while h.tab[slot] != 0 { slot = (slot + 1) & mask }
++        h.tab[slot] = hc_pack(hash, i, mask)
++        hashes[i] = hash.to_u32()
++    }
++    h.hashes = move hashes
+@@ -1263,2 +1301,5 @@
+-    let id = small_id(h.nodes.len())
+-    h.tab[in_table(slot, h.tab.len())] = hash | id
++    let place = h.nodes.len()
++    let id = small_id(place)
++    let mask = hc_mask(h.tab.len())
++    h.hashes[place] = (hash >> 32).to_u32()
++    h.tab[in_table(slot, h.tab.len())] = hc_pack(hash >> 32, place, mask)
+@@ -1277 +1318 @@
+-    if h.nodes.len() > node_limit(h.tab.len()) { h.tab = hc_grow(h.tab) }
++    if h.nodes.len() > node_limit(h.tab.len()) { h.grow_interner() }
+@@ -1318,2 +1359,2 @@
+-        if (ent ^ x) <= 4_294_967_295 {
+-            let id = ent & 4_294_967_295
++        if hc_match(ent, x, mask) {
++            let id = hc_unbox(ent, mask)
+@@ -1423,0 +1465 @@
++    let mask = hc_mask(size)
+@@ -1427,2 +1469,2 @@
+-        if (ent ^ x) <= 4_294_967_295 {
+-            let id = ent & 4_294_967_295
++        if hc_match(ent, x, mask) {
++            let id = hc_unbox(ent, mask)
+@@ -1472,2 +1514,2 @@
+-        if (ent ^ x) <= 4_294_967_295 {
+-            let id = ent & 4_294_967_295
++        if hc_match(ent, x, mask) {
++            let id = hc_unbox(ent, mask)
+--- a/vendor/leaner/src/pages.blood
++++ b/vendor/leaner/src/pages.blood
+@@ -180 +180 @@
+-    huge_range(mut left, Pages.at_u64(h.tab.view_of(), b""), h.tab.len() * 8)
++    huge_range(mut left, Pages.at_u32(h.tab.view_of(), b""), h.tab.len() * 4)
+--- a/vendor/leaner/src/retained.blood
++++ b/vendor/leaner/src/retained.blood
+@@ -100,2 +100,2 @@
+-        if (ent ^ x) <= 4_294_967_295 {
+-            let id = ent & 4_294_967_295
++        if hc_match(ent, x, mask) {
++            let id = hc_unbox(ent, mask)

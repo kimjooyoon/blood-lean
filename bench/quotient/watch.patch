@@ -1,0 +1,31 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -437,0 +438 @@
++    work: SlotWork = SlotWork {},
+@@ -1286,0 +1288,2 @@
++    h.work.growths += 1
++    h.work.moved += n - 1
+@@ -1301,0 +1305 @@
++    h.work.nodes += 1
+@@ -1353,0 +1358,2 @@
++    h.work.queries += 1
++    h.work.other += 1
+@@ -1355,0 +1362 @@
++        h.record_probe(ent,x,mask)
+@@ -1465,0 +1473,2 @@
++    h.work.queries += 1
++    h.work.app += 1
+@@ -1467,0 +1477 @@
++        h.record_probe(ent,x,mask)
+@@ -1510,0 +1521,2 @@
++    h.work.queries += 1
++    h.work.app += 1
+@@ -1512,0 +1525 @@
++        h.record_probe(ent,x,mask)
+--- a/vendor/leaner/src/retained.blood
++++ b/vendor/leaner/src/retained.blood
+@@ -96,0 +97,2 @@
++    h.work.queries += 1
++    h.work.binder += 1
+@@ -98,0 +101 @@
++        h.record_probe(ent,x,mask)

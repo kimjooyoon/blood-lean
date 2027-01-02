@@ -10,9 +10,12 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
-        case "$profile" in stream|admission) src=bench/$profile ;; esac
+        case "$profile" in stream|admission|quotient) src=bench/$profile ;; esac
         cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood "$src/trial_profile.blood" bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
-        if test "$profile" = stream || test "$profile" = admission; then
+        if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient; then
+            if test "$profile" = quotient; then
+                git apply --unidiff-zero --directory="$tmp" -p1 bench/admission/controls.patch
+            fi
             git apply --unidiff-zero --directory="$tmp" -p1 < "$src/controls.patch"
             pin=$PWD/$src/controls.sha256
             (cd "$tmp" && verify_hashes "$pin")
@@ -29,6 +32,7 @@ case "$1" in
                 mv "$tmp/.build/round/arena" "$out/$1"
                 exit 0 ;;
             audit)
+                if test "$profile" = quotient; then src=bench/quotient; fi
                 cp bench/scratch/audit.blood "$tmp/vendor/leaner/src/"
                 if test "$profile" != scratch; then
                     cp "$src/collisions.blood" "$tmp/vendor/leaner/src/"

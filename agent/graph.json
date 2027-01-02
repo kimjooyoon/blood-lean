@@ -42,7 +42,8 @@
         "projection",
         "public",
         "locality",
-        "admission"
+        "admission",
+        "quotient"
       ],
       "summary": "agent-delta"
     },
@@ -648,6 +649,33 @@
       "check": [
         "verify-admission",
         "admission-results"
+      ]
+    },
+    "quotient": {
+      "entry": [
+        "make",
+        "-s",
+        "-f",
+        "bench/quotient/Makefile",
+        "quotient-node"
+      ],
+      "graph": "../bench/quotient/graph.json",
+      "profile": "quotient",
+      "keys": [
+        "wtn",
+        "budget",
+        "kernel/<module>",
+        "process",
+        "ci/regressions",
+        "extras/regressions",
+        "context",
+        "graph/<key>",
+        "work",
+        "rebuild"
+      ],
+      "check": [
+        "verify-quotient",
+        "quotient-results"
       ]
     }
   }

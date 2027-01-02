@@ -1,0 +1,76 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct SlotWork {
+    queries: u64 = 0,
+    app: u64 = 0,
+    binder: u64 = 0,
+    other: u64 = 0,
+    probes: u64 = 0,
+    empty: u64 = 0,
+    skipped: u64 = 0,
+    aliases: u64 = 0,
+    equal_hash: u64 = 0,
+    nodes: u64 = 0,
+    growths: u64 = 0,
+    moved: u64 = 0,
+    fallback: u64 = 0,
+}
+
+fn SlotWork.merge(mut a: SlotWork, b: SlotWork) {
+    a.queries += b.queries
+    a.app += b.app
+    a.binder += b.binder
+    a.other += b.other
+    a.probes += b.probes
+    a.empty += b.empty
+    a.skipped += b.skipped
+    a.aliases += b.aliases
+    a.equal_hash += b.equal_hash
+    a.nodes += b.nodes
+    a.growths += b.growths
+    a.moved += b.moved
+    a.fallback += b.fallback
+}
+
+fn Hc.record_probe(mut h: Hc, ent: u32, x: u64, mask: u64) {
+    h.work.probes += 1
+    if ent == 0 { h.work.empty += 1; return }
+    let place = node_index(hc_unbox(ent,mask))
+    let hash = h.hashes[place].to_u64()
+    if hc_match(ent,x,mask) {
+        if hash == x >> 32 { h.work.equal_hash += 1 }
+        else { h.work.aliases += 1 }
+    } else {
+        assert(hash != x >> 32)
+        h.work.skipped += 1
+    }
+}
+
+pub fn slot_work(env: Env, cfg: CheckConfig) -> SlotWork
+    needs { Pages } fails { KernelError } {
+    let n = env.decls.len()
+    if cfg.num_threads!=8 || !can_prepare(env,8) || n>65536 || !env.indexed {
+        fail KernelError.make("TraceLayout","")
+    }
+    let ranges = work_ranges(env,0,n,8)
+    let out = SlotWork {}
+    let count = 0u64
+    for k in 0..ranges.len() {
+        let start = range_start(ranges[k])
+        if start!=count || start>=ranges[k].end || ranges[k].end>n { fail KernelError.make("TraceCuts","") }
+        let tc = TypeChecker.new(env)
+        let hc = fast_engine(env,cfg,Hc2.off())
+        hc[0].work = SlotWork {}
+        for j in start..ranges[k].end { check_single_decl(mut tc,mut hc[0],env,j.to_u32(),cfg)? }
+        count = ranges[k].end
+        hc[0].work.fallback = hc[0].gave_up
+        out.merge(hc[0].work)
+    }
+    if count != n || out.nodes > out.empty || out.empty > out.queries ||
+       out.queries > out.probes || out.probes != out.empty + out.skipped + out.aliases + out.equal_hash ||
+       out.app + out.other + out.binder != out.queries {
+        fail KernelError.make("ProbeCounts","")
+    }
+    out
+}

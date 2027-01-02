@@ -1,0 +1,156 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/quotient/Makefile",
+    "quotient-node"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "quotient",
+      "official": false,
+      "reference": "admission",
+      "keys": [
+        "wtn",
+        "budget",
+        "kernel/<module>",
+        "process",
+        "ci",
+        "ci/<case>",
+        "extras",
+        "extras/<case>",
+        "mathlib",
+        "checks",
+        "context",
+        "graph/<key>",
+        "work",
+        "work/<module>",
+        "rebuild"
+      ],
+      "next": [
+        "layout",
+        "proof",
+        "evidence",
+        "sources"
+      ]
+    },
+    "layout": {
+      "file": "table.patch",
+      "cap": "2^k",
+      "max_place": "5*cap/8",
+      "empty": 0,
+      "home": "H & (cap-1)",
+      "entry": "(H & ~(cap-1)) | place",
+      "id": "4*place",
+      "predicate": "(entry ^ H) <= cap-1",
+      "exact": [
+        "mk_here",
+        "small_spine",
+        "finish_spine",
+        "intern_closure"
+      ],
+      "linear_probe": true,
+      "growth": "hashes[1..nodes.len)",
+      "bytes": {
+        "slots_before": 8,
+        "slots_after": 4,
+        "hash": 4,
+        "prior": "8*cap",
+        "after": "13*cap/2+4",
+        "scope": "allocated_payload_steady_state"
+      }
+    },
+    "proof": {
+      "file": "Slot.lean",
+      "scope": "model",
+      "theorems": [
+        "recover",
+        "occupied",
+        "noMiss",
+        "fitsMask",
+        "grow",
+        "room",
+        "bytes",
+        "threshold"
+      ],
+      "blood": [
+        "collisions.blood",
+        "test.blood"
+      ],
+      "verify": [
+        "verify-quotient",
+        "quotient-results"
+      ],
+      "kernel_equivalence": "unproved"
+    },
+    "evidence": {
+      "kernel": [
+        "kernel.json",
+        "repeat.json"
+      ],
+      "direct": [
+        "ci.json",
+        "extras.json"
+      ],
+      "provenance": [
+        "checks.json",
+        "input.sha256",
+        "applied.sha256",
+        "controls.sha256"
+      ],
+      "reference": "acc5fc7e14bc6b2afb22cfb2eb3bfeca07e2e203",
+      "host": "macOS arm64",
+      "aggregation": {
+        "kernel": "sum(module_median_ns)",
+        "arena": "sum(case_median_ns)",
+        "rss": "max(all_process_samples)",
+        "regressions": "argmax(max(0,after-before))"
+      },
+      "queries": [
+        "kernel/Chain",
+        "kernel/Budget",
+        "ci/regressions",
+        "extras/regressions",
+        "ci/context",
+        "extras/context",
+        "work/Chain",
+        "work/Budget",
+        "rebuild"
+      ],
+      "counters": [
+        "watch.patch",
+        "watch.blood",
+        "work.blood",
+        "work.json"
+      ],
+      "rebuilt": [
+        "recheck.json",
+        "recheck-ci.json",
+        "rebuilt.json"
+      ],
+      "certify": [
+        "quotient-certify",
+        "SCOPE=ci|extras",
+        "FILE=<run>"
+      ],
+      "observer": {
+        "worker_ranges": 8,
+        "timed": false,
+        "counts": "slot_reads",
+        "aliases": "same_quotient_different_hash"
+      }
+    },
+    "sources": {
+      "quotienting": [
+        "https://www.vldb.org/pvldb/vol19/p2168-tang.pdf",
+        "https://doi.org/10.1007/s00453-022-00996-y"
+      ],
+      "arena": "https://github.com/leanprover/lean-kernel-arena/pull/696",
+      "proof_engines": [
+        "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/34/Efficient-Proof-Engines-with-Lambda-DAGs"
+      ]
+    }
+  }
+}

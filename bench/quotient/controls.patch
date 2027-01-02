@@ -1,0 +1,55 @@
+--- a/src/recheck.blood
++++ b/src/recheck.blood
+@@ -87 +87 @@
+-    let run = ScratchKernel { revisions:[PR696_REV,STREAM_BASE], source:source_key()?,
++    let run = ScratchKernel { revisions:[PR696_REV,ADMISSION_REV], source:source_key()?,
+@@ -125 +125 @@
+-    stream_ns: u64 = 0,
++    admission_ns: u64 = 0,
+@@ -128 +128 @@
+-    vs_stream: f64 = 0.0,
++    vs_admission: f64 = 0.0,
+@@ -129,0 +130,3 @@
++    goal_x: u64 = GOAL_X,
++    max_ns: u64 = 0,
++    meets_target: bool = false,
+@@ -137 +140 @@
+-            run.revisions.len() == 2 && run.revisions[0] == PR696_REV && run.revisions[1] == STREAM_BASE &&
++            run.revisions.len() == 2 && run.revisions[0] == PR696_REV && run.revisions[1] == ADMISSION_REV &&
+@@ -147 +150 @@
+-            x.binaries[0] == y.binaries[0], "scratch_platform")?
++            x.binaries == y.binaries, "scratch_platform")?
+@@ -158 +161 @@
+-    let out = "module\tdecls\troots\truns\tlean_ns\tpr696_ns\tstream_ns\ttrial_ns\tstream_over_pr696_x\ttrial_over_stream_x\ttrial_over_lean_x\twins_stream_696\twins_trial_stream\n"
++    let out = "module\tdecls\troots\truns\tlean_ns\tpr696_ns\tadmission_ns\ttrial_ns\tadmission_over_pr696_x\ttrial_over_admission_x\ttrial_over_lean_x\twins_admission_696\twins_trial_admission\n"
+@@ -209 +212 @@
+-                summary.stream_ns += c
++                summary.admission_ns += c
+@@ -220 +223 @@
+-    summary.vs_stream = summary.stream_ns.to_f64()/elapsed
++    summary.vs_admission = summary.admission_ns.to_f64()/elapsed
+@@ -221,0 +225,2 @@
++    summary.max_ns = summary.lean_ns / GOAL_X
++    summary.meets_target = reaches_goal(summary.lean_ns,summary.trial_ns)
+--- a/src/measure.blood
++++ b/src/measure.blood
+@@ -91 +91 @@
+-        control:file_key(".build/admission/arena-696")?, candidate:file_key(SCRATCH_EXE)? }
++        control:file_key(".build/admission/arena")?, candidate:file_key(SCRATCH_EXE)? }
+@@ -101 +101 @@
+-        let left = MacSamples { checker:"696" }
++        let left = MacSamples { checker:"admission" }
+@@ -105 +105 @@
+-                scratch_sample(mut left, ".build/admission/arena-696", file, expected)?
++                scratch_sample(mut left, ".build/admission/arena", file, expected)?
+@@ -109 +109 @@
+-                scratch_sample(mut left, ".build/admission/arena-696", file, expected)?
++                scratch_sample(mut left, ".build/admission/arena", file, expected)?
+@@ -117 +117 @@
+-    ensure(out.control == file_key(".build/admission/arena-696")? && out.candidate == file_key(SCRATCH_EXE)?, "scratch_executable")?
++    ensure(out.control == file_key(".build/admission/arena")? && out.candidate == file_key(SCRATCH_EXE)?, "scratch_executable")?
+@@ -167 +167 @@
+-        let a = scratch_stat(p.before,label,"696")?
++        let a = scratch_stat(p.before,label,"admission")?
+@@ -229,0 +230 @@
++    if args[2] == "regressions" { return regressions(report)? }
