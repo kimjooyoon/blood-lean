@@ -1,8 +1,10 @@
+target_profile=$profile
+if test "$target_profile" = relay; then profile=route; fi
 case "$profile" in
     scratch|rows|agent|stream|admission|quotient|redex|fold|pipe|burst|nested|apart|route) ;;
     *) exit 2 ;;
 esac
-out=.build/$profile
+out=.build/$target_profile
 src=bench/$profile
 case "$profile" in agent|stream|admission|quotient|redex|fold|pipe|burst|nested|apart|route) src=agent ;; esac
 verify_hashes() {
@@ -86,6 +88,13 @@ apply_kernel() {
             git apply --unidiff-zero --directory="$1" -p1 bench/route/cases.patch
             cp bench/route/demand.blood bench/route/fields.blood bench/route/route.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/route/applied.sha256
+            (cd "$1" && verify_hashes "$pin")
+        fi
+        if test "$target_profile" = relay; then
+            verify_hashes bench/relay/input.sha256
+            git apply --unidiff-zero --directory="$1" -p1 bench/relay/cases.patch
+            cp bench/relay/relay.blood "$1/vendor/leaner/src/"
+            pin=$PWD/bench/relay/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
     fi

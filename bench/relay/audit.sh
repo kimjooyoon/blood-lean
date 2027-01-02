@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=.build/relay
+tmp=$(mktemp -d "$out/audit.XXXXXXXX")
+trap 'rm -r "$tmp"' EXIT
+tool=$out/lab-trial
+for file in .build/wtn/{Chain,Budget}.ndjson .build/arena-2027-01-01/good/perf/{magma-list-pair-n7,magma-list-pair-n21,magma-list-deep-n36}.ndjson; do
+    name=$(basename "$file" .ndjson)
+    digest=$(shasum -a 256 "$file" | cut -d' ' -f1)
+    "$tool" branches "$file" --serial > "$tmp/report"
+    jq -ec --arg name "$name" --arg digest "$digest" '
+        if .eager.fallback==0 and .lazy.fallback==0 and .shadow.fallback==0 and
+           .shadow.fired==.shadow.compared and .shadow.chains==.shadow.identical and
+           .shadow.forwarded>=.shadow.chains and .shadow.forced==.shadow.replayed and
+           (if $name=="magma-list-deep-n36" then .shadow.forced>0 else .shadow.chains>0 end) and .shadow.projected==.shadow.confirmed and
+           .shadow.nested+.shadow.single+.shadow.paired+.shadow.four<=.shadow.fired and
+           (if ($name|contains("magma-list-pair")) then (.shadow.paired>0 and .shadow.four>0) else true end)
+        then {name:$name,sha256:$digest}+. else error("reduction") end' "$tmp/report" >> "$tmp/rows"
+done
+jq -sec 'if length==5 and (map(.sha256)|unique|length)==5 then
+    {v:1,official:false,serial:true,cases:.,chains:map(.shadow.chains)|add,identical:map(.shadow.identical)|add,
+     forwarded:map(.shadow.forwarded)|add,forced:map(.shadow.forced)|add,replayed:map(.shadow.replayed)|add,
+     fired:map(.shadow.fired)|add,
+    compared:map(.shadow.compared)|add,nested:map(.shadow.nested)|add,single:map(.shadow.single)|add,
+     paired:map(.shadow.paired)|add,four:map(.shadow.four)|add,split:map(.shadow.split)|add}
+    else error("coverage") end' "$tmp/rows"

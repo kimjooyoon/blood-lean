@@ -1,0 +1,17 @@
+namespace blood_lean
+
+fn relay_node(key: str) -> str {
+    match key {
+        "relay" => r#"{"v":1,"official":false,"order":["route","relay"],"next":["relay-speed","relay-perf","relay-wtn","relay-mathlib","relay-hot","relay-audit","relay-tests","relay-proof","relay-research"]}"#,
+        "relay-speed" => r#"{"official":false,"order":["route","relay"],"profile":"relay","mac":{"n":51,"ns":[1456043961,1331186796],"x":1.0938,"instructions":[20265453609,18902612213],"rss":[359088128,358563840]},"wtn":{"decls":3525,"roots":24,"runs":224,"ns":[3732187,3744374],"x":0.9967,"lean_ns":344697811,"vs_lean":92.0575,"goal_x":10000,"met":false},"mathlib":{"mean_wall_ns":[11702413312,11530695270],"mean_instructions":[155886410712,156286137144],"max_rss":[5402869760,5607391232],"samples_per_binary":6}}"#,
+        "relay-perf" => r#"{"official":false,"order":["route","relay"],"profile":"relay","mac":{"n":51,"ns":[1456043961,1331186796],"x":1.0938,"instructions":[20265453609,18902612213],"rss":[359088128,358563840]},"accept":{"n":43,"ns":[1135761898,1015278170],"x":1.1187,"instructions":[15984654319,14638023773],"rss":[359088128,358563840]},"reject":{"n":8,"ns":[320282063,315908626],"x":1.0138,"instructions":[4280799290,4264588440],"rss":[156614656,156303360]},"batches":2,"unit":"sum of file medians","cpu":"M4"}"#,
+        "relay-wtn" => r#"{"official":false,"order":["route","relay"],"wtn":{"decls":3525,"roots":24,"runs":224,"ns":[3732187,3744374],"x":0.9967,"lean_ns":344697811,"vs_lean":92.0575,"goal_x":10000,"met":false},"scope":"kernel+roots","cpu":"M4","verdict_cache":false,"excluded":["read","identity"]}"#,
+        "relay-mathlib" => r#"{"official":false,"order":["route","relay"],"mathlib":{"mean_wall_ns":[11702413312,11530695270],"mean_instructions":[155886410712,156286137144],"max_rss":[5402869760,5607391232],"samples_per_binary":6},"stream":true,"batches":3,"wall_range_ns":[[10779823667,13173226375],[10536662750,12737697708]],"instruction_range":[[153759784236,159069051146],[154326972075,159033430858]]}"#,
+        "relay-hot" => r#"{"official":false,"order":["route","relay"],"columns":["case","ns0","ns1","instructions0","instructions1","rss0","rss1"],"rows":[["perf/magma-list-deep-n36",263868313,178035126,3428236754,2962658809,188874752,124469248],["perf/magma-list-pair-n21",418887292,385903063,5319268323,4464551545,359088128,358563840]]}"#,
+        "relay-audit" => r#"{"official":false,"serial":true,"inputs":5,"chains":486397,"exact":486397,"hops":4793894,"forced":843052,"replayed":843052,"branch_checks":1536973,"fallback":0}"#,
+        "relay-tests" => r#"{"official":false,"golden":2330,"controls":12,"streamed":10,"bytes":13838513753,"proofs":9,"swap_accepted":1,"swap_rejected":7,"commands":["relay-check","relay-coverage","verify-relay"]}"#,
+        "relay-proof" => r#"{"model":"bench/relay/Composition.lean","lemmas":["collapse","resume","ignore","project"],"program":"bench/relay/relay.blood","chunk":32,"implementation_proved":false,"erasure":false,"checks":["relay-proof","relay-audit"],"prior":"route"}"#,
+        "relay-research" => r#"{"subject":"representation sharing","venue":"POPL 2027","system":"MEngine","output":"Rocq","source":"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/34/Efficient-Proof-Engines-with-Lambda-DAGs","ported":false,"next":["relay-proof"]}"#,
+        _ => r#"{"error":"unknown_node","next":["relay"]}"#,
+    }
+}

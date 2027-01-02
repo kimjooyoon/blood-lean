@@ -1,0 +1,87 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -2695,5 +2695,7 @@
+         h.push_stk(args[j & 15])
+     }
+-    let r = h.eval(env, body, fr_more(f2, i))?
++    let r = if i == 2 && narg == 2 {
++        h.eval_pair(env, body, fr_more(f2, 2), sb)?
++    } else { h.eval(env, body, fr_more(f2, i))? }
+     h.sp = sb
+     if i == narg { return r }
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,4 +3,10 @@
+ struct BranchMeter {
+     enabled: bool = true,
++    replay: bool = false,
++    forwarded: u64 = 0,
++    chains: u64 = 0,
++    identical: u64 = 0,
++    forced: u64 = 0,
++    replayed: u64 = 0,
+     verifying: bool = false,
+     split: u64 = 0,
+@@ -161,4 +167,9 @@
+ @derive(std.Json)
+ pub struct BranchChecks {
++    forwarded: u64 = 0,
++    chains: u64 = 0,
++    identical: u64 = 0,
++    forced: u64 = 0,
++    replayed: u64 = 0,
+     split: u64 = 0,
+     nested: u64 = 0,
+@@ -205,4 +216,7 @@
+         }
+         total = after
++        if engine.hc[0].branches.chains != engine.hc[0].branches.identical || engine.hc[0].branches.forced != engine.hc[0].branches.replayed {
++            fail KernelError.make("RelayMismatch", env.name_to_str(env.decls[i].name))
++        }
+         if engine.hc[0].branches.projected != engine.hc[0].branches.confirmed || engine.hc[0].branches.compared != engine.hc[0].branches.fired {
+             fail KernelError.make("BranchMismatch", env.name_to_str(env.decls[i].name))
+@@ -210,5 +224,7 @@
+     }
+     report.fallback = engine.hc[0].gave_up
+-    let checks = BranchChecks { split: engine.hc[0].branches.split, paired: engine.hc[0].branches.paired, four: engine.hc[0].branches.four, nested: engine.hc[0].branches.nested, single: engine.hc[0].branches.single,
++    let checks = BranchChecks { forwarded: engine.hc[0].branches.forwarded, chains: engine.hc[0].branches.chains,
++                                identical: engine.hc[0].branches.identical, forced: engine.hc[0].branches.forced,
++                                replayed: engine.hc[0].branches.replayed, split: engine.hc[0].branches.split, paired: engine.hc[0].branches.paired, four: engine.hc[0].branches.four, nested: engine.hc[0].branches.nested, single: engine.hc[0].branches.single,
+                                 fallback: report.fallback, fired: engine.hc[0].branches.fired,
+                                 compared: engine.hc[0].branches.compared, skipped: engine.hc[0].branches.skipped,
+@@ -232,5 +248,5 @@
+ @inline(never)
+ fn Hc.apply_arm(mut h: Hc, env: Env, fr: u64, args: [u32; 16], n: u64, extra: u64, body: u32,
+-                mn: VNode, params: u32, shift: u64, ihs: u64, inner: u64, field: u32, follow: bool = false) -> u32 fails { HcStop } {
++                mn: VNode, params: u32, shift: u64, ihs: u64, inner: u64, field: u32, follow: bool = false, force: bool = false) -> u32 fails { HcStop } {
+     let app = env.base_exprs[expr_index(body.to_u64())]
+     let argc = if app.tag == EXPR_APP { (app.flags >> 4).to_u64() } else { 0u64 }
+@@ -281,5 +297,5 @@
+     }
+     let frame = fr_more(outer,count)
+-    let value = HC_NO
++    let value = if force { h.force_proj_app(env, rhs, frame)? } else { HC_NO }
+     if follow && env.base_exprs[expr_index(rhs.to_u64())].tag == EXPR_APP {
+         h.enter()?
+--- a/vendor/leaner/src/nested.blood
++++ b/vendor/leaner/src/nested.blood
+@@ -44,5 +44,5 @@
+         target = lam.c
+     }
+-    h.apply_arm(env, fr, args, n, extra, target, mn, params, shift + nf.to_u64(), ihs, nf.to_u64(), field)?
++    h.apply_arm(env, fr, args, n, extra, target, mn, params, shift + nf.to_u64(), ihs, nf.to_u64(), field, false, true)?
+ }
+
+@@ -68,4 +68,11 @@
+     let inner = h.cases_fns[(c - 2).to_u64()]
+     if second.c < inner.k { return false }
+-    h.cases_step(env, second, decl, hd.b, inner, false)? == out
++    let last = h.cases_step(env, second, decl, hd.b, inner, false)?
++    if last == out { return true }
++    if last == HC_NO { return false }
++    let a = h.nodes[node_index(last.to_u64())]
++    if a.tag != V_APP || a.c != 1 || h.tag(a.a) != V_PROJ { return false }
++    if h.step(env, last)? != out { return false }
++    h.branches.replayed += 1
++    true
+ }

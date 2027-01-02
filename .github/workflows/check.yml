@@ -31,6 +31,10 @@ on:
       - 'bench/route/Makefile'
       - 'bench/route/RouteTest.ndjson.gz'
       - 'bench/route/test.sh'
+      - 'bench/relay/*.blood'
+      - 'bench/relay/Makefile'
+      - 'bench/relay/RelayTest.ndjson.gz'
+      - 'bench/relay/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -64,6 +68,10 @@ on:
       - 'bench/route/Makefile'
       - 'bench/route/RouteTest.ndjson.gz'
       - 'bench/route/test.sh'
+      - 'bench/relay/*.blood'
+      - 'bench/relay/Makefile'
+      - 'bench/relay/RelayTest.ndjson.gz'
+      - 'bench/relay/test.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -82,4 +90,4 @@ jobs:
           persist-credentials: false
       - run: bash bench/lens/verify.sh
       - run: make smoke
-      - run: make -s -f bench/route/Makefile fold-smoke pipe-smoke burst-smoke route-smoke
+      - run: make -s -f bench/relay/Makefile fold-smoke pipe-smoke burst-smoke relay-smoke

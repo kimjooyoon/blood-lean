@@ -1,8 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-src=bench/route
-out=.build/route
+profile=${2:-route}
+case "$profile" in
+    route) parent=apart ;;
+    relay) parent=route ;;
+    *) exit 2 ;;
+esac
+src=bench/$profile
+out=.build/$profile
 tmp=$(mktemp -d "$out/verify.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 shasum -a 256 -c -s "$src/input.sha256"
@@ -11,9 +17,9 @@ for f in ci second; do
     cmp "$tmp/$f" "$src/$f.tsv"
 done
 "$out/measure" kernel pool "$src/kernel.json" "$src/repeat.json" total > "$tmp/wtn"
-jq -sce --slurpfile old bench/apart/ci.json --slurpfile previous bench/apart/kernel.json \
-    --slurpfile streams bench/apart/stream.json --slurpfile controls bench/apart/controls.json \
-    --slurpfile transport bench/apart/transport.json --rawfile first "$tmp/ci" --rawfile second "$tmp/second" '
+jq -sce --arg profile "$profile" --arg parent "$parent" --slurpfile old bench/$parent/ci.json --slurpfile previous bench/$parent/kernel.json \
+    --slurpfile streams bench/$parent/stream.json --slurpfile controls bench/$parent/controls.json \
+    --slurpfile transport bench/$parent/transport.json --rawfile first "$tmp/ci" --rawfile second "$tmp/second" '
     def tsv: split("\n")|.[1:]|map(select(length>0)|split("\t"));
     def value($idx): map(.[$idx]|tonumber);
     def mean($idx): value($idx)|add/length|round;
@@ -33,14 +39,19 @@ jq -sce --slurpfile old bench/apart/ci.json --slurpfile previous bench/apart/ker
        ($audit.cases|length)!=5 or $audit.fired!=$audit.compared or $audit.paired==0 or $audit.four==0 or
        any($audit.cases[];.shadow.fired!=.shadow.compared or .shadow.projected!=.shadow.confirmed or
           .shadow.fallback!=0 or .eager.fallback!=0 or .lazy.fallback!=0) or
-       any(["fired","compared","split","paired","four","nested","single"][];. as $key|
+       ($profile=="relay" and any($audit.cases[];
+          .shadow.forced!=.shadow.replayed or .shadow.chains!=.shadow.identical or
+          .shadow.chains>.shadow.forwarded or .shadow.chains==0 or
+          (.name=="magma-list-deep-n36" and .shadow.forced==0))) or
+       any((["fired","compared","split","paired","four","nested","single"]+
+           (if $profile=="relay" then ["chains","identical","forwarded","replayed","forced"] else [] end))[];. as $key|
           $audit[$key]!=($audit.cases|map(.shadow[$key])|add))
     then error("route_scope") else
-    {profile:"route",official:false,order:["apart","route"],batches:2,mac:($tab|batch("total")),
+    {profile:$profile,official:false,order:[$parent,$profile],batches:2,mac:($tab|batch("total")),
      accept:($tab|batch("accepted")),reject:($tab|batch("rejected")),
-     wtn:{decls:$w.decls,roots:$w.roots,runs:$w.runs,ns:[$w.apart_ns,$w.trial_ns],
-       x:($w.vs_apart|round4),lean_ns:$w.lean_ns,vs_lean:($w.vsLean|round4),goal_x:$w.goal_x,met:$w.meets_target},
-     audit:($audit|del(.cases,.v,.official,.serial)),make:"verify-route"} end' \
+     wtn:{decls:$w.decls,roots:$w.roots,runs:$w.runs,ns:[$w[$parent+"_ns"],$w.trial_ns],
+       x:($w["vs_"+$parent]|round4),lean_ns:$w.lean_ns,vs_lean:($w.vsLean|round4),goal_x:$w.goal_x,met:$w.meets_target},
+     audit:($audit|del(.cases,.v,.official,.serial)),make:("verify-"+$profile)} end' \
     "$src/ci.json" "$src/second.json" "$src/kernel.json" "$src/repeat.json" "$tmp/wtn" \
     "$src/audit.json" "$src/stream.json" "$src/controls.json" "$src/transport.json" > "$tmp/result"
 if [[ ${1:-} == summary ]]; then cat "$tmp/result"; else cmp "$tmp/result" "$src/summary.json"; fi

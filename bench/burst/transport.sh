@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-burst}
-case "$profile" in burst|nested|apart|route) ;; *) exit 2 ;; esac
+case "$profile" in burst|nested|apart|route|relay) ;; *) exit 2 ;; esac
 tmp=$(mktemp -d .build/$profile/transport.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
 cp bench/burst/Transport.lean "$tmp/"

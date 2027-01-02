@@ -10,10 +10,10 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
-        case "$profile" in stream|admission|quotient|redex|fold|burst|nested|apart|route) src=bench/$profile ;; esac
+        case "$profile" in stream|admission|quotient|redex|fold|burst|nested|apart|route) src=bench/$target_profile ;; esac
         cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
         case "$profile" in
-            redex|fold|burst|nested|apart|route) sed "s/quotient/$profile/g" bench/quotient/trial_profile.blood > "$tmp/src/trial_profile.blood" ;;
+            redex|fold|burst|nested|apart|route) sed "s/quotient/$target_profile/g" bench/quotient/trial_profile.blood > "$tmp/src/trial_profile.blood" ;;
             *) cp "$src/trial_profile.blood" "$tmp/src/" ;;
         esac
         if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient || test "$profile" = redex || test "$profile" = fold || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
@@ -26,7 +26,10 @@ case "$1" in
             if test "$profile" = fold || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
                 previous=redex
                 constant=REDEX_REV
-                if test "$profile" = route; then
+                if test "$target_profile" = relay; then
+                    previous=route
+                    constant=ROUTE_REV
+                elif test "$profile" = route; then
                     previous=apart
                     constant=APART_REV
                 elif test "$profile" = apart; then

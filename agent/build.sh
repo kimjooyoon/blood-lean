@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 kit=$PWD/.tools/blood/blood
 profile=${2:-agent}
-case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean|route/control) ;; *) exit 2 ;; esac
+case "$profile/$1" in agent/*|stream/blood-lean|admission/blood-lean|quotient/blood-lean|redex/blood-lean|fold/blood-lean|pipe/blood-lean|burst/blood-lean|nested/blood-lean|apart/blood-lean|route/blood-lean|route/control|relay/blood-lean|relay/control) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 mkdir -p "$out"
 stage=$(mktemp -d "$out/agent.XXXXXXXX")
@@ -43,6 +43,11 @@ if test "$1" != counts; then
         cp bench/lens/replay.blood "$stage/src/"
         if test "$1" != control; then
             git apply --unidiff-zero --directory="$stage" -p1 bench/lens/slots.patch
+        fi
+        if test "$target_profile" = relay; then
+            verify_hashes bench/relay/pages.sha256
+            git apply --unidiff-zero --directory="$stage" -p1 bench/relay/graph.patch
+            cp bench/relay/pages.blood "$stage/src/relay_pages.blood"
         fi
     fi
 fi

@@ -8,6 +8,7 @@ case "$profile" in
     nested) tag=nested; query=nested-speed ;;
     apart) tag=apart; query=apart-speed ;;
     route) tag=route; query=route-speed ;;
+    relay) tag=relay; query=relay-speed ;;
     *) exit 2 ;;
 esac
 bin=$PWD/.build/$profile/blood-lean
@@ -27,7 +28,7 @@ mkdir "$tmp/empty"
         {jsonrpc:"2.0",id:(.key+1),method:"tools/call",params:{name:"graph",arguments:{node:.value.id}}}' > ../calls
     cat ../hello ../calls | "$bin" mcp > ../reply
     : > ../score
-    if [[ $tag == route ]]; then
+    if [[ $tag == route || $tag == relay ]]; then
         sample() {
             jq -sc --args 'INDEX(.params.arguments.node) as $ix |
                 $ARGS.positional|to_entries[]|$ix[.value]+{id:(.key+1)}' "$@" < ../calls > ../batch
@@ -42,8 +43,13 @@ mkdir "$tmp/empty"
                 {queries:$ks,calls:length,cli_bytes:([$ks[]|. as $k|($raw|split("\n"))[$ids|index($k)]|utf8bytelength+1]|add),
                  mcp_request_bytes:($input|utf8bytelength),mcp_reply_bytes:($output|utf8bytelength)} end' ../result >> ../score
         }
-        sample route-linux route-target route-history
-        sample route-score
+        if [[ $tag == relay ]]; then
+            sample relay-perf relay-wtn relay-mathlib
+            sample relay-speed
+        else
+            sample route-linux route-target route-history
+            sample route-score
+        fi
     fi
     rc=0
     "$bin" graph "$tag-none" > ../failure || rc=$?
@@ -55,7 +61,7 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
     ($pages[0]|map(.body)) as $data | ($pages[0]|map(.id)) as $keys |
     ($keys|index($query)) as $i |
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
-    (if $tag=="route" then
+    (if $tag=="route" or $tag=="relay" then
         {score:{before:$score[0],after:$score[1],metric:"utf8",first_id:1,includes_handshake:false}}
      elif $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
         mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}

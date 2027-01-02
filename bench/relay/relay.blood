@@ -1,0 +1,96 @@
+namespace leaner
+
+@inline(never)
+@overflow(wrap)
+fn Hc.eval_pair(mut h: Hc, env: Env, body: u32, frame: u64, base: u64) -> u32 fails { HcStop } {
+    let term = env.base_exprs[expr_index(body.to_u64())]
+    if term.tag != EXPR_APP || (term.flags & FLAG_CONST_HEAD) != 0 || (term.flags >> 4) != 2 ||
+        (term.info & FV_OVER) != 0 || h.window.on || !h.branches.enabled || h.branches.replay {
+        return h.eval(env, body, frame)?
+    }
+    if !term.cache_application(body) { return h.tail_pair(env, body, frame, base)? }
+    let at = h.find_read(term.d, term.info, expr_has_param_univ(term), frame)
+    if at.val != 0 { return at.val }
+    let result = h.tail_pair(env, body, frame, base)?
+    h.keep_read(at, result, at.ty)
+    result
+}
+
+@inline(never)
+@overflow(wrap)
+fn Hc.tail_pair(mut h: Hc, env: Env, body: u32, frame: u64, base: u64) -> u32 fails { HcStop } {
+    let e = body
+    let fr = frame
+    let advanced = 0i32
+    let reference = 0u32
+    loop {
+        let term = env.base_exprs[expr_index(e.to_u64())]
+        if term.tag != EXPR_APP || (term.info & FV_OVER) != 0 || (term.flags >> 4) != 2 { break }
+        let p = env.base_exprs[expr_index(term.a.to_u64())]
+        if p.tag != EXPR_APP || p.arg != 2 { break }
+        let hd = env.base_exprs[expr_index(p.a.to_u64())]
+        if hd.tag != EXPR_BVAR || hd.a < 2 || hd.a >= 62 { break }
+        let next = h.var(fr, hd.a)?
+        let fn_value = h.nodes[node_index(next.to_u64())]
+        if fn_value.tag != V_LAM { break }
+        let second = env.base_exprs[expr_index(fn_value.b.to_u64())]
+        if second.tag != EXPR_LAM || (second.info & FV_OVER) != 0 { break }
+        let t = env.base_exprs[expr_index(second.c.to_u64())]
+        if (t.info & FV_OVER) != 0 { break }
+        if advanced >= 32 { break }
+        if advanced == 0 && h.branches.audit {
+            reference = h.replay_pair(env, body, frame)?
+        }
+        h.enter()?
+        advanced += 1
+        let x = if (second.info & 1) != 0 { h.var(fr, 1)? } else { 0u32 }
+        let y = 0u32
+        if (t.info & 1) != 0 {
+            y = h.eval(env, term.b, fr)?
+        }
+        h.sp = base
+        let next_frame = h.load((second.info & FV_REST) >> 1, fn_value.c)
+        h.push_stk(x)
+        h.push_stk(y)
+        fr = fr_more(next_frame, 2)
+        e = second.c
+    }
+    let result = h.eval(env, e, fr)?
+    h.depth += advanced
+    if advanced != 0 && h.branches.audit {
+        h.branches.chains += 1
+        h.branches.forwarded += advanced.to_u64()
+        if reference == result { h.branches.identical += 1 }
+    }
+    result
+}
+
+@inline(never)
+fn Hc.replay_pair(mut h: Hc, env: Env, body: u32, frame: u64) -> u32 fails { HcStop } {
+    let left = h.steps_left()
+    h.set_steps(HC_MAX_STEPS)
+    h.branches.replay = true
+    defer {
+        h.branches.replay = false
+        h.set_steps(left)
+    }
+    h.eval(env, body, frame)?
+}
+
+@inline(never)
+fn Hc.force_proj_app(mut h: Hc, env: Env, rhs: u32, frame: u64) -> u32 fails { HcStop } {
+    let term = env.base_exprs[expr_index(rhs.to_u64())]
+    if term.tag != EXPR_APP || term.arg == 0 || (term.flags >> 4) != 1 { return HC_NO }
+    let proj = env.base_exprs[expr_index(term.a.to_u64())]
+    if proj.tag != EXPR_PROJ { return HC_NO }
+    let obj = env.base_exprs[expr_index(proj.c.to_u64())]
+    if obj.tag != EXPR_BVAR { return HC_NO }
+    let s = h.var(frame, obj.a)?
+    let arg = h.var(frame, term.arg.to_u32() - 1)?
+    h.enter()?
+    let f = h.field(env, s, proj.a, proj.b, 1)?
+    let out = if f == HC_NO { HC_NO } else { h.apply1(env, f, arg)? }
+    h.leave()
+    if h.branches.audit && out != HC_NO { h.branches.forced += 1 }
+    out
+}

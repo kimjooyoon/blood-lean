@@ -5,6 +5,7 @@ tool=.build/round/compare
 case "${1:-fold}" in
     fold) left=redex; right=fold; set -- ;;
     route) left=apart; right=route; set -- route ;;
+    relay) left=route; right=relay; set -- relay ;;
     *) exit 2 ;;
 esac
 input=bench/$right/mathlib.json

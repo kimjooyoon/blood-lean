@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=.build/route
+profile=${2:-route}
+case "$profile" in route|relay) ;; *) exit 2 ;; esac
+out=.build/$profile
 mode=${1:-full}
 tmp=$(mktemp -d "$out/cases.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
@@ -50,5 +52,5 @@ ft tf 0
 ft tt 1
 tf tt 1
 CASES
-jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:5,steps:$report[0].shadow,
+jq -Rnc --slurpfile report "$tmp/shadow" '{proofs:5,steps:($report[0].shadow|del(.forwarded,.chains,.identical,.forced,.replayed)),
     cases:[inputs|split("\t")|[.[0],.[1],(.[2]|tonumber)]]}' < "$tmp/rows"
