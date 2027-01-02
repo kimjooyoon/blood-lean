@@ -36,7 +36,17 @@ verify-round: $(RB)/compare
 	(cd $(RD) && shasum -a 256 -c -s sha256)
 
 .PHONY: round-ci round-ci-table verify-round-ci round-pr round-pr-peers round-pr-table round-pr-cpu
-export FROM_PR
+export FROM_PR PERCENT
+.PHONY: round-focus round-focus-cost round-resubmission verify-round-focus
+round-resubmission: $(RB)/compare
+	@$(RB)/compare pr-table 696@e642869f50d8 696 "$${FILE:-$(RD)/resubmit.json}" "$${KEY:-}"
+
+verify-round-focus: $(RB)/compare
+	@lean -DwarningAsError=true $(RD)/Minimum.lean
+	@sh $(RD)/verify-focus.sh
+
+round-focus round-focus-cost: $(RB)/compare
+	@$(RB)/compare $(patsubst round-%,pr-%,$@) "$${FROM_PR:-696@e642869f50d8}" "$${PR:-696}" "$${FILE:-$(RD)/resubmit.json}" "$${KEY:-instructions}" "$${PERCENT:-90}"
 round-ci round-pr round-pr-peers round-pr-cpu: $(RB)/compare
 	@sh $(RD)/ci.sh "$@"
 
@@ -96,7 +106,7 @@ round-live: $(RB)/compare
 	fi; $(RB)/compare pr-live "$${PR:-696}" "$$FILE"
 
 .PHONY: verify-round-pr
-verify-round-pr: $(RB)/compare
+verify-round-pr: $(RB)/compare verify-round-focus
 	@set -eu; tmp=$$(mktemp -d $(RB)/pr.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	tool=$(RB)/compare; \
 	$$tool pr-table 695 696 $(RD)/pr.json "" > "$$tmp/table"; cmp "$$tmp/table" $(RD)/pr.tsv; \

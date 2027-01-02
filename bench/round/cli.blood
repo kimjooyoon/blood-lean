@@ -1,0 +1,74 @@
+namespace blood_lean
+
+pub fn round_cli(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    if args.len()==1 && args[0]=="pr-focus-controls" { return ci_focus_controls()? }
+    if ((args.len()==6 || args.len()==7) && args[0]=="pr-focus") ||
+       (args.len()==6 && args[0]=="pr-focus-cost") {
+        let d = ci_data(args[3],false,args[1],args[2])?
+        let q = ci_focus(d,args[4],args[5])?
+        if args.len()==7 { return ci_replay_focus(d,q,args[6])? }
+        let answer = "${std.json.encode(q)}\n"
+        if args[0]=="pr-focus-cost" {
+            let cost = FocusCost { raw_bytes:std.json.encode(d).len()+1, reply_bytes:answer.len(),
+                cases:d.matched,selected:q.selected.len(),covered:q.covered,total:q.total }
+            return "${std.json.encode(cost)}\n"
+        }
+        return move answer
+    }
+    if args.len() == 3 && args[0] == "pr-live" { return ci_live(args[1],args[2])? }
+    if args.len() == 2 && args[0] == "pr-run" { return ci_pin(args[1])?.run.clone() }
+    if args.len() == 3 && args[0] == "pr-peers" { return ci_peers(args[2],args[1])? }
+    if args.len() == 5 && (args[0] == "pr" || args[0] == "pr-cpu") {
+        return ci_compare(args[3],args[4],args[1],args[2],args[0]=="pr-cpu")?
+    }
+    if args.len() == 5 && args[0] == "pr-table" { return ci_table(args[3],false,args[4],args[1],args[2])? }
+    if args.len() == 3 && args[0] == "merged" { return ci_site(args[1], args[2])? }
+    if args.len() == 3 && args[0] == "merged-cpu" { return ci_site(args[1], args[2],true)? }
+    if args.len() == 2 && args[0] == "merged-control" { return ci_site_control(args[1])? }
+    if args.len() == 3 && args[0] == "ci" { return ci_compare(args[1], args[2])? }
+    if args.len() == 3 && args[0] == "merged-node" { return ci_table(args[1],true,args[2])? }
+    if args.len() == 2 && args[0] == "merged-table" { return ci_table(args[1],true)? }
+    if args.len() == 2 && args[0] == "ci-table" { return ci_table(args[1])? }
+    let board = std.json.decode<ArenaBoard>(std.sys.Fs.read_text("bench/standings.json")?)?
+    if args.len() == 3 && args[0] == "sample" {
+        let row = round_trial(args[1], args[2], round_digest(board, args[1])?)?
+        return "${std.json.encode(row)}\n"
+    }
+    ensure(args.len() == 2 && args[0] == "table", "round_args")?
+    let out = "input\told_ns\tnew_ns\twall_x\told_instructions\tnew_instructions\tinstruction_x\told_rss\tnew_rss\told_peak\tnew_peak\n"
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(args[1], 65536)?
+    let rows = std.json.decode<Vec<ProfilePair>>(std.text.from_utf8_lossy(raw.view_of()))?
+    let names: Vec<str> = ["cslib","navier-stokes-euler","cedar","con-leche"]
+    ensure(rows.len() == names.len(), "round_length")?
+    let a = rows[0].native.sha256.clone()
+    let b = rows[0].trained.sha256.clone()
+    let old_ns = 0u64
+    let new_ns = 0u64
+    let old_work = 0u64
+    let new_work = 0u64
+    let old_rss = 0u64
+    let new_rss = 0u64
+    let old_peak = 0u64
+    let new_peak = 0u64
+    for i in 0..names.len() {
+        ensure(rows[i].input == names[i], "round_order")?
+        out.push(round_row(mut rows[i], board, a, b)?)
+        let l = rows[i].native
+        let r = rows[i].trained
+        ensure(l.wall_ns < 180_000_000_000 && r.wall_ns < 180_000_000_000 &&
+               l.retired < 10_000_000_000_000 && r.retired < 10_000_000_000_000, "round_bounds")?
+        old_ns += l.wall_ns
+        new_ns += r.wall_ns
+        old_work += l.retired
+        new_work += r.retired
+        old_rss = std.num.max(old_rss, l.max_rss_bytes)
+        new_rss = std.num.max(new_rss, r.max_rss_bytes)
+        old_peak = std.num.max(old_peak, l.peak_bytes)
+        new_peak = std.num.max(new_peak, r.peak_bytes)
+    }
+    let wall_x = old_ns.to_f64() / new_ns.to_f64()
+    let work_x = old_work.to_f64() / new_work.to_f64()
+    out.push("combined\t$old_ns\t$new_ns\t$wall_x\t$old_work\t$new_work\t$work_x\t$old_rss\t$new_rss\t$old_peak\t$new_peak\n")
+    move out
+}

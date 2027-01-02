@@ -142,10 +142,10 @@ coverage local-table bottleneck memory-table: $(STANDINGS)
 	@$(STANDINGS) --$@ "$${CORPUS_DIR:-bench/arena}"
 
 .PHONY: submission
-export PR
+export PR EXPECTED_HEAD
 submission: $(STANDINGS)
 	@set -eu; dir=$$(mktemp -d .build/submission.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
-	$(STANDINGS) --submission "$${PR:-696}" "$$dir"
+	$(STANDINGS) --submission "$${PR:-696}" "$$dir" "$${EXPECTED_HEAD:-}"
 
 .PHONY: copy-check
 .build/copy-check/sha256: $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/copy.sh bench/arena/copy_audit.blood

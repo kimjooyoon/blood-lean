@@ -24,6 +24,9 @@
         "extras/<case>",
         "history/<module>",
         "graph/<key>",
+        "linux",
+        "linux/<case>",
+        "focus/<metric>",
         "all"
       ],
       "next": [
@@ -34,7 +37,10 @@
         "wtn",
         "direct",
         "context",
-        "checks"
+        "checks",
+        "linux",
+        "focus",
+        "sources"
       ]
     },
     "build": {
@@ -276,6 +282,114 @@
         "direct"
       ],
       "extras": "FILE"
+    },
+    "linux": {
+      "entry": "round-resubmission",
+      "pr": 696,
+      "stage": "pull_request",
+      "mathlib": false,
+      "head": "74e84a7bffb8b0c5b48bba7c2f87aaed7c6b46c2",
+      "rev": "acc5fc7e14bc6b2afb22cfb2eb3bfeca07e2e203",
+      "runs": [
+        "53224504267",
+        "53239888136"
+      ],
+      "baseline": "e642869f50d8",
+      "inputs": [
+        "name",
+        "sha256",
+        "expected"
+      ],
+      "sources": [
+        "../round/resubmit.json",
+        "../round/resubmit.tsv",
+        "../round/resubmit-cpu.tsv"
+      ],
+      "replay": [
+        "round-pr",
+        "FROM_PR=696@e642869f50d8",
+        "PR=696"
+      ],
+      "status": "submission",
+      "board": "round-live",
+      "peers": "round-pr-peers",
+      "next": [
+        "focus",
+        "direct"
+      ]
+    },
+    "focus": {
+      "entry": "round-focus",
+      "local": "admission-focus",
+      "metrics": {
+        "instructions": "after",
+        "wall_ns": "after",
+        "saved": "max(before_instructions-after_instructions,0)",
+        "regressed": "max(after_instructions-before_instructions,0)"
+      },
+      "PERCENT": [
+        1,
+        100
+      ],
+      "default": [
+        "instructions",
+        90
+      ],
+      "goal": "ceil(total*percent/100)",
+      "order": [
+        "weight_desc",
+        "name_asc"
+      ],
+      "one_less_max": "(n-1)*pivot+sum(max(0,x-pivot))",
+      "proof": "../round/Minimum.lean",
+      "theorem": "Focus.minimum",
+      "check": "verify-round-focus",
+      "conditions": [
+        "sublist",
+        "covered>=target",
+        "n=0 or one_less_max<target"
+      ],
+      "scope": "matched_pull_request_cases",
+      "excludes": [
+        "Mathlib",
+        "RSS",
+        "correctness_coverage"
+      ],
+      "cost": {
+        "entry": "round-focus-cost",
+        "key": "focus/cost",
+        "unit": "UTF8_bytes",
+        "raw": "resubmit.json",
+        "reply": "pr-focus",
+        "excludes": [
+          "tokens",
+          "input",
+          "reasoning"
+        ]
+      }
+    },
+    "sources": {
+      "cache": {
+        "year": 2011,
+        "url": "https://mrmgroup.cs.princeton.edu/papers/MICRO11_SHiP_Wu_Final.pdf",
+        "relation": "reuse_by_site"
+      },
+      "reviewed": [
+        {
+          "topic": "typed_stack_transformers",
+          "venue": "POPL 2027",
+          "url": "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/94/Fully-Dependent-Abstract-Machines"
+        },
+        {
+          "topic": "type_slicing",
+          "venue": "POPL 2027",
+          "url": "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/48/Bidirectional-Type-Slicing"
+        }
+      ],
+      "independent": [
+        "Policy.lean",
+        "../round/Minimum.lean"
+      ]
     }
   }
 }

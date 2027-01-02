@@ -16,8 +16,8 @@ pub fn main() -> u8 {
                 blood_lean.arena_replay(args[1], args[2], args[3])?
             } else if args.len() == 3 && args[0] == "--published" {
                 blood_lean.arena_published(args[1], args[2])?
-            } else if args.len() == 3 && args[0] == "--submission" {
-                blood_lean.arena_submission(args[1], args[2])?
+            } else if (args.len() == 3 || args.len() == 4) && args[0] == "--submission" {
+                blood_lean.arena_submission(args[1], args[2], if args.len()==4 { args[3] } else { "" })?
             } else if args.len() == 4 && args[0] == "--corpus" {
                 blood_lean.arena_corpus(args[1], args[2], args[3])?
             } else if args.len() == 3 && args[0] == "--readers" {

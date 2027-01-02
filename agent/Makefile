@@ -56,7 +56,7 @@ agent-result:
 .PHONY: agent-report
 agent-report: $(SB)/measure $(SB)/split
 	@sh agent/report.sh
-	@$(MAKE) -s -f agent/Makefile agent-delta | jq -e '.arena.pr==[691,695] and .pull_request.pr==[695,696] and .pull_request.mathlib==false and .local.wtn_kernel.runs==112 and .local.wtn_pooled.runs==224 and .local.transfers.cells==83318' >/dev/null
+	@$(MAKE) -s -f agent/Makefile agent-delta | jq -e '.arena.pr==[691,695] and .pull_request.pr==[695,696] and .pull_request.mathlib==false and .resubmit.mathlib==false and .resubmit.matched==51 and .local.wtn_kernel.runs==112 and .local.wtn_pooled.runs==224 and .local.transfers.cells==83318' >/dev/null
 
 verify-agent: agent-report
 
@@ -67,11 +67,12 @@ agent-pool: $(SB)/measure
 agent-delta: $(SB)/measure $(RB)/compare
 	@set -eu; tmp=$$(mktemp -d $(SB)/delta.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	$(RB)/compare pr-table 695 696 bench/round/pr.json "" > "$$tmp/pr"; cmp "$$tmp/pr" bench/round/pr.tsv; \
+	$(RB)/compare pr-table 696@e642869f50d8 696 bench/round/resubmit.json "" > "$$tmp/resubmit"; cmp "$$tmp/resubmit" bench/round/resubmit.tsv; \
 	$(SB)/measure kernel agent/kernel.json total > "$$tmp/total"; \
 	$(SB)/measure kernel pool agent/kernel.json agent/repeat.json total > "$$tmp/pool"; \
 	jq -ce --arg key total --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq agent/transfers.json > "$$tmp/grid"; \
 	jq -ce --slurpfile runs agent/transfers.json -f agent/batch.jq agent/batch.json > "$$tmp/wire"; \
-	jq -sce -f agent/delta.jq "$$tmp/total" bench/round/merged.json bench/arena/published.json agent/extras.json agent/kernel.json "$$tmp/grid" "$$tmp/wire" "$$tmp/pool" bench/round/pr.json agent/ci.json
+	jq -sce -f agent/delta.jq "$$tmp/total" bench/round/merged.json bench/arena/published.json agent/extras.json agent/kernel.json "$$tmp/grid" "$$tmp/wire" "$$tmp/pool" bench/round/pr.json agent/ci.json bench/round/resubmit.json bench/admission/ci.json
 
 .PHONY: agent-counts agent-counts-public agent-counts-mathlib agent-stats agent-batch agent-batch-public agent-batch-check
 

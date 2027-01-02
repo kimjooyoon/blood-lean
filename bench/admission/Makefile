@@ -71,6 +71,10 @@ admission-node:
 	@case "$${KEY:-root}" in root) jq -ce '.nodes.root' $(AD)/graph.json ;; \
 	graph/*) jq -ce --arg key "$${KEY#graph/}" '.nodes[$$key]' $(AD)/graph.json ;; \
 	history/*) jq -ce --arg key "$${KEY#history/}" --slurpfile plans bench/locality/plans.json -f $(AD)/history.jq $(AD)/history.json ;; \
+	linux) $(MAKE) -s -f $(AD)/Makefile round-resubmission KEY="" ;; \
+	linux/*) $(MAKE) -s -f $(AD)/Makefile round-resubmission KEY="$${KEY#*/}" ;; \
+	focus/cost) $(MAKE) -s -f $(AD)/Makefile round-focus-cost KEY=instructions ;; \
+	focus/*) $(MAKE) -s -f $(AD)/Makefile round-focus KEY="$${KEY#*/}" ;; \
 	ci/*|extras/*) $(MAKE) -s -f $(AD)/Makefile admission-table FILE="$(AD)/$${KEY%%/*}.json" KEY="$${KEY#*/}" ;; \
 	wtn|process|cache|mathlib|direct|checks|context|all) $(MAKE) -s -f $(AD)/Makefile admission-report KEY="$$KEY" ;; \
 	*) exit 2 ;; esac
@@ -113,3 +117,9 @@ admission-table: $(AO)/measure
 
 admission-entry:
 	@sh bench/arena/entry.sh pgo
+
+.PHONY: admission-focus
+admission-focus: $(AO)/arena $(RB)/compare $(EXPORT) .build/arena-2027-01-01/sha256
+	@set -eu; tmp=$$(mktemp -d $(AO)/focus.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
+	$(RB)/compare pr-focus "$${FROM_PR:-696@e642869f50d8}" "$${PR:-696}" "$${FILE:-$(RD)/resubmit.json}" "$${KEY:-instructions}" "$${PERCENT:-90}" "$$tmp"

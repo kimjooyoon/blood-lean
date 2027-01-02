@@ -446,8 +446,16 @@
       ],
       "next": [
         "arena",
-        "delta"
-      ]
+        "delta",
+        "admission"
+      ],
+      "runs": [
+        "53209666777",
+        "53239888136"
+      ],
+      "rev": "acc5fc7e14bc6b2afb22cfb2eb3bfeca07e2e203",
+      "resubmit": "round-resubmission",
+      "previous": "e642869f50d8"
     },
     "stream": {
       "profile": "stream",
@@ -632,6 +640,9 @@
         "extras/<case>",
         "history/<module>",
         "graph/<key>",
+        "linux",
+        "linux/<case>",
+        "focus/<metric>",
         "all"
       ],
       "check": [

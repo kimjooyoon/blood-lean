@@ -1,0 +1,139 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct FocusItem {
+    name: str,
+    weight: u64,
+}
+
+@derive(std.Json)
+struct CiFocus {
+    runs: Vec<str>,
+    metric: str,
+    percent: u64,
+    cases: u64,
+    total: u64 = 0,
+    target: u64 = 0,
+    covered: u64 = 0,
+    pivot: u64 = 0,
+    one_less_max: Option<u64> = .None,
+    selected: Vec<FocusItem> = [],
+}
+
+priv fn ci_focus(d: CiDelta, metric: str, percent: str) -> CiFocus fails { Failure } {
+    let pct = std.num.parse_u64(percent) ?? 0
+    ensure(pct>0 && pct<=100 && "$pct"==percent,"ci_percent")?
+    ensure(d.cases.len()<=1024,"ci_size")?
+    let out = CiFocus { runs:d.runs.clone(),metric:metric.clone(),percent:pct,cases:d.cases.len() }
+    let weights: Vec<FocusItem> = []
+    for row in d.cases {
+        let x = match metric {
+            "instructions" => row.after,
+            "wall_ns" => row.new_ns,
+            "regressed" => if row.after>row.before { row.after-row.before } else { 0u64 },
+            "saved" => if row.before>row.after { row.before-row.after } else { 0u64 },
+            _ => { fail Failure { label:"ci_metric" } },
+        }
+        if x==0 { continue }
+        out.total += x
+        weights.push(FocusItem { name:row.name.clone(),weight:x })
+    }
+    weights.sort_by { a,b =>
+        if a.weight>b.weight { .Less } else if a.weight<b.weight { .Greater } else { a.name.cmp(b.name) }
+    }
+    out.target = (out.total*pct+99)/100
+    for item in weights {
+        if out.covered>=out.target { break }
+        out.covered += item.weight
+        out.pivot = item.weight
+        out.selected.push(FocusItem { name:item.name.clone(),weight:item.weight })
+    }
+    ensure(out.covered>=out.target,"ci_coverage")?
+    if !out.selected.is_empty() {
+        let bound = (out.selected.len()-1)*out.pivot
+        for item in weights {
+            if item.weight>out.pivot { bound += item.weight-out.pivot }
+        }
+        ensure(bound<out.target && bound+out.pivot==out.covered,"ci_minimum")?
+        out.one_less_max = .Some(bound)
+    }
+    move out
+}
+
+@derive(std.Json)
+struct FocusCost {
+    commands: u64 = 1,
+    raw_bytes: u64,
+    reply_bytes: u64,
+    cases: u64,
+    selected: u64,
+    covered: u64,
+    total: u64,
+}
+
+@derive(std.Json)
+struct FocusCheck {
+    official: bool = false,
+    binary: str,
+    metric: str,
+    percent: u64,
+    runs: Vec<str>,
+    matched: u64,
+    tested: u64 = 0,
+    expected_rejections: u64 = 0,
+    wall_ns: u64 = 0,
+    instructions: u64 = 0,
+    peak_bytes: u64 = 0,
+}
+
+priv fn ci_replay_focus(d: CiDelta, query: CiFocus, tmp: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
+    ensure(tmp.starts_with(".build/admission/focus.") && !tmp.contains(".."),"ci_tmp")?
+    let exe = ".build/admission/arena"
+    let report = FocusCheck { binary:file_key(exe)?,metric:query.metric.clone(),percent:query.percent,
+        runs:query.runs.clone(),matched:d.matched }
+    for pick in query.selected {
+        for row in d.cases {
+            if row.name!=pick.name { continue }
+            let key = row.name
+            ensure(!key.starts_with("/") && !key.contains(".."),"ci_path")?
+            let extra = key=="perf/grind-ring-5" || key=="perf/unit-like-eta-fail"
+            if extra { let _ = invoke("sh",["bench/arena/replay-input.sh",key.clone(),tmp.clone()],0)? }
+            let base = if extra { tmp.clone() } else { ARENA_ARCHIVE }
+            let side = if row.expected=="accept" { "good" } else { "bad" }
+            let file = "$base/$side/$key.ndjson"
+            ensure(file_key(file)?==row.sha256,"ci_input")?
+            let sample = MacSamples { checker:"admission" }
+            sample_argv(mut sample,file,[exe.clone(),file.clone()])?
+            let expected = if row.expected=="accept" { 0u8 } else { 1u8 }
+            ensure(case_status(sample.exit,expected)=="correct","ci_decision")?
+            ensure(file_key(file)?==row.sha256,"ci_changed")?
+            report.tested += 1
+            if expected==1 { report.expected_rejections += 1 }
+            report.wall_ns += sample.wall_ns[0]
+            report.instructions += sample.instructions[0]
+            report.peak_bytes = std.num.max(report.peak_bytes,sample.max_rss[0])
+            if extra { std.sys.Fs.remove(file)? }
+            break
+        }
+    }
+    ensure(report.tested==query.selected.len() && file_key(exe)?==report.binary,"ci_replay")?
+    "${std.json.encode(report)}\n"
+}
+
+priv fn ci_focus_controls() -> str fails { Failure } {
+    let d = CiDelta { baseline:"",candidate:"",runs:[],results_sha256:[],labeled:[],correct:[],declined:[],perf:[] }
+    for name in ["c","b","a"] {
+        d.cases.push(CiMatch { name:name.clone(),sha256:"",expected:"accept",before:8,after:5,
+            old_ns:4,new_ns:3,old_rss:1,new_rss:1 })
+    }
+    let empty = ci_focus(d,"regressed","100")?
+    let tied = ci_focus(d,"instructions","66")?
+    let next = ci_focus(d,"instructions","67")?
+    ensure(empty.target==0 && empty.total==0 && empty.selected.is_empty() && !empty.one_less_max.is_some(),
+        "ci_empty_slice")?
+    ensure(tied.target==10 && tied.covered==10 && tied.selected.len()==2 && tied.selected[0].name=="a" &&
+        tied.selected[1].name=="b" && (tied.one_less_max ?? 0)==5 && next.target==11 &&
+        (next.one_less_max ?? 0)==10 && next.selected.len()==3,"ci_tie")?
+    "ok\n"
+}

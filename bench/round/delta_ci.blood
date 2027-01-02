@@ -186,7 +186,9 @@ priv fn ci_pin(id: str, full: bool = false) -> CiPin fails { Failure } {
             digest:"187704b57461aa3dc89debd149027e8dff65567089a7ff14671ce5d5de5dce6e" },
         "695" => CiPin { id:"695", rev:PR695_REV, run:"53209666777", head:"7e34c3bcf0b3941dbc5e5cbfb520c96dc46b3ce5",
             digest:"647c9566ded7213bb0981fd52936c908477a9ac5ff0aae944e0ce3f380b2a4cb" },
-        "696" => CiPin { id:"696", rev:PR696_REV, run:"53224504267", head:"fbc676b9f45818a6c4a956e07278698ccfa77830",
+        "696" => CiPin { id:"696", rev:ADMISSION_REV, run:"53239888136", head:ADMISSION_HEAD,
+            digest:"fe2e256f6db2df4830e4fd1774457694cb9ec348ba04ef33bf068a7fae008beb" },
+        "696@e642869f50d8" => CiPin { id:"696@e642869f50d8", rev:PR696_REV, run:"53224504267", head:"fbc676b9f45818a6c4a956e07278698ccfa77830",
             digest:"3d293c494e9fa994c4945b9afd3a0c5d3773174c2914903b0fefde1d6ab35915" },
         _ => fail Failure { label:"ci_pr" },
     }
@@ -238,7 +240,7 @@ priv fn ci_pairs(a: CiRun, b: CiRun, first: CiPin, second: CiPin, full: bool) ->
     "${std.json.encode(delta)}\n"
 }
 
-pub fn ci_table(file: str, full: bool = false, key: str = "", old_id: str = "691", new_id: str = "695") -> str
+priv fn ci_data(file: str, full: bool, old_id: str, new_id: str) -> CiDelta
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
     let raw = std.sys.Fs.read_regular_bounded_nofollow(file, 131072)?
     let d = std.json.decode<CiDelta>(std.text.from_utf8_lossy(raw.view_of()))?
@@ -263,6 +265,12 @@ pub fn ci_table(file: str, full: bool = false, key: str = "", old_id: str = "691
     }
     ci_totals(mut d)?
     ensure("${std.json.encode(d)}\n" == std.text.from_utf8_lossy(raw.view_of()), "ci_summary")?
+    move d
+}
+
+pub fn ci_table(file: str, full: bool = false, key: str = "", old_id: str = "691", new_id: str = "695") -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, Failure } {
+    let d = ci_data(file,full,old_id,new_id)?
     if !key.is_empty() {
         for p in d.cases {
             if p.name != key { continue }

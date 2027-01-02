@@ -46,6 +46,8 @@ priv fn board_controls() needs { std.sys.Fs }
     ensure((second.standings[1].blood ?? "") == PR695_BLOOD, "round_compiler")?
     let third = score_matrix(pinned.replace(PR691_REV, PR696_REV), "", files, mut playable)?
     ensure((third.standings[1].blood ?? "") == PR696_BLOOD, "fused_compiler")?
+    let admission = score_matrix(pinned.replace(PR691_REV, ADMISSION_REV), "", files, mut playable)?
+    ensure((admission.standings[1].blood ?? "") == ADMISSION_BLOOD, "admission_compiler")?
     let other = score_matrix(pinned.replace(PR691_REV, "next"), "", files, mut playable)?
     ensure((present.standings[1].blood ?? "") == PR691_BLOOD && !other.standings[1].blood.is_some() &&
            !ours.blood.is_some(), "submitted_compiler")?
