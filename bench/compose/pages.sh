@@ -14,7 +14,7 @@ jq -sce --slurpfile previous bench/trail/audit.json --slurpfile ticks "$src/weig
         [range(0;($first|length)) as $j | [$first[$j],$last[$j]] |
             def avg($k): map(.[$k]|tonumber)|add/length|round;
             {id:.[0][0],ns:[avg(2),avg(3)],instructions:[avg(5),avg(6)],saved:(avg(5)-avg(6))}] end;
-    . as [$s,$lib,$test,$stream,$audit,$golden,$controls,$memo,$eq,$replay] |
+    . as [$s,$lib,$test,$stream,$audit,$golden,$controls,$memo,$eq,$replay,$pairs] |
     ($s|{order,official}) as $label |
     ($s.mac) as $perf |
     ($s.wtn) as $wtn |
@@ -31,7 +31,8 @@ jq -sce --slurpfile previous bench/trail/audit.json --slurpfile ticks "$src/weig
         then error("audit_scope") else
         [$v.name,$v.shadow.composed,$u.lazy.nodes,$v.lazy.nodes] +
             (if $t==null then [] else [$t.before.ticks,$t.after.ticks] end) end] as $scope |
-    if $s.order!=$lib.order or $s.official or $lib.official or
+    if $s.order!=$pairs.order or $s.wtn.wins!=$pairs.all.wins or $s.wtn.pairs!=$pairs.all.pairs or
+        $s.order!=$lib.order or $s.official or $lib.official or
         ($cost|length)!=$s.mac.n or $s.mac.n!=51 or $s.wtn.roots!=24 or $test.steps.composed!=$test.steps.restored or $test.steps.composed!=9 or $replay.n!=44 or $replay.totals[1]!=$replay.totals[2] or $s.audit.composed!=$s.audit.restored or
         $rest.n!=50 or $s.audit.skipped_steps!=$s.audit.replayed_steps or
         $audit.reused!=$s.audit.exact or $s.audit.reused!=$s.audit.exact or
@@ -65,6 +66,7 @@ jq -sce --slurpfile previous bench/trail/audit.json --slurpfile ticks "$src/weig
       {id:"compose-proof",body:{model:"bench/compose/Compose.lean",lemmas:["selectors","application","capture","shift","reversed"],
         implementation_proved:false,program:"bench/compose/compose.blood",guards:["arity","index","lambda","visibility","head","fields","support"],
         variables:["post","constructor","outer"],bound:15,scope:"one check"}},
+      {id:"compose-pairs",body:$pairs},
       {id:"compose-replay",body:($replay|del(.rows))},
       {id:"compose-depth",body:{threads:1,trigger:"ResourceLimit:max typechecker recursion depth exceeded",
         depth:16384,stack_bytes:67108864,checks:["eager","lazy","shadow"]}},
@@ -78,9 +80,25 @@ jq -sce --slurpfile previous bench/trail/audit.json --slurpfile ticks "$src/weig
         wtn:{vs_lean:$wtn.vs_lean,vs_parent:$wtn.x,met:$wtn.met}})}
     ] as $p |
     [{id:"compose",body:{v:1,official:false,order:$s.order,next:($p|map(.id))}}]+$p end' \
-    "$src"/{summary,library,test,stream,audit,golden,controls}.json agent/memo.json "bench/pivot/equality.json" "$src/replay.json" > "$tmp/index"
+    "$src"/{summary,library,test,stream,audit,golden,controls}.json agent/memo.json "bench/pivot/equality.json" "$src/replay.json" "$src/pairs.json" > "$tmp/index"
 jq -sce -f bench/relay/work.jq "$tmp/index" "$src"/{weights,trace,kernel}.json > "$tmp/work"
 mv "$tmp/work" "$tmp/index"
+jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --rawfile cpu "$src/linux-cpu.tsv" \
+    -f bench/nested/arena.jq "$src"/{linux,labels,target,peak,rates}.json > "$tmp/linux"
+reference=$(jq -er '.candidate[:12]' bench/round/ci.json)
+jq -sce --rawfile history "$src/history.tsv" --arg reference "$reference" -f bench/route/score.jq \
+    "$tmp/index" "$tmp/linux" "$src/linux.json" > "$tmp/scored"
+jq -ec --slurpfile omission "$src/omission.json" --slurpfile groups "$src/bands.json" 'def rename: sub("^route-";"compose-");
+    map(if (.id|startswith("route-")) then .id|=rename |
+        if (.body.next|type)=="array" then .body.next|=map(rename)
+        elif (.body.next|type)=="string" then .body.next|=rename else . end
+        else . end) + [{id:"compose-bands",body:$groups[0]},{id:"compose-omit",body:$omission[0]}] | .[0].body.next=map(.id)[1:]' "$tmp/scored" > "$tmp/detailed"
+jq -ec -f "$src/result.jq" "$tmp/detailed" > "$tmp/result"
+jq -ec --slurpfile paired "$src/platform.json" '
+    $paired[0] as $x | INDEX(.id) as $p |
+    if $x.order!=$p["compose-speed"].body.order or $x.runs!=$p["compose-omit"].body.runs or
+       $x.matched!=$p["compose-score"].body.matched then error("platform_scope")
+    else . + [{id:"compose-platform",body:$x}] | .[0].body.next=map(.id)[1:] end' "$tmp/result" > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn compose_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

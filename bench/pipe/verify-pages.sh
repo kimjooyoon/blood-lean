@@ -86,6 +86,13 @@ mkdir "$tmp/empty"
             elif [[ $tag == compose ]]; then
                 sample compose-perf compose-without compose-wtn compose-gain compose-audit compose-replay
                 sample compose-local
+                sample compose-score compose-omit compose-wtn compose-audit compose-pairs
+                sample compose-result
+                jq -e 'INDEX(.id) as $p | $p["compose-result"].body as $r |
+                  $r.pr==($p["compose-score"].body|{run,rev,matched,mathlib,correct,eligible,positions,delta:.vs[0]}) and
+                  $r.wall==($p["compose-omit"].body.wall_ns|{wins,positive_without_one,min_x:(.lower.x*10000|round/10000)}) and
+                  $r.wtn_local==($p["compose-wtn"].body|{decls,roots,vs_lean,vs_parent:.x,met,pairs,wins,median_x:($p["compose-pairs"].body.all.ratio_ppm[1]/1000000)}) and
+                  $r.audit_local==($p["compose-audit"].body|{composed,restored})' ../index >/dev/null
                 jq -e 'INDEX(.id) as $p | $p["compose-speed"].body as $s |
                   $p["compose-local"].body as $r | $p["compose-without"].body as $w |
                   $p["compose-audit"].body as $a | $p["compose-replay"].body as $t |
@@ -126,13 +133,13 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
            mcp_request_bytes:($calls|split("\n")|.[$n]|size),mcp_reply_bytes:($reply|split("\n")|.[$n+1]|size)}}
      else {} end) as $group |
     ((if $tag=="witness" or $tag=="trail" or $tag=="compose" then
-        if ($score|length)!=(if $tag=="trail" then 6 else 4 end) or $score[2].calls!=(if $tag=="compose" then 6 elif $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
+        if ($score|length)!=(if $tag=="trail" or $tag=="compose" then 6 else 4 end) or $score[2].calls!=(if $tag=="compose" then 6 elif $tag=="trail" then 5 else 4 end) or $score[3].calls!=1 or
            ($score[3]|.mcp_request_bytes+.mcp_reply_bytes)>=($score[2]|.mcp_request_bytes+.mcp_reply_bytes)
         then error("result_cost") else
            {result:{before:$score[2],after:$score[3],metric:"utf8",first_id:1,includes_handshake:false}}
         end
-     else {} end) + (if $tag=="trail" then
-        if $score[4].calls!=4 or $score[5].calls!=1 or
+     else {} end) + (if $tag=="trail" or $tag=="compose" then
+        if $score[4].calls!=(if $tag=="compose" then 5 else 4 end) or $score[5].calls!=1 or
            ($score[5]|.mcp_request_bytes+.mcp_reply_bytes)>=($score[4]|.mcp_request_bytes+.mcp_reply_bytes)
         then error("pr_result_cost") else
            {pr_result:{before:$score[4],after:$score[5],metric:"utf8",first_id:1,includes_handshake:false}}

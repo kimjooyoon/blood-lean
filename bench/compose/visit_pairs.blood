@@ -1,0 +1,80 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct VisitPairs {
+    pairs: u64,
+    wins: u64,
+    ties: u64,
+    ratio_ppm: Vec<u64>,
+}
+
+@derive(std.Json)
+struct VisitBands {
+    v: u64 = 1,
+    official: bool = false,
+    order: Vec<str>,
+    numerator: str,
+    unit: str,
+    per_visit: u64,
+    quartiles: Vec<u64>,
+    all: VisitPairs,
+    chain: VisitPairs,
+    budget: VisitPairs,
+    parent_first: VisitPairs,
+    trial_first: VisitPairs,
+}
+
+struct Ratios {
+    values: Vec<u64>,
+    wins: u64 = 0,
+    ties: u64 = 0,
+}
+
+priv fn Ratios.add(mut acc: Ratios, parent: u64, trial: u64) {
+    acc.values.push(parent * 1_000_000 / trial)
+    if parent > trial { acc.wins += 1 }
+    if parent == trial { acc.ties += 1 }
+}
+
+priv fn centre(v: Vec<u64>, k: u64) -> u64 { (v[k-1] + v[k]) / 2 }
+
+priv fn bands(move acc: Ratios) -> VisitPairs fails { Failure } {
+    let n = acc.values.len()
+    ensure(n == 16 || n == 32, "pair_count")?
+    let v = move acc.values
+    v.sort()
+    VisitPairs { pairs:n, wins:acc.wins, ties:acc.ties,
+                 ratio_ppm:[centre(v,n/4),centre(v,n/2),centre(v,3*n/4)] }
+}
+
+priv fn kernel_pairs(data: Vec<ScratchKernel>) -> str fails { Failure } {
+    ensure(data.len()==2, "pair_batches")?
+    let all = Ratios { values:[] }
+    let chain = Ratios { values:[] }
+    let budget = Ratios { values:[] }
+    let left = Ratios { values:[] }
+    let right = Ratios { values:[] }
+    for packet in data {
+        for i in 0..(packet.visits.len()/4) {
+            let parent = 0u64
+            let trial = 0u64
+            let first = false
+            for j in 0..4u64 {
+                let row = packet.visits[4*i+j]
+                if row.tool == 2 { parent = median(row.ns) }
+                if row.tool == 3 {
+                    trial = median(row.ns)
+                    first = parent == 0
+                }
+            }
+            ensure(parent > 0 && trial > 0 && parent < 180_000_000_000 && trial < 180_000_000_000, "pair_time")?
+            all.add(parent,trial)
+            if packet.visits[4*i].module == "Chain" { chain.add(parent,trial) } else { budget.add(parent,trial) }
+            if first { right.add(parent,trial) } else { left.add(parent,trial) }
+        }
+    }
+    let report = VisitBands { order:["trail","compose"], numerator:"trail", unit:"visit_median_ns", per_visit:SK_REPS,
+        quartiles:[25,50,75], all:bands(move all)?, chain:bands(move chain)?, budget:bands(move budget)?,
+        parent_first:bands(move left)?, trial_first:bands(move right)? }
+    "${std.json.encode(report)}\n"
+}

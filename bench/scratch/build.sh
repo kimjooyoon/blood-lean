@@ -59,6 +59,10 @@ case "$1" in
                     mv "$tmp/control" "$f"
                 done
             fi
+            if test "$target_profile" = compose; then
+                cp bench/compose/visit_pairs.blood "$tmp/src/"
+                git apply --unidiff-zero --directory="$tmp" -p1 bench/compose/paired.patch
+            fi
             if test "$profile" = fold; then
                 cp bench/fold/impact.blood "$tmp/src/"
                 git apply --unidiff-zero --directory="$tmp" -p1 bench/fold/impact.patch

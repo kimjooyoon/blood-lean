@@ -13,7 +13,7 @@ $(CO_BIN)/binders: $(wildcard bench/binders/*.blood)
 $(CO_BIN)/arena $(CO_BIN)/shadow $(CO_BIN)/binders $(CO_BIN)/smoke: $(CO_BASE)
 	@sh $(SG)/build.sh $(@F) compose >&2
 
-$(CO_BIN)/measure: $(RX_BENCH) $(CO)/controls.sha256 $(SG)/build.sh
+$(CO_BIN)/measure: $(RX_BENCH) $(CO)/paired.patch $(CO)/visit_pairs.blood $(CO)/controls.sha256 $(SG)/build.sh
 	@sh $(SG)/build.sh measure compose >&2
 
 $(CO_BIN)/lab-trial: $(CO_BASE) $(RD)/Golden.ndjson.gz $(AP)/lab.sh
@@ -70,7 +70,7 @@ compose-check: compose-build compose-proof compose-audit $(CO_BIN)/smoke $(CO_BI
 compose-pages: $(CO_BIN)/blood-lean $(CO_BIN)/measure $(RB)/compare
 	@bash $(PIPE)/verify-pages.sh compose | cmp - $(CO)/wire.json
 
-verify-compose: compose-proof compose-smoke compose-pages
+verify-compose: compose-pairs verify-compose-linux compose-proof compose-smoke compose-pages
 	@bash $(RT)/verify.sh verify compose
 	@sh $(FD)/verify-mathlib.sh compose
 	@bash $(RL)/library.sh compose | cmp - $(CO)/library.json
@@ -104,6 +104,10 @@ compose-mathlib: $(RB)/compare $(TR_BIN)/arena $(CO_BIN)/arena
 compose-stream: $(CO_BIN)/arena replay-inputs
 	@bash $(RX)/stream.sh compose
 
+.PHONY: compose-pairs
+compose-pairs: $(CO_BIN)/measure
+	@bash $(CO)/pairs.sh | cmp - $(CO)/pairs.json
+
 .PHONY: compose-weights compose-trace
 $(CO_BIN)/weights: $(CO_BASE) $(RL)/weigh.blood $(RL)/weigh_main.blood $(RL)/weights.blood $(RL)/weights.patch $(RL)/weights.sh
 	@bash $(RL)/weights.sh --build compose
@@ -114,3 +118,26 @@ compose-weights: $(CO_BIN)/weights
 
 compose-trace: $(CO_BIN)/lab-trial
 	@bash $(RL)/trace.sh compose
+
+.PHONY: compose-linux compose-fetch compose-peers verify-compose-linux
+compose-linux: $(RB)/compare
+	@sh $(RX)/node.sh compose table
+
+compose-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch compose
+	@bash $(RL)/job.sh --fetch compose
+
+compose-peers: $(RB)/compare
+	@cat $(CO)/peers.tsv
+
+compose-platform: $(RB)/compare
+	@bash $(TR)/platform.sh compose
+
+.PHONY: compose-platform
+verify-compose-linux: $(RB)/compare
+	@bash $(TR)/platform.sh compose | cmp - $(CO)/platform.json
+	@sh $(RX)/linux.sh compose
+	@bash $(RL)/check.sh compose
+	@set -eu; profile=compose; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f $(PV)/omission.jq "$$d/linux.json" "$$d/omission.json" >/dev/null

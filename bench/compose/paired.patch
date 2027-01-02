@@ -1,0 +1,9 @@
+--- a/src/recheck.blood
++++ b/src/recheck.blood
+@@ -248,2 +248,6 @@
+     }
++    if key == "pairs" {
++        let _ = scratch_kernel_table(data,"total")?
++        return kernel_pairs(data)?
++    }
+     scratch_kernel_table(data,key)?
