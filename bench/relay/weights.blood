@@ -1,0 +1,65 @@
+namespace leaner
+
+@derive(Copy)
+struct Weight {
+    id: u64 = 0,
+    ticks: u64 = 0,
+    nodes: u64 = 0,
+    retries: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct Leader {
+    id: u64,
+    decl: str,
+    ticks: u64,
+    nodes: u64,
+    retries: u64,
+}
+
+@derive(std.Json)
+pub struct Weights {
+    declarations: u64,
+    ticks: u64 = 0,
+    nodes: u64 = 0,
+    retries: u64 = 0,
+    fallback: u64 = 0,
+    top: Vec<Leader> = [],
+}
+
+pub fn weights(env: Env, cfg: CheckConfig) -> Weights
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    if cfg.num_threads != 1 || hc2_there(true) { fail KernelError.make("WeightMode", "") }
+    let _ = validate_env(env, cfg, true)?
+    let engine = InOrder.new(env, cfg)?
+    defer { engine.hc[0].second.give_back() }
+    let out = Weights { declarations: env.decls.len() }
+    let top: [Weight; 8] = [Weight {}; 8]
+    let before = engine.hc[0].nodes.len()
+    for i in 0..env.decls.len() {
+        let attempts = engine.hc[0].branches.attempts
+        if engine.run(env, i, i + 1, cfg)? != i + 1 { fail KernelError.make("WeightScope", "") }
+        let steps = engine.hc[0].branches.ticks
+        let end = engine.hc[0].branches.dropped + engine.hc[0].nodes.len()
+        let count = engine.hc[0].branches.attempts - attempts
+        let row = Weight { id: i, ticks: steps - out.ticks, nodes: end - before, retries: if count > 0 { count - 1 } else { 0 } }
+        out.ticks = steps
+        out.nodes += row.nodes
+        out.retries += row.retries
+        before = end
+        for j in 0..8u64 {
+            if row.ticks > top[j].ticks || (row.ticks == top[j].ticks && row.id < top[j].id) {
+                let tmp = top[j]
+                top[j] = row
+                row = tmp
+            }
+        }
+    }
+    out.fallback = engine.hc[0].gave_up
+    for row in top {
+        if row.ticks != 0 {
+            out.top.push(Leader { id: row.id, decl: env.name_to_str(env.decls[row.id].name), ticks: row.ticks, nodes: row.nodes, retries: row.retries })
+        }
+    }
+    move out
+}

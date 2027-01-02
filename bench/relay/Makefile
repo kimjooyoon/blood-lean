@@ -68,7 +68,7 @@ relay-check: relay relay-proof relay-audit $(RL_BIN)/smoke $(RL_BIN)/shadow $(RL
 	@bash $(BU)/transport.sh relay | cmp - $(RL)/transport.json
 	@sh $(SG)/check.sh relay
 
-verify-relay: relay-proof relay-smoke relay-pages $(RB)/compare $(RL_BIN)/measure
+verify-relay: relay-proof relay-smoke relay-pages verify-relay-linux $(RB)/compare $(RL_BIN)/measure
 	@bash $(RT)/verify.sh verify relay
 	@sh $(FD)/verify-mathlib.sh relay
 	@bash $(RL)/library.sh | cmp - $(RL)/library.json
@@ -100,3 +100,28 @@ relay-pages: $(RL_BIN)/blood-lean $(RL_BIN)/measure $(RB)/compare
 
 relay-dist: relay verify-relay
 	@sh $(RT)/dist.sh relay
+
+.PHONY: relay-weights relay-trace relay-linux relay-fetch relay-peers verify-relay-linux
+$(RL_BIN)/weights: $(RL_BASE) $(RL)/weigh.blood $(RL)/weigh_main.blood $(RL)/weights.blood $(RL)/weights.patch $(RL)/weights.sh
+	@bash $(RL)/weights.sh --build
+
+relay-weights: $(RL_BIN)/weights
+	@bash $(RL)/weights.sh | cmp - $(RL)/weights.json
+	@cat $(RL)/weights.json
+
+relay-trace: $(RL_BIN)/lab-trial
+	@bash $(RL)/trace.sh
+
+relay-linux: $(RB)/compare
+	@sh $(RX)/node.sh relay table
+
+relay-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch
+	@bash $(RL)/job.sh --fetch
+
+relay-peers: $(RB)/compare
+	@cat $(RL)/peers.tsv
+
+verify-relay-linux: $(RB)/compare
+	@sh $(RX)/linux.sh relay
+	@bash $(RL)/check.sh

@@ -202,7 +202,7 @@ priv fn ci_history(file: str, id: str) -> str needs { std.sys.Fs } fails { std.s
     let prior = history_row(c,1,latest)?
     let key = "696"
     for (stage,next) in [("redex","696@cde720ff0cf2"),("fold","696@dfbe33bab5ce"),("burst","696@c4548072e920"),
-                         ("nested","696@d02eb47d0554"),("apart","696@d594a7b643e9")] {
+                         ("nested","696@d02eb47d0554"),("apart","696@d594a7b643e9"),("route","696@d200046e34b2")] {
         if key == pin.paired_from { break }
         let record = ci_data("bench/$stage/linux.json",false,key,next)?
         ensure(prior==history_row(record,0,latest)?,"ci_chain")?

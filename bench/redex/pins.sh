@@ -5,6 +5,7 @@ case "$profile" in
     nested) first=696@c4548072e920; second=696@d02eb47d0554; run=53262871318 ;;
     apart) first=696@d02eb47d0554; second=696@d594a7b643e9; run=53267220225 ;;
     route) first=696@d594a7b643e9; second=696@d200046e34b2; run=53269221619 ;;
+    relay) first=696@d200046e34b2; second=696@d75211d6fd81; run=53278897828 ;;
     *) exit 2 ;;
 esac
 d=bench/$profile

@@ -1,0 +1,8 @@
+namespace blood_lean
+
+pub fn weights(file: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let env = read_env(file)?
+    let report = leaner.weights(env, policy(1))?
+    std.json.encode(report)
+}

@@ -38,13 +38,53 @@ priv fn rate_delta(old: u64, new: u64, a: u64, b: u64, before: u64, after: u64) 
     CiTimeChange { wall_ns:wall, cpu_ns:cpu, work_ns:work, cost_ns:cpu-work, wall_minus_cpu_ns:wall-cpu }
 }
 
-priv fn ci_rates(a: CiRun, b: CiRun, d: CiDelta) -> str fails { Failure } {
+@derive(std.Json)
+struct CiRange {
+    count: u64 = 0,
+    wall_ns: Vec<u64> = [0,0],
+    cpu_ns: Vec<u64> = [0,0],
+    instructions: Vec<u64> = [0,0],
+    rss_max: Vec<u64> = [0,0],
+}
+
+fn CiRange.add(mut r: CiRange, m: CiMatch, x: u64, y: u64) {
+    r.count += 1
+    r.wall_ns[0] += m.old_ns
+    r.wall_ns[1] += m.new_ns
+    r.cpu_ns[0] += x
+    r.cpu_ns[1] += y
+    r.instructions[0] += m.before
+    r.instructions[1] += m.after
+    r.rss_max[0] = std.num.max(r.rss_max[0], m.old_rss)
+    r.rss_max[1] = std.num.max(r.rss_max[1], m.new_rss)
+}
+
+@derive(std.Json)
+struct CiBands {
+    runs: Vec<str>,
+    instruction_pct: u64 = 1,
+    causal: bool = false,
+    lower: CiRange = CiRange {},
+    within: CiRange = CiRange {},
+    higher: CiRange = CiRange {},
+}
+
+priv fn ci_rates(a: CiRun, b: CiRun, d: CiDelta, bands: bool = false) -> str fails { Failure } {
     let out = CiRates { runs:d.runs.clone() }
+    let groups = CiBands { runs:d.runs.clone() }
     for row in d.cases {
         let .Some(i) = a.by_name.lookup(row.name) else { fail Failure { label:"ci_old_test" } }
         let .Some(j) = b.by_name.lookup(row.name) else { fail Failure { label:"ci_new_test" } }
         let x = a.rows[i].cpu_ns
         let y = b.rows[j].cpu_ns
+        if bands {
+            ensure(row.before > 0 && row.after > 0 && x > 0 && y > 0, "ci_rate_counts")?
+            let limit = row.before / 100
+            if row.after < row.before && row.before - row.after > limit { groups.lower.add(row,x,y) }
+            else if row.after > row.before && row.after - row.before > limit { groups.higher.add(row,x,y) }
+            else { groups.within.add(row,x,y) }
+            continue
+        }
         let delta = rate_delta(row.old_ns,row.new_ns,x,y,row.before,row.after)?
         out.total.wall_ns += delta.wall_ns
         out.total.cpu_ns += delta.cpu_ns
@@ -53,6 +93,10 @@ priv fn ci_rates(a: CiRun, b: CiRun, d: CiDelta) -> str fails { Failure } {
         out.total.wall_minus_cpu_ns += delta.wall_minus_cpu_ns
         out.rows.push(CiTimeRow { name:row.name.clone(), expected:row.expected.clone(),
             cpu_ns:[x,y], delta:move delta })
+    }
+    if bands {
+        ensure(groups.lower.count + groups.within.count + groups.higher.count == d.matched, "ci_band_scope")?
+        return "${std.json.encode(groups)}\n"
     }
     ensure(out.rows.len()==d.matched && out.total.wall_ns==d.new_wall_ns.to_i64()-d.old_wall_ns.to_i64(),
         "ci_rate_scope")?

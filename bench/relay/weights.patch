@@ -1,0 +1,17 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -2391,2 +2391,3 @@
+ fn Hc.step_on(mut h: Hc) fails { HcStop } {
++    h.branches.ticks += 1
+     let s = h.steps - 1
+@@ -7134,2 +7135,3 @@
+     h.depth = if h.max_depth < 2_147_483_647 { (h.max_depth + 1).to_i32() } else { 0 }
++    h.branches.attempts += 1
+     h.set_steps(steps)
+--- a/vendor/leaner/src/branches.blood
++++ b/vendor/leaner/src/branches.blood
+@@ -3,2 +3,4 @@
+ struct BranchMeter {
++    ticks: u64 = 0,
++    attempts: u64 = 0,
+     enabled: bool = true,

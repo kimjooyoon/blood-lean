@@ -1,0 +1,17 @@
+namespace blood_lean.weights
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, leaner.Pages } {
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        try {
+            let output = blood_lean.weights(args[0])?
+            std.sys.Stdio.write_out("$output\n")?
+            return 0
+        } catch {
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("io"),
+            leaner.KernelError { kind, .. } => std.sys.Stdio.eprintln(kind),
+        }
+    }
+    1
+}

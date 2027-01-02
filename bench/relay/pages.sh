@@ -43,6 +43,18 @@ jq -sce --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" '
     [{id:"relay",body:{v:1,official:false,order:$s.order,next:($p|map(.id))}}]+$p end' \
     "$src/summary.json" "$src/library.json" "$src/test.json" "$src/stream.json" "$src/audit.json" \
     "$src/golden.json" "$src/controls.json" > "$tmp/index"
+jq -sce -f "$src/work.jq" "$tmp/index" "$src"/{weights,trace,kernel}.json > "$tmp/work"
+mv "$tmp/work" "$tmp/index"
+jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --rawfile cpu "$src/linux-cpu.tsv" \
+    -f bench/nested/arena.jq "$src"/{linux,labels,target,peak,rates}.json > "$tmp/linux"
+reference=$(jq -er '.candidate[:12]' bench/round/ci.json)
+jq -sce --rawfile history "$src/history.tsv" --arg reference "$reference" -f bench/route/score.jq \
+    "$tmp/index" "$tmp/linux" "$src/linux.json" > "$tmp/scored"
+jq -ec --slurpfile groups "$src/bands.json" 'def rename: sub("^route-";"relay-");
+    map(if (.id|startswith("route-")) then .id|=rename |
+        if (.body.next|type)=="array" then .body.next|=map(rename)
+        elif (.body.next|type)=="string" then .body.next|=rename else . end
+        else . end) + [{id:"relay-bands",body:$groups[0]}] | .[0].body.next=map(.id)[1:]' "$tmp/scored" > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn relay_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"
