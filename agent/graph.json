@@ -39,7 +39,8 @@
         "batch",
         "phases",
         "stream",
-        "projection"
+        "projection",
+        "public"
       ],
       "summary": "agent-delta"
     },
@@ -204,6 +205,7 @@
       "read": "agent-result",
       "keys": [
         "total",
+        "public",
         "wtn",
         "all",
         "<module>"
@@ -249,7 +251,8 @@
       "probe_sha256": "53923467015e8816f1786028a50235e48cf998d3f325438c274ecb00410b2e8f",
       "next": [
         "projection",
-        "batch"
+        "batch",
+        "public"
       ],
       "C": "infer_per_projected_universe_block_then_defeq_per_alpha_class_pair",
       "samples": {
@@ -260,7 +263,8 @@
       "ratios": {
         "speed_x": "A/C",
         "vs_previous_x": "B/C"
-      }
+      },
+      "wins_vs_previous": "grouped_ns_lt_previous_ns_in_same_triple"
     },
     "delta": {
       "command": "agent-delta",
@@ -351,7 +355,8 @@
       ],
       "next": [
         "transfers",
-        "agent"
+        "agent",
+        "public"
       ]
     },
     "phases": {
@@ -537,6 +542,37 @@
       "next": [
         "transfers",
         "batch"
+      ]
+    },
+    "public": {
+      "run": "agent-public-report",
+      "inputs": [
+        "golden",
+        "surface",
+        "step-tests"
+      ],
+      "recorded": [
+        "agent-result",
+        "KEY=public"
+      ],
+      "outputs": [
+        "transfers",
+        "batch"
+      ],
+      "checks": [
+        "lean_all_cells",
+        "mcp_frames",
+        "pinned_exports",
+        "pinned_oracles"
+      ],
+      "excludes": [
+        "WTN",
+        "kernel"
+      ],
+      "next": [
+        "transfers",
+        "batch",
+        "projection"
       ]
     }
   }

@@ -41,6 +41,15 @@ agent-public agent-transfers: $(SB)/probe $(REF) corpus-checks
 	@set -eu; tmp=$$(mktemp -d $(SB)/results.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	$(SB)/probe $(if $(filter agent-public,$@),public,all) "$$tmp"
 
+.PHONY: agent-public-report
+agent-public-report: $(SB)/probe $(REF) corpus-checks
+	@set -eu; tmp=$$(mktemp -d $(SB)/public.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(SB)/probe public "$$tmp" > "$$tmp/runs"; \
+	jq -ce --arg key public --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq "$$tmp/runs" > "$$tmp/report"; \
+	$(SB)/probe batch-public "$$tmp" > "$$tmp/batch"; \
+	jq -ce --slurpfile runs "$$tmp/runs" -f agent/batch.jq "$$tmp/batch" > "$$tmp/cost"; \
+	jq -sce '{scope:"public",transfers:.[0],batch:.[1]}' "$$tmp/report" "$$tmp/cost"
+
 agent-result:
 	@jq -ce --arg key "$${KEY:-all}" --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq "$${FILE:-agent/transfers.json}"
 

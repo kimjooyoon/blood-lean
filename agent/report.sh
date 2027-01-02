@@ -10,6 +10,21 @@ result total agent/transfers.json | jq -e '
     .cells==83318 and .accepted==2025 and .rejected==81293 and .asymmetric==3 and
     .previous_inferences==1530 and .inferences==486 and .comparisons==62349 and
     .previous_packed_bytes==2546 and .packed_bytes==2442 and .calls==5 and .response_bytes>.packed_bytes' >/dev/null
+jq -c '.[0:3]' agent/transfers.json > "$tmp/public"
+result public "$tmp/public" > "$tmp/public-stats"
+result public agent/transfers.json > "$tmp/full-stats"
+cmp "$tmp/public-stats" "$tmp/full-stats"
+jq -e '.cells==82980 and .comparisons==62011 and .previous_inferences==1506 and
+    .inferences==462 and .pairs==27 and .wins_vs_previous<=.pairs' "$tmp/public-stats" >/dev/null
+for key in total wtn all; do
+    if result "$key" "$tmp/public" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+    grep -q 'transfer_report' "$tmp/err"
+done
+for change in 'reverse' 'del(.[1])' '.[2].export_sha256=.[1].export_sha256' '.[1].n-=1'; do
+    jq -c "$change" "$tmp/public" > "$tmp/mutant"
+    if result public "$tmp/mutant" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+    grep -q 'transfer_report' "$tmp/err"
+done
 result wtn agent/transfers.json | jq -e '
     .cells==338 and .accepted==24 and .rejected==314 and .comparisons==338 and
     .previous_inferences==24 and .inferences==24 and .calls==2' >/dev/null

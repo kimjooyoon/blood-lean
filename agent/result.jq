@@ -25,10 +25,14 @@ def valid:
     (.format == "flip" or .format == "hex" or (.format == "groups" and .asymmetric == 0)) and
     (.mcp | frame) and .mcp.response_bytes > .packed_bytes and
     (if wtn then (.named | frame) else .named == {calls:0,request_bytes:0,response_bytes:0} end);
+def paired_wins:
+    . as $run | [range(.grouped_ns|length) |
+        select($run.grouped_ns[.] < $run.previous_ns[.])] | length;
 def total:
     {cells:map(.cells)|add,accepted:map(.accepted)|add,rejected:map(.rejected)|add,
      asymmetric:map(.asymmetric)|add,comparisons:map(.comparisons)|add,
      previous_inferences:map(.previous_inferences)|add,inferences:map(.inferences)|add,
+     pairs:map(.previous_ns | length)|add,wins_vs_previous:map(paired_wins)|add,
      previous_ns:map(.previous_ns | median)|add,previous_packed_bytes:map(.previous_packed_bytes)|add,
      individual_ns:map(.individual_ns | median)|add,grouped_ns:map(.grouped_ns | median)|add,
      plain_bytes:map(.plain_bytes)|add,packed_bytes:map(.packed_bytes)|add,
@@ -37,11 +41,14 @@ def total:
     | . + {vs_previous_x:(.previous_ns/.grouped_ns),speed_x:(.individual_ns/.grouped_ns),inference_x:(.cells/.inferences),
            payload_x:(.plain_bytes/.packed_bytes),wire_bytes:(.request_bytes+.response_bytes)};
 . as $runs |
-if length != ($pins[0] | length) or
+if (type != "array") or
+   (length != ($pins[0] | length) and
+    ($key != "public" or map(.module) != ($pins[0] | map(select(wtn | not) | .module)))) or
    any(range(length); . as $i | ($runs[$i] | pinned($pins[0][$i]) and valid | not))
 then error("transfer_report")
 elif $key == "total" then total
 elif $key == "wtn" then map(select(wtn)) | total
+elif $key == "public" then map(select(wtn | not)) | total
 elif $key == "all" then .
 else .[] | select(.module == $key)
 end

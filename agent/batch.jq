@@ -1,9 +1,10 @@
 def bytes: .request_bytes+.response_bytes;
 def frame($n): .calls==$n and .request_bytes>0 and .response_bytes>0;
-if .sets != ($runs[0]|length) or .cells != ($runs[0]|map(.cells)|add) or .manifest_bytes<=0 or
+($runs[0] | length) as $count |
+if ($count != 5 and $count != 3) or .sets != $count or .cells != ($runs[0]|map(.cells)|add) or .manifest_bytes<=0 or
    .single.request_bytes != ($runs[0]|map(.mcp.request_bytes)|add) or
    .single.response_bytes != ($runs[0]|map(.mcp.response_bytes)|add) or
-   (.single|frame(5)|not) or (.single_start|frame(10)|not) or
+   (.single|frame($count)|not) or (.single_start|frame(2*$count)|not) or
    (.bound|frame(1)|not) or (.bound_start|frame(2)|not) then error("batch_frames")
 else {
     sets,cells,manifest_bytes,
