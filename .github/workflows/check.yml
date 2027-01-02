@@ -72,6 +72,12 @@ on:
       - 'bench/congruent/CongruentTest.ndjson.gz'
       - 'bench/congruent/test.sh'
       - 'bench/congruent/test.json'
+      - 'bench/frontier/*.sha256'
+      - 'bench/frontier/Makefile'
+      - 'bench/frontier/audit.blood'
+      - 'bench/frontier/audit.sh'
+      - 'bench/frontier/audit.json'
+      - 'bench/frontier/probe.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -146,6 +152,12 @@ on:
       - 'bench/congruent/CongruentTest.ndjson.gz'
       - 'bench/congruent/test.sh'
       - 'bench/congruent/test.json'
+      - 'bench/frontier/*.sha256'
+      - 'bench/frontier/Makefile'
+      - 'bench/frontier/audit.blood'
+      - 'bench/frontier/audit.sh'
+      - 'bench/frontier/audit.json'
+      - 'bench/frontier/probe.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -164,4 +176,4 @@ jobs:
           persist-credentials: false
       - run: bash bench/lens/verify.sh
       - run: make smoke
-      - run: make -s -f bench/congruent/Makefile fold-smoke pipe-smoke burst-smoke congruent-smoke
+      - run: make -s -f bench/frontier/Makefile fold-smoke pipe-smoke burst-smoke frontier-smoke frontier-audit

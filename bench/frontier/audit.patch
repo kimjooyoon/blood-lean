@@ -1,0 +1,59 @@
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -3,2 +3,5 @@
+ pub struct CheckConfig {
++    pub cut: u64 = NO_FAILURE,
++    pub later: u64 = NO_FAILURE,
++    pub refuse: u64 = NO_FAILURE,
+     retry_depth: bool = false,
+@@ -267,2 +270,7 @@
+ ) fails { KernelError } {
++    let i = decl_id.to_u64()
++    if cfg.retry_depth && (i == cfg.cut || i == cfg.later) {
++        fail KernelError.make("ResourceLimit", "max typechecker recursion depth exceeded")
++    }
++    if i == cfg.refuse { fail KernelError.make("Injected", "$i") }
+     tc.max_depth = cfg.max_depth
+--- a/vendor/leaner/src/depth.blood
++++ b/vendor/leaner/src/depth.blood
+@@ -11,2 +11,4 @@
+ pub struct Validated {
++    pub prefix: u64 = 0,
++    pub visited: u64 = 0,
+     pub env: Env,
+@@ -23,3 +25,6 @@
+         }
++        let visited = 0u64
+         for i in input.start..total {
++            if input.start + visited != i { fail KernelError.make("Gap", "$i") }
++            visited += 1
+             if engine.run(input.env, i, i + 1, input.cfg)? != i + 1 { fail KernelError.make("InternalError", "deep coverage") }
+@@ -28,5 +33,5 @@
+         input.stats.gave_up = engine.hc[0].gave_up
+-        .Ok(Validated { env: move input.env, stats: move input.stats, deep: true })
++        .Ok(Validated { visited, prefix: input.start, env: move input.env, stats: move input.stats, deep: true })
+     } catch {
+-        e => .Err(KernelError.make(e.kind, e.msg)),
++        e => .Err(KernelError.make(e.kind, "deep/${input.start}/${e.msg}")),
+     }
+@@ -37,2 +42,5 @@
+     cfg.retry_depth = cfg.max_depth == DEFAULT_TC_DEPTH
++    let prepared = can_prepare(env, cfg.num_threads)
++    let base = 8 + cfg.num_threads * 8
++    if prepared { cfg.trace = Vec.zeroed_atomic_u64(base + env.decls.len()) }
+     let start = 0u64
+@@ -48,2 +56,14 @@
+     }
++    if prepared {
++        if start >= env.decls.len() || load_at(cfg.trace, base + start) != 0 {
++            fail KernelError.make("Cut", "$start")
++        }
++        for i in 0..start {
++            let owner = load_at(cfg.trace, base + i) & 255
++            if owner == 0 || owner > cfg.num_threads { fail KernelError.make("Missing", "$i") }
++        }
++    } else if start != 0 { fail KernelError.make("Unprepared", "$start") }
++    if cfg.cut != NO_FAILURE && prepared && start != std.num.min(cfg.cut,cfg.later) {
++        fail KernelError.make("Minimum", "$start")
++    }
+     let opts = std.sys.Thread.Options { stack_bytes: .Some(64 * 1024 * 1024) }

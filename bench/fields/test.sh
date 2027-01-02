@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-case ${2:-fields} in fields|reserve|congruent) out=.build/${2:-fields} ;; *) exit 2 ;; esac
+case ${2:-fields} in fields|reserve|congruent|frontier) out=.build/${2:-fields} ;; *) exit 2 ;; esac
 mode=${1:-full}
 tmp=$(mktemp -d "$out/tests.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT

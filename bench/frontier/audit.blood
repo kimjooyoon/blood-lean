@@ -1,0 +1,57 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct RetryAudit {
+    size: u64,
+    accepted: u64 = 0,
+    rejected: u64 = 0,
+    reused: u64 = 0,
+    rechecked: u64 = 0,
+    serial: u64 = 0,
+    competing: u64 = 0,
+}
+
+pub fn weights(file: str) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let n = read_env(file)?.decls.len()
+    if n < 128 { fail leaner.KernelError.make("TooSmall", "$n") }
+    let report = RetryAudit { size: n }
+    for workers in [1u64, 2, 4, 8, 16] {
+        for cut in [0u64, 1, 63, 64, 127, n / 3, n / 2, n - 2, n - 1] {
+            let next = std.num.min(n - 1, cut + n / 4)
+            let cfg = policy(workers)
+            cfg.cut = next
+            cfg.later = cut
+            let result = leaner.validate_all(read_env(file)?, move cfg)?
+            let start = if workers == 1 { 0u64 } else { cut }
+            if !result.deep || result.prefix != start || result.visited + start != n || result.stats.total_decls != n {
+                fail leaner.KernelError.make("Coverage", "$cut/$workers")
+            }
+            report.reused += result.prefix
+            report.rechecked += result.visited
+            report.accepted += 1
+            if workers == 1 { report.serial += 1 }
+            else if next != cut { report.competing += 1 }
+        }
+        for bad in [0u64, n / 2 - 1, n / 2, n / 2 + 1, n - 1] {
+            let cfg = policy(workers)
+            cfg.cut = n / 2
+            cfg.refuse = bad
+            let expected = if bad < cfg.cut { "$bad" } else {
+                let start = if workers == 1 { 0u64 } else { cfg.cut }
+                "deep/$start/$bad"
+            }
+            let env = read_env(file)?
+            try {
+                let _ = leaner.validate_all(move env, move cfg)?
+                fail leaner.KernelError.make("Missed", "$bad")
+            } catch {
+                e => {
+                    if e.kind != "Injected" || e.msg != expected { fail leaner.KernelError.make("Priority", "${e.kind}/${e.msg}/$expected") }
+                    report.rejected += 1
+                },
+            }
+        }
+    }
+    std.json.encode(report)
+}

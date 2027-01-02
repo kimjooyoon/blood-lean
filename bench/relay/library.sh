@@ -10,6 +10,7 @@ case "$profile" in
     compose) parent=trail ;;
     fields) parent=compose ;;
     reserve|congruent) parent=fields ;;
+    frontier) parent=congruent ;;
     *) exit 2 ;;
 esac
 src=bench/$profile

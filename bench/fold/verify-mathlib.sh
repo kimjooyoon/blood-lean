@@ -11,6 +11,7 @@ case "${1:-fold}" in
     fields) left=compose; right=fields; set -- fields ;;
     reserve) left=fields; right=reserve; set -- reserve ;;
     congruent) left=fields; right=congruent; set -- congruent ;;
+    frontier) left=congruent; right=frontier; set -- frontier ;;
     compose) left=trail; right=compose; set -- compose ;;
     relay) left=route; right=relay; set -- relay ;;
     *) exit 2 ;;

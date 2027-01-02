@@ -3,7 +3,7 @@ set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
 profile=${1:-burst}
-case "$profile" in burst|nested|apart|route|relay|pivot|witness|trail|compose|fields|congruent) ;; *) exit 2 ;; esac
+case "$profile" in burst|nested|apart|route|relay|pivot|witness|trail|compose|fields|congruent|frontier) ;; *) exit 2 ;; esac
 tmp=$(mktemp -d .build/$profile/boundary.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
 exe=.build/$profile/arena

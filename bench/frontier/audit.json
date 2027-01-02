@@ -1,0 +1,1 @@
+{"fixture":"48b9fcdb0c65d48635ddd71cfc71c9b1caacdea1eb184254a9589b2b8a3e7a11","workers":[1,2,4,8,16],"repeats":3,"synthetic":true,"per_pass":{"size":2330,"accepted":45,"rejected":25,"reused":27412,"rechecked":77438,"serial":9,"competing":32}}

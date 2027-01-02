@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-profile=congruent
+profile=${2:-congruent}
+case "$profile" in congruent|frontier) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/probe.XXXXXXXX")

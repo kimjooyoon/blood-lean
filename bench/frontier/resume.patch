@@ -1,0 +1,72 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -536,2 +536,3 @@
+     // Whether comparisons have limits, and look at the side that would unfold last first.
++    retry_depth: bool = false,
+     careful: bool,
+@@ -7134,3 +7135,4 @@
+     if h.supbits.len() + h.shapes.len() + h.supruns.len() > HC_SHAPE_ROOM { h.forget_supports() }
+-    let code = h.attempt(env, decl, HC_QUICK_STEPS)
++    let quick = if h.retry_depth { 16_384u64 } else { HC_QUICK_STEPS }
++    let code = h.attempt(env, decl, quick)
+     if code == 6 {
+@@ -7141,2 +7143,3 @@
+         h.careful = false
++        if code == 8 && h.depth < 0 && h.retry_depth { return code }
+     }
+--- a/vendor/leaner/src/depth.blood
++++ b/vendor/leaner/src/depth.blood
+@@ -3,2 +3,3 @@
+ struct Recheck {
++    start: u64,
+     env: Env,
+@@ -19,3 +20,6 @@
+         let total = input.env.decls.len()
+-        for i in 0..total {
++        while engine.next < engine.left.len() && input.env.ind_block_starts[engine.left[engine.next].to_u64()].to_u64() < input.start {
++            engine.next += 1
++        }
++        for i in input.start..total {
+             if engine.run(input.env, i, i + 1, input.cfg)? != i + 1 { fail KernelError.make("InternalError", "deep coverage") }
+@@ -33,4 +37,5 @@
+     cfg.retry_depth = cfg.max_depth == DEFAULT_TC_DEPTH
++    let start = 0u64
+     try {
+-        let stats = run_env(env, cfg)?
++        let stats = run_through(env, cfg, mut start)?
+         return Validated { env: move env, stats: move stats, deep: false }
+@@ -49,3 +54,3 @@
+     let engine = InOrder.new(env, cfg)?
+-    let arg = Recheck { env: move env, cfg: move cfg, stats: move stats, engine: move engine }
++    let arg = Recheck { start, env: move env, cfg: move cfg, stats: move stats, engine: move engine }
+     let .Ok(handle) = std.sys.Thread.spawn(move arg, opts, retry_deep) else {
+--- a/vendor/leaner/src/lanes.blood
++++ b/vendor/leaner/src/lanes.blood
+@@ -477,2 +477,9 @@
+     needs { std.tasks.Tasks, Pages } fails { KernelError } {
++    let start = 0u64
++    run_through(env, cfg, mut start)?
++}
++
++fn run_through(env: Env, cfg: CheckConfig, mut start: u64) -> CheckStats
++    needs { std.tasks.Tasks, Pages } fails { KernelError } {
++    start = 0
+     let n = cfg.num_threads
+@@ -511,3 +518,5 @@
+             buffers[i - 1].with { mut state =>
+-                state = .Some(Ready { tc: TypeChecker.new(env), hc: fast_engine(env, cfg, Hc2.off()) })
++                let hc = fast_engine(env, cfg, Hc2.off())
++                hc[0].retry_depth = cfg.retry_depth
++                state = .Some(Ready { tc: TypeChecker.new(env), hc: move hc })
+             }
+@@ -550,3 +559,9 @@
+     let err = std.sync.Mutex.into_inner(move failure)
+-    if err is .Some(e) { blocks_first(env, e)? }
++    if err is .Some(e) {
++        validate_inductives(env)?
++        validate_recursors(env)?
++        let i = first_failed.load(.Relaxed)
++        if i < total { start = i }
++        fail KernelError.make(e.kind, e.msg)
++    }
+     stats
