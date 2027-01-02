@@ -5,6 +5,7 @@ case "$profile" in
     nested) first=696@c4548072e920; second=696@d02eb47d0554; run=53262871318 ;;
     apart) first=696@d02eb47d0554; second=696@d594a7b643e9; run=53267220225 ;;
     route) first=696@d594a7b643e9; second=696@d200046e34b2; run=53269221619 ;;
+    bounded) first=696@c761ad6d7d9e; second=696@c31f193bb9c6; run=53342593695 ;;
     frontier) first=696@ceb330395e54; second=696@c761ad6d7d9e; run=53331114787 ;;
     congruent) first=696@936a07093682; second=696@ceb330395e54; run=53320597627 ;;
     fields) first=696@f089416890a5; second=696@936a07093682; run=53312888782 ;;

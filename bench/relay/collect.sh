@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 case ${1:-} in ""|--fetch|--record) ;; *) exit 2 ;; esac
 profile=${2:-relay}
-case "$profile" in relay|pivot|witness|trail|compose|fields|congruent|frontier) ;; *) exit 2 ;; esac
+case "$profile" in relay|pivot|witness|trail|compose|fields|congruent|frontier|bounded) ;; *) exit 2 ;; esac
 . bench/redex/pins.sh
 old=$("$tool" pr-run "$first")
 test "$("$tool" pr-run "$second")" = "$run"

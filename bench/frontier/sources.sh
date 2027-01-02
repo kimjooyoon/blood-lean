@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-profile=frontier
+profile=${1:-frontier}
+case "$profile" in frontier|bounded) ;; *) exit 2 ;; esac
 . bench/redex/pins.sh
 p=$d
 tmp=$(mktemp -d "$out/coverage.XXXXXXXX")

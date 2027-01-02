@@ -65,6 +65,11 @@ pub fn round_cli(args: Vec<str>) -> str
         return platform_pair(ci_data(args[3],false,args[1],args[2])?,args[4],args[5])?
     }
     if args.len() == 4 && args[0] == "pr-bins" { return ci_wall_bins(ci_data(args[3],false,args[1],args[2])?) }
+    if args.len() == 7 && args[0] == "pr-span" {
+        return ci_span(ci_data(args[3],false,args[1],args[2])?,ci_data(args[6],false,args[4],args[5])?)?
+    }
+    if args.len() == 4 && args[0] == "pr-trim" { return trim_samples(ci_data(args[3],false,args[1],args[2])?.cases,1)? }
+    if args.len() == 2 && args[0] == "trim-local" { return trim_local(args[1])? }
     if args.len() == 4 && args[0] == "pr-omit" { return ci_omit(ci_data(args[3],false,args[1],args[2])?)? }
     if args.len() == 4 && args[0] == "pr-impact" { return ci_impact(ci_data(args[3],false,args[1],args[2])?) }
     if args.len() == 3 && args[0] == "pr-peers" { return ci_peers(args[2],args[1])? }

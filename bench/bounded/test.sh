@@ -8,15 +8,15 @@ tmp=$(mktemp -d "$out/cases.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 gzip -dc bench/bounded/BoundedTest.ndjson.gz > "$tmp/packet"
 if [[ $mode == full ]]; then
-cp bench/bounded/BoundedTest.lean "$tmp/"
-lean -R "$tmp" -DwarningAsError=true -o "$tmp/BoundedTest.olean" "$tmp/BoundedTest.lean"
-LEAN_PATH="$PWD/$tmp" .lake/build/bin/blood-lean-export BoundedTest BoundedTest.{early,neighbor,late,erased,first,second,higher,lambda} | cmp - "$tmp/packet"
-"$out/audit" "$tmp/packet" > "$tmp/audit"
-jq -e '.checked==51 and .matched>0 and .stopped>0 and .max_grant==64 and .invalid==0 and .fallback==0' "$tmp/audit" >/dev/null
-for m in Chain Budget; do
-    "$out/audit" ".build/wtn/$m.ndjson" > "$tmp/$m"
-    jq -e '.tried>0 and .fallback==0 and .invalid==0' "$tmp/$m" >/dev/null
-done
+    cp bench/bounded/BoundedTest.lean "$tmp/"
+    lean -R "$tmp" -DwarningAsError=true -o "$tmp/BoundedTest.olean" "$tmp/BoundedTest.lean"
+    LEAN_PATH="$PWD/$tmp" .lake/build/bin/blood-lean-export BoundedTest BoundedTest.{early,neighbor,late,erased,first,second,higher,lambda} | cmp - "$tmp/packet"
+    "$out/audit" "$tmp/packet" > "$tmp/audit"
+    jq -e '.checked==51 and .matched>0 and .stopped>0 and .max_grant==64 and .invalid==0 and .fallback==0' "$tmp/audit" >/dev/null
+    for m in Chain Budget; do
+        "$out/audit" ".build/wtn/$m.ndjson" > "$tmp/$m"
+        jq -e '.tried>0 and .fallback==0 and .invalid==0' "$tmp/$m" >/dev/null
+    done
 fi
 names=(early neighbor late erased first second higher lambda)
 values=(2 3 2 2 3 2 3 2)

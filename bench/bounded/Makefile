@@ -107,3 +107,68 @@ bounded-dist: $(BD_BIN)/arena verify-bounded
 
 verify-bounded: bounded-data bounded-check bounded-smoke bounded-pages
 	@cd $(BD) && shasum -a 256 -c -s sha256
+
+.PHONY: bounded-linux bounded-fetch bounded-peers verify-bounded-linux
+bounded-linux: $(RB)/compare
+	@sh $(RX)/node.sh bounded table
+
+bounded-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch bounded
+	@bash $(RL)/job.sh --fetch bounded
+	@bash $(FR)/sources.sh bounded
+
+bounded-peers: $(RB)/compare
+	@cat $(BD)/peers.tsv
+
+bounded-platform: $(RB)/compare
+	@bash $(TR)/platform.sh bounded
+
+.PHONY: bounded-platform
+verify-bounded: verify-bounded-linux
+verify-bounded-linux: $(RB)/compare
+	@KEY=@all sh $(RX)/node.sh bounded table | cmp - $(BD)/inputs.tsv
+	@bash $(FS)/gap.sh "" bounded >/dev/null
+	@bash $(TR)/platform.sh bounded | cmp - $(BD)/platform.json
+	@sh $(RX)/linux.sh bounded
+	@bash $(RL)/check.sh bounded
+	@bash $(FR)/sources.sh bounded
+	@set -eu; profile=bounded; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f $(PV)/omission.jq "$$d/linux.json" "$$d/omission.json" >/dev/null
+
+.PHONY: bounded-gap bounded-trim
+bounded-gap: $(RB)/compare
+	@bash $(FS)/gap.sh "" bounded
+
+bounded-trim: $(RB)/compare
+	@bash $(BD)/trim.sh
+
+verify-bounded-linux: bounded-certificates
+.PHONY: bounded-certificates
+bounded-certificates: $(RB)/compare
+	@bash $(BD)/trim.sh | cmp - $(BD)/trim.json
+
+.PHONY: bounded-stream bounded-stream-check
+bounded-stream: $(BD_BIN)/arena replay-inputs
+	@bash $(RX)/stream.sh bounded
+
+verify-bounded-linux: bounded-stream-check
+bounded-stream-check:
+	@jq -es '. as [$$s,$$e,$$p] | $$s.arena==$$e.candidate and $$s.stream and ($$s.official|not) and \
+		$$s.cases==($$p.missing|map({name,sha256,bytes:.size,exit:0})) and ($$s.cases|length)==10 and \
+		$$s.bytes==($$s.cases|map(.bytes)|add) and $$s.largest==($$s.cases|map(.bytes)|max)' \
+		$(BD)/stream.json $(BD)/effect.json bench/standings.json >/dev/null
+
+.PHONY: bounded-public
+bounded-public:
+	@mkdir -p $(BD_BIN)
+	@if test -n "$(FILE)"; then \
+	$(MAKE) -s -f bench/arena/Makefile .build/blood-lean-standings >&2 && \
+	bash $(BD)/public.sh "$(FILE)" | cmp - $(BD)/public.json; fi
+	@bash $(BD)/public.sh
+
+verify-bounded-linux: bounded-public-check
+.PHONY: bounded-public-check
+bounded-public-check:
+	@mkdir -p $(BD_BIN)
+	@bash $(BD)/public.sh | cmp - $(BD)/public.json

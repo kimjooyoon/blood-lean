@@ -41,8 +41,42 @@ jq -e 'INDEX(.id) as $ix |
         mutations:($a|{accepted,rejected}),stopped:$a.fixture.stopped}' ../index >/dev/null
 measure bounded-speed bounded-mathlib bounded-audit > ../score
 measure bounded-status >> ../score
+jq -e 'INDEX(.id) as $ix |
+    $ix["bounded-target"].body as $t |
+    $ix["bounded-gap"].body as $g |
+    $ix["bounded-arena"].body == ($ix["bounded-linux"].body | del(.next) + {
+        candidates:$t.candidates,complete:$t.complete,fresh_complete:$t.fresh_complete,
+        mathlib:$g.mathlib,cpu_ns:$ix["bounded-rates"].body.cpu_ns,
+        positions:{instructions:$t.instructions.position,wall_ns:$t.wall_ns.position,peak_bytes:$t.peak_bytes.position},
+        wall_peer:$g.order[1],peer_same_run:$g.same_run,need_ns:$g.must_save_ns,
+        next:["bounded-target","bounded-gap","bounded-peers-1"]})' ../index >/dev/null
+measure bounded-linux bounded-target bounded-rates bounded-gap >> ../score
+measure bounded-arena >> ../score
+jq -e 'INDEX(.id) as $ix |
+    $ix["bounded-speed"].body as $s |
+    $ix["bounded-arena"].body as $linux |
+    $ix["bounded-trim"].body as $cuts |
+    $ix["bounded-since"].body as $since |
+    $since.versions[0]==$ix["bounded-public"].body.ours.version and
+    $since.versions[1]==$linux.versions[1] and $since.runs[1]==$linux.runs[1] and
+    $since.matched==$linux.matched and $since.identical==$linux.correct[1] and
+    $since.wall_ns.after==$linux.wall_ns[1] and $since.instructions.after==$linux.instructions[1] and
+    $since.peak_bytes[1]==$linux.peak_bytes[1] and ($since.mathlib|not) and
+    $ix["bounded-delta"].body == {
+       versions:$linux.versions,order:$s.order,scope:$linux.scope,published_rank:$linux.published_rank,
+       runs:$linux.runs,correct:$linux.correct,matched:$linux.matched,unit:"ns",wall:$linux.wall_ns,cpu:$linux.cpu_ns,
+       instructions:$linux.instructions,peak_bytes:$linux.peak_bytes,position:$linux.positions,
+       mac_wall:$s.mac.ns,mac_mathlib:$s.mathlib.ns,wtn_kernel_roots:$s.wtn.ns,vs_lean:$s.wtn.vs_lean,
+       min_omissions_wall:{linux:$cuts.linux.wall_ns.min_omissions,mac:$cuts.mac.wall_ns.min_omissions},
+       eligible:$linux.complete,fresh:$linux.fresh_complete,pr_mathlib:false,
+       since_695:($since|{rev:.versions[0],run:.runs[0],wall_ns:.wall_ns.before,instructions:.instructions.before,
+           peak_bytes:.peak_bytes[0],wall_wins:.wall_ns.wins}),
+       next:["bounded-arena","bounded-speed","bounded-trim","bounded-since"]}' ../index >/dev/null
+measure bounded-arena bounded-speed bounded-trim bounded-since >> ../score
+measure bounded-delta >> ../score
 jq -sce --slurpfile pages ../index '
-    if .[0].calls==3 and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes
+    def saves($n): .[0].calls==$n and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes;
+    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(4))
     then {unit:"UTF-8",includes_handshake:false,cli:"stdout with LF",mcp:"request and reply with LF",
-        nodes:($pages[0]|length),before:.[0],after:.[1]}
+        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]},delta:{before:.[4],after:.[5]}}
     else error("wire") end' ../score
