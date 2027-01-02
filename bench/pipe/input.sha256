@@ -1,0 +1,4 @@
+af3215ae8d149a118ed1bf72b0b00a933921def8f143bd324377fd24944203b7  bench/fold/input.sha256
+6fb54507e1db2c2a4833467488c7018a39231e9ea57420788128be8b31f40fe2  bench/fold/applied.sha256
+058aa74b23b452c31d5e34b688fb4b4b98b44bf0f1d1b4208a57c2e7cb09f759  bench/pipe/stat.patch
+ff1a68db8bc9e3ea1f8f6dd7cac9253bce8ef5ee52b4b5b72b4ac5ce0126c77d  bench/pipe/size.blood

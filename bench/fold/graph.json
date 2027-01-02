@@ -44,7 +44,10 @@
         "history",
         "linux/impact",
         "linux/speed",
-        "linux/speed-cost"
+        "linux/speed-cost",
+        "mathlib",
+        "mathlib/raw",
+        "pipe"
       ],
       "next": [
         "kernel",
@@ -53,7 +56,9 @@
         "sources",
         "impact",
         "linux",
-        "limits"
+        "limits",
+        "mathlib",
+        "pipe"
       ],
       "published_rank": false
     },
@@ -282,6 +287,59 @@
           "Peak.sufficient"
         ]
       }
+    },
+    "mathlib": {
+      "input": "mathlib.json",
+      "scope": "full_export",
+      "official": false,
+      "trial": "fold-mathlib",
+      "query": "mathlib",
+      "order": [
+        "redex",
+        "fold",
+        "fold",
+        "redex"
+      ],
+      "os": "darwin-arm64",
+      "transport": "named_fifo",
+      "archive": "zstd",
+      "wall_ns": "mean of two pipeline executions including decompression and waits",
+      "instructions": "mean of two checker processes",
+      "peak_bytes": "maximum of two checker processes",
+      "validator": "verify-mathlib.sh",
+      "host": "kernel.json",
+      "linux_comparable": false
+    },
+    "pipe": {
+      "profile": "pipe",
+      "parent": "fold",
+      "scope": "input",
+      "revision": "post_submission",
+      "type": "stat_fd",
+      "hint": {
+        "File": "len",
+        "default": 0
+      },
+      "make": [
+        "pipe",
+        "pipe-smoke",
+        "pipe-check",
+        "pipe-replay"
+      ],
+      "binaries": [
+        ".build/pipe/arena",
+        ".build/pipe/blood-lean"
+      ],
+      "cli": [
+        ".build/pipe/blood-lean"
+      ],
+      "mcp": [
+        ".build/pipe/blood-lean",
+        "mcp"
+      ],
+      "result": "../pipe/results.json",
+      "probe": "../pipe/prefilled.sh",
+      "anonymous_pipe": "/dev/stdin"
     }
   }
 }

@@ -1,0 +1,102 @@
+namespace blood_lean
+
+const LIBRARY_ARCHIVE: str = ".build/arena-library/good/mathlib.ndjson.zst"
+const LIBRARY_INPUT: str = "69b9d2463f562f5aef126a74b64629fe55922370edccbbf00540c9c25a46c290"
+
+@derive(std.Json)
+struct LibraryRun {
+    v: u64 = 1,
+    official: bool = false,
+    stream: bool = true,
+    cpu: str,
+    os: str,
+    compiler: str,
+    sha256: str,
+    archive: str,
+    baseline: str,
+    candidate: str,
+    order: Vec<str> = [],
+    before: MacSamples = MacSamples { checker:"redex" },
+    after: MacSamples = MacSamples { checker:"fold" },
+}
+
+priv fn library_sample(mut samples: MacSamples)
+    needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let cmd = std.sys.command("/bin/bash")
+    cmd.args = ["bench/fold/mathlib.sh",samples.checker.clone()]
+    std.sys.timeout(mut cmd,260_000_000_000)
+    let start = std.perf.now_ns()
+    let run = std.sys.Process.run_status(cmd)?
+    let elapsed = std.perf.now_ns()-start
+    ensure(run.status==.Code { code:0 },"mathlib_exit")?
+    samples.wall_ns.push(elapsed)
+    samples.exit.push(0)
+    samples.instructions.push(read_counter(run.stderr," instructions retired")?)
+    samples.max_rss.push(read_counter(run.stderr," maximum resident set size")?)
+}
+
+priv fn library_trial() -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Failure } {
+    ensure(invoke("uname",["-sm"],0)?.trim()=="Darwin arm64","platform")?
+    let archive = file_key(LIBRARY_ARCHIVE)?
+    let digest = invoke("/bin/bash",["bench/fold/mathlib.sh","digest"],0)?.trim()
+    ensure(digest==LIBRARY_INPUT,"mathlib_export")?
+    let record = LibraryRun { archive, sha256:move digest,
+        cpu:invoke("sysctl",["-n","machdep.cpu.brand_string"],0)?.trim(),
+        os:invoke("sw_vers",["-productVersion"],0)?.trim(),
+        compiler:invoke(".tools/blood/blood",["--version"],0)?.trim(),
+        baseline:file_key(".build/redex/arena")?,candidate:file_key(".build/fold/arena")? }
+    ensure(record.baseline!=record.candidate,"mathlib_same_binary")?
+    for side in ["redex","fold","fold","redex"] {
+        record.order.push(side.clone())
+        if side=="redex" { library_sample(mut record.before)? } else { library_sample(mut record.after)? }
+    }
+    ensure(record.archive==file_key(LIBRARY_ARCHIVE)? && record.baseline==file_key(".build/redex/arena")? &&
+        record.candidate==file_key(".build/fold/arena")?,"mathlib_changed")?
+    "${std.json.encode(record)}\n"
+}
+
+@derive(std.Json)
+struct LibrarySummary {
+    official: bool = false,
+    stream: bool = true,
+    repeats: u64 = 2,
+    mean_wall_ns: Vec<u64>,
+    mean_instructions: Vec<u64>,
+    peak_bytes: Vec<u64>,
+    elapsed_x: f64,
+    instructions_x: f64,
+    peak_after_over_before: f64,
+}
+
+priv fn library_summary(file: str) -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, std.json.Bad, Failure } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(file,8192)?
+    let r = std.json.decode<LibraryRun>(std.text.from_utf8_lossy(bytes.view_of()))?
+    ensure(r.v==1 && !r.official && r.stream && r.sha256==LIBRARY_INPUT &&
+        round_sha(r.archive) && round_sha(r.baseline) && round_sha(r.candidate) && r.baseline!=r.candidate &&
+        !r.cpu.is_empty() && !r.os.is_empty() && !r.compiler.is_empty() &&
+        r.order.len()==4 && r.order[0]=="redex" && r.order[1]=="fold" && r.order[2]=="fold" && r.order[3]=="redex" &&
+        r.before.checker=="redex" && r.after.checker=="fold","mathlib_scope")?
+    let wall: Vec<u64> = []
+    let ticks: Vec<u64> = []
+    let peak: Vec<u64> = []
+    for row in [r.before.clone(),r.after.clone()] {
+        ensure(row.exit.len()==2 && row.max_rss.len()==2 && row.instructions.len()==2 && row.wall_ns.len()==2 &&
+            case_status(row.exit,0)=="correct","mathlib_sample")?
+        for j in 0..2u64 {
+            ensure(row.wall_ns[j]>0 && row.wall_ns[j]<260_000_000_000 &&
+                row.instructions[j]>0 && row.instructions[j]<10_000_000_000_000 &&
+                row.max_rss[j]>0 && row.max_rss[j]<=68_719_476_736,"mathlib_counter")?
+        }
+        wall.push((row.wall_ns[0]+row.wall_ns[1])/2)
+        ticks.push((row.instructions[0]+row.instructions[1])/2)
+        peak.push(std.num.max(row.max_rss[0],row.max_rss[1]))
+    }
+    let elapsed = wall[0].to_f64()/wall[1].to_f64()
+    let work = ticks[0].to_f64()/ticks[1].to_f64()
+    let space = peak[1].to_f64()/peak[0].to_f64()
+    let out = LibrarySummary { mean_wall_ns:move wall, mean_instructions:move ticks, peak_bytes:move peak,
+        elapsed_x:elapsed, instructions_x:work, peak_after_over_before:space }
+    "${std.json.encode(out)}\n"
+}

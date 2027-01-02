@@ -16,6 +16,8 @@ on:
       - 'bench/fold/fold.blood'
       - 'bench/fold/collisions.blood'
       - 'bench/fold/test.blood'
+      - 'bench/pipe/*.blood'
+      - 'bench/pipe/descriptor.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -34,6 +36,8 @@ on:
       - 'bench/fold/fold.blood'
       - 'bench/fold/collisions.blood'
       - 'bench/fold/test.blood'
+      - 'bench/pipe/*.blood'
+      - 'bench/pipe/descriptor.sh'
       - 'bench/scratch/profile.sh'
       - 'bench/scratch/build.sh'
       - '.github/workflows/check.yml'
@@ -51,4 +55,4 @@ jobs:
         with:
           persist-credentials: false
       - run: make smoke
-      - run: make -s -f bench/fold/Makefile fold-smoke
+      - run: make -s -f bench/fold/Makefile fold-smoke pipe-smoke

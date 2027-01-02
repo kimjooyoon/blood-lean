@@ -1,10 +1,10 @@
 case "$profile" in
-    scratch|rows|agent|stream|admission|quotient|redex|fold) ;;
+    scratch|rows|agent|stream|admission|quotient|redex|fold|pipe) ;;
     *) exit 2 ;;
 esac
 out=.build/$profile
 src=bench/$profile
-case "$profile" in agent|stream|admission|quotient|redex|fold) src=agent ;; esac
+case "$profile" in agent|stream|admission|quotient|redex|fold|pipe) src=agent ;; esac
 verify_hashes() {
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum -c --status "$1"
@@ -39,18 +39,25 @@ apply_kernel() {
         layer=$profile
         case "$profile" in
             quotient) change=table.patch ;;
-            redex|fold) layer=redex; change=contract.patch ;;
+            redex|fold|pipe) layer=redex; change=contract.patch ;;
             *) return 2 ;;
         esac
         verify_hashes "bench/$layer/input.sha256"
         git apply --unidiff-zero --directory="$1" -p1 "bench/$layer/$change"
         pin=$PWD/bench/$layer/applied.sha256
         (cd "$1" && verify_hashes "$pin")
-        if test "$profile" = fold; then
+        if test "$profile" = fold || test "$profile" = pipe; then
             verify_hashes bench/fold/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/fold/congruence.patch
             cp bench/fold/fold.blood "$1/vendor/leaner/src/"
             pin=$PWD/bench/fold/applied.sha256
+            (cd "$1" && verify_hashes "$pin")
+        fi
+        if test "$profile" = pipe; then
+            verify_hashes bench/pipe/input.sha256
+            git apply --unidiff-zero --directory="$1" -p1 bench/pipe/stat.patch
+            cp bench/pipe/size.blood "$1/src/"
+            pin=$PWD/bench/pipe/applied.sha256
             (cd "$1" && verify_hashes "$pin")
         fi
     fi

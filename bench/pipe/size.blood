@@ -1,0 +1,8 @@
+namespace blood_lean
+
+fn export_size(fd: std.os.Fd) -> u64 needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat_fd(fd)?
+        if st.kind is .File { st.len } else { 0u64 }
+    } catch { std.sys.IoError { .. } => 0u64 }
+}

@@ -739,14 +739,17 @@
         "limit/peak_bytes",
         "peer/<checker>",
         "linux/speed",
-        "linux/speed-cost"
+        "linux/speed-cost",
+        "mathlib",
+        "pipe"
       ],
       "check": [
         "verify-fold",
         "fold-results",
         "fold-stream",
         "verify-fold-linux",
-        "fold-smoke"
+        "fold-smoke",
+        "pipe-smoke"
       ]
     }
   }

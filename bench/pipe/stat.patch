@@ -1,0 +1,5 @@
+--- a/src/kernel.blood
++++ b/src/kernel.blood
+@@ -159 +159 @@
+-    let size = try { std.sys.Fs.size(fd)? } catch { std.sys.IoError { .. } => 0u64 }
++    let size = export_size(fd)

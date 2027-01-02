@@ -89,11 +89,50 @@ fold-local: $(FD_BIN)/arena $(RB)/compare $(EXPORT) .build/arena-2027-01-01/sha2
 	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
 	sh bench/redex/node.sh fold local "$tmp"
 
-FD_AGENT := $(filter history linux linux/% focus/% cost/%,$(KEY))
-FD_MEASURE := $(filter-out root graph/% competitors peer/% limit/% cpu labels,$(KEY))
+FD_AGENT := $(filter mathlib history linux linux/% focus/% cost/%,$(KEY))
+FD_MEASURE := $(filter-out pipe mathlib/raw root graph/% competitors peer/% limit/% cpu labels,$(KEY))
 fold-node: $(if $(FD_AGENT),$(RB)/compare,$(if $(FD_MEASURE),$(FD_BIN)/measure))
 	@sh bench/redex/node.sh fold
 
-verify-fold: $(FD_BIN)/measure fold-proof $(FD_BIN)/audit
+verify-fold: $(FD_BIN)/measure fold-proof $(FD_BIN)/audit $(RB)/compare
 	@sh $(RX)/verify.sh fold
 	@sh $(FD)/impact.sh
+	@sh $(FD)/verify-mathlib.sh
+
+PIPE := bench/pipe
+PIPE_BIN := .build/pipe
+PIPE_BASE := $(FD_BASE) $(PIPE)/input.sha256 $(PIPE)/applied.sha256 $(PIPE)/stat.patch $(PIPE)/size.blood
+.PHONY: fold-mathlib pipe pipe-smoke pipe-check
+
+fold-mathlib: $(RB)/compare $(RX_BIN)/arena $(FD_BIN)/arena
+	@if ! test -f .build/arena-library/good/mathlib.ndjson.zst; then sh bench/arena/library.sh --prepare mathlib >&2; fi
+	@$(RB)/compare mathlib-trial
+
+pipe: $(PIPE_BIN)/arena $(PIPE_BIN)/blood-lean
+
+$(PIPE_BIN)/blood-lean: $(PIPE_BASE) $(AG_DEPS)
+	@sh agent/build.sh blood-lean pipe >&2
+
+$(PIPE_BIN)/arena: $(PIPE_BASE) $(filter-out bench/arena/build.sh,$(ROUND_DEPS)) $(SG)/build.sh
+	@sh $(SG)/build.sh arena pipe >&2
+
+$(PIPE_BIN)/descriptor: $(PIPE_BASE) $(PIPE)/test.blood $(SG)/build.sh
+	@sh $(SG)/build.sh descriptor pipe >&2
+
+pipe-smoke: $(PIPE_BIN)/descriptor
+	@bash $(PIPE)/descriptor.sh
+	@cd $(PIPE) && shasum -a 256 -c -s sha256
+
+$(PIPE_BIN)/binders: $(PIPE_BASE) $(wildcard bench/binders/*.blood) $(SG)/build.sh
+	@sh $(SG)/build.sh binders pipe >&2
+
+pipe-check: pipe pipe-smoke $(BIN) $(LAB) $(PIPE_BIN)/binders .build/arena-2027-01-01/sha256
+	@bash $(RX)/pipe.sh pipe
+	@sh agent/test.sh pipe
+	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
+	@sh $(SG)/check.sh pipe
+
+.PHONY: pipe-replay
+pipe-replay: pipe pipe-smoke $(BIN) $(LAB) $(PIPE_BIN)/binders .build/arena-2027-01-01/sha256 replay-inputs
+	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
+	@bash $(PIPE)/check.sh

@@ -11,6 +11,9 @@ if test "${2:-}" = table; then
 fi
 case "${KEY:-root}" in
     root) jq -ce '.nodes.root' "$d"/graph.json ;;
+    pipe) test "$profile" = fold; cat bench/pipe/results.json ;;
+    mathlib) test "$profile" = fold; "$tool" mathlib-summary "$d/mathlib.json" ;;
+    mathlib/raw) test "$profile" = fold; cat "$d/mathlib.json" ;;
     history) "$tool" pr-history "$d/linux.json" "$second" ;;
     linux/speed|linux/speed-cost) "$tool" "pr-${KEY#*/}" "$first" "$second" "$d/linux.json" ;;
     linux/impact) "$tool" pr-impact "$first" "$second" "$d/linux.json" ;;

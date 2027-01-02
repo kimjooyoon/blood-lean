@@ -45,6 +45,10 @@ case "$1" in
                 (cd "$tmp" && sh bench/round/profile.sh "$kit" "$profdata")
                 mv "$tmp/.build/round/arena" "$out/$1"
                 exit 0 ;;
+            descriptor)
+                test "$profile" = pipe
+                cp bench/pipe/test.blood "$tmp/src/"
+                entry=blood_lean.descriptor.main ;;
             audit)
                 case "$profile" in quotient|redex|fold) src=bench/$profile ;; esac
                 cp bench/scratch/audit.blood "$tmp/vendor/leaner/src/"
