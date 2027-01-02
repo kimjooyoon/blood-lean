@@ -4,6 +4,7 @@ case "$profile" in
     burst) first=696@dfbe33bab5ce; second=696@c4548072e920; run=53258454229 ;;
     nested) first=696@c4548072e920; second=696@d02eb47d0554; run=53262871318 ;;
     apart) first=696@d02eb47d0554; second=696@d594a7b643e9; run=53267220225 ;;
+    route) first=696@d594a7b643e9; second=696@d200046e34b2; run=53269221619 ;;
     *) exit 2 ;;
 esac
 d=bench/$profile

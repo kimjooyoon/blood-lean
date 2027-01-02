@@ -62,8 +62,9 @@ route-check: route route-proof route-audit $(RT_BIN)/smoke $(RT_BIN)/shadow $(RT
 	@bash $(BU)/transport.sh route | cmp - $(RT)/transport.json
 	@sh $(SG)/check.sh route
 
-verify-route: route-proof route-smoke route-pages $(RT_BIN)/measure
+verify-route: route-proof route-smoke route-pages verify-route-linux $(RT_BIN)/measure
 	@bash $(RT)/verify.sh
+	@bash $(RT)/check-score.sh
 	@cd $(RT) && shasum -a 256 -c -s sha256
 
 .PHONY: route-smoke
@@ -89,3 +90,18 @@ route-pages: $(RT_BIN)/blood-lean $(RT_BIN)/measure
 
 route-dist: route verify-route
 	@sh $(RT)/dist.sh
+
+.PHONY: route-linux route-history verify-route-linux route-peers
+route-linux: $(RB)/compare
+	@sh $(RX)/node.sh route table
+
+route-history: $(RB)/compare
+	@sh $(RX)/linux.sh route --fetch
+	@bash $(RT)/job.sh --fetch >/dev/null
+	@KEY=history sh $(RX)/node.sh route
+
+route-peers: $(RB)/compare
+	@KEY=competitors sh $(RX)/node.sh route
+
+verify-route-linux: $(RB)/compare verify-round-focus
+	@sh $(RX)/linux.sh route

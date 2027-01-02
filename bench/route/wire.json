@@ -1,1 +1,1 @@
-{"pages":7,"query":"route-speed","cli_bytes":341,"mcp_request_bytes":108,"mcp_reply_bytes":476,"includes_handshake":false}
+{"pages":21,"query":"route-speed","cli_bytes":341,"mcp_request_bytes":108,"mcp_reply_bytes":476,"includes_handshake":false,"score":{"before":{"queries":["route-linux","route-target","route-history"],"calls":3,"cli_bytes":1603,"mcp_request_bytes":329,"mcp_reply_bytes":2022},"after":{"queries":["route-score"],"calls":1,"cli_bytes":504,"mcp_request_bytes":109,"mcp_reply_bytes":664},"metric":"utf8","includes_handshake":false}}

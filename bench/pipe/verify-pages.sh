@@ -36,7 +36,17 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
     ($pages[0]|map(.body)) as $data | ($pages[0]|map(.id)) as $keys |
     ($keys|index($query)) as $i |
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
-    (if $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
+    def lengths($array;$offset;$ks):
+        [$ks[]|. as $key|($keys|index($key)) as $at|
+         if $at==null then error("graph_lookup") else ($array|split("\n")|.[$at+$offset]|size) end]|add;
+    def transfer($ks):
+        {queries:$ks,calls:($ks|length),cli_bytes:lengths($stdout;0;$ks),
+          mcp_request_bytes:lengths($calls;0;$ks),mcp_reply_bytes:lengths($reply;1;$ks)};
+    (if $tag=="route" then
+        transfer(["route-linux","route-target","route-history"]) as $before |
+        transfer(["route-score"]) as $after |
+        {score:{before:$before,after:$after,metric:"utf8",includes_handshake:false}}
+     elif $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
         mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}
      elif ($tag=="nested" or $tag=="apart") then
         ($keys|index($tag+"-linux")) as $n |
