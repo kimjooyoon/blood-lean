@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-bounded}
-case "$profile" in bounded|scatter|span) ;; *) exit 2 ;; esac
+case "$profile" in bounded|scatter|span|horner) ;; *) exit 2 ;; esac
 out=.build/inversion
 probe=$out
 if [[ $profile != bounded ]]; then probe=.build/$profile; fi

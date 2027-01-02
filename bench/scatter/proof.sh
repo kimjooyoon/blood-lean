@@ -13,6 +13,11 @@ case "$profile" in
         ns=Span
         roots=(Span.earliest Span.noEarlier Span.lookup Span.offset Span.sentinel Span.space)
         other=Span.recover ;;
+    horner)
+        module=Horner
+        ns=Horner
+        roots=(Horner.action Horner.evaluate Horner.fused Horner.shared Horner.offset Horner.placement Horner.separates Horner.priorBucket)
+        other=Horner.step ;;
     *) exit 2 ;;
 esac
 p=bench/$profile

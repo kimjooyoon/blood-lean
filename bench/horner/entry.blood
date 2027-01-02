@@ -1,0 +1,6 @@
+namespace blood_lean
+
+pub fn weights(file: str) -> str fails { std.sys.IoError, leaner.KernelError } {
+    if file != "collision" { fail leaner.KernelError.make("Mode", "") }
+    std.json.encode(leaner.spine_audit())
+}

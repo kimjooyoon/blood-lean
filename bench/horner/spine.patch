@@ -1,0 +1,78 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -1425,12 +1425,12 @@
+ // The hash of an application starts with its head and takes the arguments from
+ // the last to the first.
+ @inline(always)
+-fn hc_app_start(head: u32) -> u64 { head.to_u64() << 32 }
++fn hc_app_start(head: u32) -> u64 { head.to_u64() << 30 }
+
+ @inline(always)
+ @overflow(wrap)
+ fn hc_app_mix(x: u64, v: u32) -> u64 {
+-    (x ^ v.to_u64()) * HC_MUL
++    x * HC_MUL + v.to_u64()
+ }
+
+ // `head` applied to the first `n` words of `buf`, at most 15. `x` is their
+@@ -5491,6 +5491,8 @@
+     let argc = i
+     let base = 0u32
+     let values: [u32; 16] = [0; 16]
++    let sum = 0u64
++    let scale = 1u64
+     if ht == EXPR_CONST {
+         let pair = h.constant_pair(env, head, env.base_exprs[expr_index(head.to_u64())], fr)?
+         t = pair.to_u32()
+@@ -5517,7 +5519,12 @@
+             let prev = h.nodes[node_index(shared.to_u64())]
+             if prev.tag == V_APP && prev.c.to_u64()+argc < 16 && h.nodes[node_index(prev.a.to_u64())].tag == V_CONST && prev.a != HC_SUCC {
+                 base = prev.a
+-                for j in 0..prev.c.to_u64() { values[j & 15] = h.args[prev.b.to_u64()+j] }
++                for j in 0..prev.c.to_u64() {
++                    let arg = h.args[prev.b.to_u64()+j]
++                    values[j & 15] = arg
++                    sum += scale * arg.to_u64()
++                    scale *= HC_MUL
++                }
+                 argc += prev.c.to_u64()
+             }
+         }
+@@ -5590,7 +5597,11 @@
+             h.check(env, e1, fr, p.a)?
+             if need { arg = h.eval(env, e1, fr)? }
+         }
+-        if both { values[(argc-i-1) & 15] = arg }
++        if both {
++            values[(argc-i-1) & 15] = arg
++            sum += scale * arg.to_u64()
++            scale *= HC_MUL
++        }
+         if !dependent {
+             // The type of the rest is the same for all arguments, so it stays with the node.
+             let rest = h.nodes[node_index(t.to_u64())].delta
+@@ -5695,18 +5706,17 @@
+                 h.check(env, e1, fr, dom)?
+                 if need { arg = h.eval(env, e1, fr)? }
+             }
+-            if both { values[(argc-i-1) & 15] = arg }
++            if both {
++                values[(argc-i-1) & 15] = arg
++                sum += scale * arg.to_u64()
++                scale *= HC_MUL
++            }
+         }
+         t = h.eval(env, cur, f2)?
+         h.sp = sb
+     }
+     if both && base != 0 {
+-        let x = hc_app_start(base)
+-        let j = argc
+-        while j != 0 {
+-            j -= 1
+-            x = hc_app_mix(x, values[j & 15])
+-        }
++        let x = sum + scale * hc_app_start(base)
+         let app = h.small_spine(base, values, argc, hc_done(x))
+         return (app.to_u64() << 32) | t.to_u64()
+     }

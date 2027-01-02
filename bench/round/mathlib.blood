@@ -46,6 +46,8 @@ priv fn library_profiles(feed: str) -> (str, str) fails { Failure } {
     if feed == "congruent" { return ("fields","congruent") }
     if feed == "scatter" { return ("bounded","scatter") }
     if feed == "span" { return ("bounded","span") }
+    if feed == "horner" { return ("bounded","horner") }
+    if feed == "horner-reverse" { return ("horner","bounded") }
     if feed == "bounded" { return ("frontier","bounded") }
     if feed == "frontier" { return ("congruent","frontier") }
     if feed == "witness" { return ("pivot","witness") }
@@ -97,7 +99,7 @@ struct LibrarySummary {
     peak_after_over_before: f64,
 }
 
-priv fn library_summary(file: str, feed: str = "fold") -> str needs { std.sys.Fs }
+priv fn library_read(file: str, feed: str) -> LibraryRun needs { std.sys.Fs }
     fails { std.sys.IoError, std.json.Bad, Failure } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow(file,8192)?
     let (a,b) = library_profiles(feed)?
@@ -111,9 +113,6 @@ priv fn library_summary(file: str, feed: str = "fold") -> str needs { std.sys.Fs
         ensure(peak.len()==4, "mathlib_memory")?
         for x in peak { ensure(x>0 && x<=68_719_476_736, "mathlib_memory")? }
     } else { ensure(feed=="fold", "mathlib_memory")? }
-    let wall: Vec<u64> = []
-    let ticks: Vec<u64> = []
-    let peak: Vec<u64> = []
     for row in [r.before.clone(),r.after.clone()] {
         ensure(row.exit.len()==2 && row.max_rss.len()==2 && row.instructions.len()==2 && row.wall_ns.len()==2 &&
             case_status(row.exit,0)=="correct","mathlib_sample")?
@@ -122,6 +121,17 @@ priv fn library_summary(file: str, feed: str = "fold") -> str needs { std.sys.Fs
                 row.instructions[j]>0 && row.instructions[j]<10_000_000_000_000 &&
                 row.max_rss[j]>0 && row.max_rss[j]<=68_719_476_736,"mathlib_counter")?
         }
+    }
+    r
+}
+
+priv fn library_summary(file: str, feed: str = "fold") -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, std.json.Bad, Failure } {
+    let r = library_read(file, feed)?
+    let wall: Vec<u64> = []
+    let ticks: Vec<u64> = []
+    let peak: Vec<u64> = []
+    for row in [r.before.clone(),r.after.clone()] {
         wall.push((row.wall_ns[0]+row.wall_ns[1])/2)
         ticks.push((row.instructions[0]+row.instructions[1])/2)
         peak.push(std.num.max(row.max_rss[0],row.max_rss[1]))
@@ -131,5 +141,83 @@ priv fn library_summary(file: str, feed: str = "fold") -> str needs { std.sys.Fs
     let space = peak[1].to_f64()/peak[0].to_f64()
     let out = LibrarySummary { mean_wall_ns:move wall, mean_instructions:move ticks, peak_bytes:move peak,
         elapsed_x:elapsed, instructions_x:work, peak_after_over_before:space }
+    "${std.json.encode(out)}\n"
+}
+
+@derive(std.Json)
+struct Crossover {
+    official: bool = false,
+    stream: bool = true,
+    order: Vec<str>,
+    batches: u64 = 6,
+    n: u64 = 12,
+    ns: Vec<u64> = [0,0],
+    abba_ns: Vec<u64> = [0,0],
+    baab_ns: Vec<u64> = [0,0],
+    median_ns: Vec<u64> = [],
+    rss: Vec<u64> = [0,0],
+    max_footprint: Vec<u64> = [0,0],
+    instructions: Vec<u64> = [0,0],
+    wall_wins: u64 = 0,
+    instruction_wins: u64 = 0,
+    pair_wins: u64 = 0,
+    x: f64 = 0.0,
+    instruction_x: f64 = 0.0,
+}
+
+priv fn library_pool(feed: str, dir: str) -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, std.json.Bad, Failure } {
+    let first = library_read("$dir/mathlib.json", feed)?
+    let out = Crossover { order: [first.before.checker.clone(),first.after.checker.clone()] }
+    let times: Vec<Vec<u64>> = [[],[]]
+    let seen: Vec<str> = []
+    let index = 0u64
+    for sample in ["mathlib","mathlib2","mathlib3","reverse","reverse2","reverse3"] {
+        let rev = index / 3
+        let direction = if rev == 0 { feed.clone() } else { "${feed}-reverse" }
+        let r = library_read("$dir/$sample.json", direction)?
+        ensure(r.compiler==first.compiler && r.os==first.os && r.cpu==first.cpu &&
+            r.archive==first.archive && r.before.checker==out.order[rev] && r.after.checker==out.order[1-rev] &&
+            (if rev==0 { r.baseline==first.baseline && r.candidate==first.candidate }
+             else { r.baseline==first.candidate && r.candidate==first.baseline }),"pool_scope")?
+        let key = std.json.encode(r)
+        for item in seen { ensure(item!=key,"pool_duplicate")? }
+        seen.push(move key)
+        let rows = [r.before.clone(),r.after.clone()]
+        let ns: [u64;2] = [0,0]
+        let work: [u64;2] = [0,0]
+        for side in 0u64..2 {
+            let k = side ^ rev
+            let row = rows[k]
+            for j in 0u64..2 {
+                times[side].push(row.wall_ns[j])
+                ns[side] += row.wall_ns[j]
+                work[side] += row.instructions[j]
+                out.rss[side] = std.num.max(out.rss[side], row.max_rss[j])
+            }
+            if r.peak_footprint is .Some(peak) {
+                out.max_footprint[side] = std.num.max(out.max_footprint[side],std.num.max(peak[k],peak[3-k]))
+            } else { fail Failure { label:"pool_peak" } }
+            out.ns[side] += ns[side]
+            out.instructions[side] += work[side]
+            if rev==0 { out.abba_ns[side] += ns[side] } else { out.baab_ns[side] += ns[side] }
+        }
+        if ns[0]>ns[1] { out.wall_wins += 1 }
+        if work[0]>work[1] { out.instruction_wins += 1 }
+        for j in 0u64..2 {
+            if rows[rev].wall_ns[j]>rows[1-rev].wall_ns[j] { out.pair_wins += 1 }
+        }
+        index += 1
+    }
+    for side in 0u64..2 {
+        times[side].sort()
+        out.median_ns.push((times[side][5]+times[side][6])/2)
+        out.ns[side] /= out.n
+        out.abba_ns[side] /= out.n/2
+        out.baab_ns[side] /= out.n/2
+        out.instructions[side] /= out.n
+    }
+    out.x = out.ns[0].to_f64()/out.ns[1].to_f64()
+    out.instruction_x = out.instructions[0].to_f64()/out.instructions[1].to_f64()
     "${std.json.encode(out)}\n"
 }

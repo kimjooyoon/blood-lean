@@ -2,6 +2,7 @@ namespace blood_lean
 
 pub fn round_cli(args: Vec<str>) -> str
     needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    if args.len()==3 && args[0]=="mathlib-pool" && args[1]=="horner" { return library_pool(args[1],args[2])? }
     if args.len()==2 && args[0]=="work-bounds" { return work_bounds(args[1])? }
     if args.len() >= 2 && (args[0]=="burst-summary" || args[0]=="burst-trial") {
         ensure(args[1]=="fifo" || args[1]=="stdin", "mathlib_feed")?
@@ -21,6 +22,8 @@ pub fn round_cli(args: Vec<str>) -> str
     if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="bounded" { return library_summary(args[2],"bounded")? }
     if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="scatter" { return library_summary(args[2],"scatter")? }
     if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="span" { return library_summary(args[2],"span")? }
+    if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="horner" { return library_summary(args[2],"horner")? }
+    if args.len()==3 && args[0]=="mathlib-summary" && args[1]=="horner-reverse" { return library_summary(args[2],"horner-reverse")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="route" { return library_trial("route")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="relay" { return library_trial("relay")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="pivot" { return library_trial("pivot")? }
@@ -34,6 +37,8 @@ pub fn round_cli(args: Vec<str>) -> str
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="bounded" { return library_trial("bounded")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="scatter" { return library_trial("scatter")? }
     if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="span" { return library_trial("span")? }
+    if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="horner" { return library_trial("horner")? }
+    if args.len()==2 && args[0]=="mathlib-trial" && args[1]=="horner-reverse" { return library_trial("horner-reverse")? }
     if args.len()==2 && args[0]=="mathlib-summary" { return library_summary(args[1])? }
     if args.len()==1 && args[0]=="mathlib-trial" { return library_trial()? }
     if args.len()==1 && args[0]=="pr-focus-controls" { return ci_focus_controls()? }

@@ -1,0 +1,17 @@
+[{id:"bounded-horner",body:{
+    order,official,submitted,change,
+    wtn:(.wtn | {ns,lean_ns,decls,roots,wins,pairs,met}),
+    mathlib:(.mathlib | {ns,n,instructions,rss,wall_wins}),
+    probes:(.trace|{small,extra,reverse_mismatch}),witnesses:.proof.rejected,
+    next:["bounded-horner-wtn","bounded-horner-lib","bounded-probes","bounded-polynomial"]}},
+ {id:"bounded-horner-wtn",body:{order,official,submitted,change,platform,wtn,separate,raw:"bench/horner/total.json",
+    rerun:["make","-s","-f","bench/horner/Makefile","horner-sample"]}},
+ {id:"bounded-horner-lib",body:{order,official,mathlib,platform,raw:"bench/horner/balance.json",
+    rerun:["make","-s","-f","bench/horner/Makefile","horner-balance"]}},
+ {id:"bounded-probes",body:{order,trace,unit:"small_spine extra table probes",raw:"bench/horner/replay.json",
+    rerun:["make","-s","-f","bench/horner/Makefile","horner-replay"]}},
+ {id:"bounded-polynomial",body:{model,proof,checks,verify,
+    source:"bench/horner/spine.patch",scope:"fold equivalence and fixed-argument bucket separation",
+    kernel_equivalence_proved:false,match:["tag","head","arity","args"],
+    reference:"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/34/Efficient-Proof-Engines-with-Lambda-DAGs",
+    id_stride:4,prior_fixed_slot_bits:2,width:[0,32],relation:"DAG sharing motivation"}}]

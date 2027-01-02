@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-bounded}
-case "$profile" in bounded|scatter|span) ;; *) exit 2 ;; esac
+case "$profile" in bounded|scatter|span|horner) ;; *) exit 2 ;; esac
 . bench/scratch/profile.sh
 p=bench/bounded
 mkdir -p "$out"

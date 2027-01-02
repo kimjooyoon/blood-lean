@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${1:-scatter}
-case "$profile" in scatter|span) ;; *) exit 2 ;; esac
+case "$profile" in scatter|span|horner) ;; *) exit 2 ;; esac
 p=bench/scatter
 out=.build/$profile
 tmp=$(mktemp -d "$out/test.XXXXXXXX")

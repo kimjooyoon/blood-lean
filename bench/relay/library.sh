@@ -14,6 +14,7 @@ case "$profile" in
     bounded) parent=frontier ;;
     scatter) parent=bounded ;;
     span) parent=bounded ;;
+    horner) parent=bounded ;;
     *) exit 2 ;;
 esac
 src=bench/$profile

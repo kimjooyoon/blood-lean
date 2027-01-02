@@ -1,0 +1,73 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -1444,2 +1444,11 @@
+ fn Hc.small_spine(mut h: Hc, head: u32, buf: [u32; 16], n: u64, x: u64) -> u32 {
++    let oracle = hc_app_start(head)
++    let i = n
++    while i > 0 {
++        i -= 1
++        oracle = hc_app_mix(oracle, buf[i & 15])
++    }
++    if hc_done(oracle) != x { h.plane.n[21] += 1 }
++    h.plane.n[14] += 1
++    let extra = 0u64
+     let k = x >> 32
+@@ -1448,3 +1457,8 @@
+         let ent = h.tab[in_table(k & hc_mask(size), size)]
+-        if ent == 0 { break }
++        if ent == 0 {
++            h.plane.n[15] += 1
++            h.plane.n[16] += extra
++            h.plane.n[22 + std.num.min(extra, 8)] += 1
++            break
++        }
+         if (ent ^ x) <= 4_294_967_295 {
+@@ -1453,5 +1467,10 @@
+                 let off = h.nodes[node_index(id)].b.to_u64()
+-                if hc_same_small(h.args.view_of()[off..off + 16], buf[0..16u64], n) { return id.to_u32() }
++                if hc_same_small(h.args.view_of()[off..off + 16], buf[0..16u64], n) {
++                    h.plane.n[17] += extra
++                    h.plane.n[31 + std.num.min(extra, 8)] += 1
++                    return id.to_u32()
++                }
+             }
+         }
++        extra += 1
+         k += 1
+@@ -1489,2 +1508,10 @@
+ fn Hc.finish_spine(mut h: Hc, head: u32, vb: u64, n: u64, x: u64) -> u32 {
++    let oracle = hc_app_start(head)
++    let i = n
++    while i > 0 {
++        i -= 1
++        oracle = hc_app_mix(oracle, h.vals[vb + i])
++    }
++    if hc_done(oracle) != x { h.plane.n[21] += 1 }
++    h.plane.n[18] += 1
+     let mask = hc_mask(h.tab.len())
+@@ -5735,2 +5762,4 @@
++        h.plane.n[19] += 1
++        h.plane.n[20] += argc
+         let app = h.small_spine(base, values, argc, hc_done(x))
+         return (app.to_u64() << 32) | t.to_u64()
+--- a/vendor/leaner/src/meter.blood
++++ b/vendor/leaner/src/meter.blood
+@@ -3,3 +3,3 @@
+ struct AppMeter {
+-    n: [u64; 14] = [0; 14],
++    n: [u64; 40] = [0; 40],
+     on: bool = false,
+@@ -86,4 +86,5 @@
+     pub decls: u64 = 0,
+-    pub totals: Vec<u64> = Vec.filled<u64>(14, 0),
+-    pub peak: Vec<u64> = Vec.filled<u64>(14, 0),
++    pub per_worker: Vec<u64> = [],
++    pub totals: Vec<u64> = Vec.filled<u64>(40, 0),
++    pub peak: Vec<u64> = Vec.filled<u64>(40, 0),
+     pub observed: Vec<u64> = Vec.filled<u64>(16, 0),
+@@ -130,3 +131,4 @@
+         if hc[0].gave_up != 0 { fail KernelError.make("AppTrace", "") }
+-        for k in 0u64..14 {
++        for k in 0u64..14 { report.per_worker.push(hc[0].plane.n[k]) }
++        for k in 0u64..40 {
+             report.totals[k] += hc[0].plane.n[k]

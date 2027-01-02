@@ -1,0 +1,77 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct SpineAudit {
+    slots: u64,
+    grown: u64 = 0,
+    arity: u64,
+    inserted: u64 = 0,
+    replayed: u64 = 0,
+    cross: u64 = 0,
+    paired: u64 = 0,
+}
+
+@overflow(wrap)
+pub fn spine_audit() -> SpineAudit {
+    let h = Hc.for_workers(Env.new(), 8)
+    let report = SpineAudit { slots: h.tab.len(), arity: 51 }
+    let heads = [h.mk_here(V_LOCAL, 1, 0, HC_SUCC, 0), h.mk_here(V_LOCAL, 2, 1, HC_SUCC, 0)]
+    let vals = [h.mk_here(V_LOCAL, 3, 2, HC_SUCC, 0), h.mk_here(V_LOCAL, 4, 3, HC_SUCC, 0)]
+    let forced = 0xffffffff00000000u64
+    let ids: Vec<u32> = []
+    for pass in 0u64..2 {
+        let j = 0u64
+        for n in 1u64..report.arity+1 {
+            for side in 0u64..2 {
+                let head = heads[side]
+                for change in 0u64..n+1 {
+                    let buf: [u32; 16] = [0; 16]
+                    for i in 0u64..n {
+                        let v = if i == change { vals[1] } else { vals[0] }
+                        h.vals[i] = v
+                        if i < 16 { buf[i] = v }
+                    }
+                    if pass == 0 {
+                        let rev = hc_app_start(head)
+                        let sum = 0u64
+                        let scale = 1u64
+                        for i in 0u64..n {
+                            rev = hc_app_mix(rev, h.vals[n-i-1])
+                            sum += scale * h.vals[i].to_u64()
+                            scale *= 0xffffffff9e3779b1u64
+                        }
+                        let fwd = sum + scale * ((head.to_u64() >> 2) << 32)
+                        assert(fwd == rev)
+                        assert(hc_done(fwd) == (rev * 0xffffffff9e3779b1u64 & 0xffffffff00000000u64))
+                        report.paired += 1
+                    }
+                    let before = h.nodes.len()
+                    let id = if n < 16 { h.small_spine(head, buf, n, forced) }
+                        else { h.finish_spine(head, 0, n, forced) }
+                    if pass == 0 {
+                        assert(h.nodes.len() == before + 1 && id.to_u64() == small_id(before))
+                        ids.push(id)
+                        report.inserted += 1
+                    } else {
+                        assert(h.nodes.len() == before && id == ids[j])
+                        report.replayed += 1
+                    }
+                    if n < 16 {
+                        buf[n] = heads[1]
+                        assert(h.small_spine(head, buf, n, forced) == id)
+                        assert(h.finish_spine(head, 0, n, forced) == id)
+                        report.cross += 1
+                    }
+                    let nd = h.nodes[node_index(id.to_u64())]
+                    assert(nd.tag == V_APP && nd.a == head && nd.c.to_u64() == n)
+                    for i in 0u64..n { assert(h.args[nd.b.to_u64()+i] == h.vals[i]) }
+                    j += 1
+                }
+            }
+        }
+        assert(j == ids.len())
+    }
+    report.grown = h.tab.len()
+    assert(report.grown > report.slots && report.inserted == report.replayed)
+    report
+}
