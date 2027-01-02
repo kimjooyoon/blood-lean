@@ -1,9 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-p=bench/relay
-bin=.build/relay/lab-trial
-tmp=$(mktemp -d .build/relay/trace.XXXXXXXX)
+profile=${1:-relay}
+case "$profile" in relay|pivot) ;; *) exit 2 ;; esac
+p=bench/$profile
+bin=.build/$profile/lab-trial
+tmp=$(mktemp -d .build/$profile/trace.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
 digest=$(shasum -a 256 "$bin"|cut -d' ' -f1)
 for key in Chain Budget; do

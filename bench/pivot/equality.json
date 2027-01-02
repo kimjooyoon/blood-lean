@@ -1,0 +1,1 @@
+{"declarations":29,"roots":11,"theorems":14,"source":"bench/pivot/CastProbe.lean","cases":[["original","original",0],["selfEq","openEq",1],["source","cycle",0],["source","nested",1],["source","values",1],["source","paths",1],["cycle","nested",1],["paths","samePath",0],["paths","otherPath",1],["samePath","otherPath",1],["propFirst","propBoth",0]]}

@@ -31,6 +31,7 @@ pivot-smoke: $(PV_BIN)/smoke $(RD)/Golden.ndjson.gz $(PV)/golden.json
 	@bash $(RT)/test.sh smoke pivot | cmp - $(RT)/test.json
 	@bash $(RL)/test.sh smoke pivot | cmp - $(RL)/test.json
 	@bash $(PV)/test.sh smoke | cmp - $(PV)/test.json
+	@bash $(PV)/equality.sh smoke | cmp - $(PV)/equality.json
 
 pivot-proof:
 	@lean -DwarningAsError=true $(PV)/Pivot.lean
@@ -51,6 +52,7 @@ pivot-check: pivot pivot-proof pivot-audit $(PV_BIN)/smoke $(PV_BIN)/shadow $(PV
 	@bash $(RT)/test.sh full pivot | cmp - $(RT)/test.json
 	@bash $(RL)/test.sh full pivot | cmp - $(RL)/test.json
 	@bash $(PV)/test.sh full | cmp - $(PV)/test.json
+	@bash $(PV)/equality.sh full | cmp - $(PV)/equality.json
 	@bash $(AP)/audit.sh pivot | cmp - $(AP)/audit.json
 	@bash $(AP)/controls.sh full pivot | cmp - $(PV)/controls.json
 	@bash $(RX)/pipe.sh pivot
@@ -86,3 +88,14 @@ pivot-mathlib: $(RB)/compare $(RL_BIN)/arena $(PV_BIN)/arena
 
 pivot-stream: $(PV_BIN)/arena replay-inputs
 	@bash $(RX)/stream.sh pivot
+
+.PHONY: pivot-weights pivot-trace
+$(PV_BIN)/weights: $(PV_BASE) $(RL)/weigh.blood $(RL)/weigh_main.blood $(RL)/weights.blood $(RL)/weights.patch $(RL)/weights.sh
+	@bash $(RL)/weights.sh --build pivot
+
+pivot-weights: $(PV_BIN)/weights
+	@bash $(RL)/weights.sh "" pivot | cmp - $(PV)/weights.json
+	@cat $(PV)/weights.json
+
+pivot-trace: $(PV_BIN)/lab-trial
+	@bash $(RL)/trace.sh pivot

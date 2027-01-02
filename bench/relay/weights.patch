@@ -10,8 +10,8 @@
      h.set_steps(steps)
 --- a/vendor/leaner/src/branches.blood
 +++ b/vendor/leaner/src/branches.blood
-@@ -3,2 +3,4 @@
- struct BranchMeter {
+@@ -4,2 +4,4 @@
+     audit: bool = false,
 +    ticks: u64 = 0,
 +    attempts: u64 = 0,
-     enabled: bool = true,
+     fired: u64 = 0,

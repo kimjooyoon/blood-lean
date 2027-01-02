@@ -1,8 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-src=bench/relay
-bin=.build/relay
+target=${2:-relay}
+case "$target" in
+    relay) parent=route ;;
+    pivot) parent=relay ;;
+    *) exit 2 ;;
+esac
+src=bench/$target
+bin=.build/$target
 mkdir -p "$bin"
 tmp=$(mktemp -d "$bin/weights.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
@@ -22,19 +28,19 @@ build() (
     mv "$stage/weights" "$bin/$2"
 )
 case "${1:-}" in
-    --build) build route weights-route; build relay weights; exit 0 ;;
+    --build) build "$parent" "weights-$parent"; build "$target" weights; exit 0 ;;
     "") ;;
     *) exit 2 ;;
 esac
 for key in Chain Budget;do
     file=.build/wtn/$key.ndjson
     digest=$(shasum -a 256 "$file"|cut -d' ' -f1)
-    for tool in weights-route weights;do
+    for tool in "weights-$parent" weights;do
         "$bin/$tool" "$file" > "$tmp/$tool"
         "$bin/$tool" "$file" | cmp - "$tmp/$tool"
     done
     test "$(shasum -a 256 "$file"|cut -d' ' -f1)" = "$digest"
-    jq -sce --arg module "$key" --arg digest "$digest" --slurpfile old bench/route/audit.json --slurpfile new "$src/audit.json" '
+    jq -sce --arg module "$key" --arg digest "$digest" --slurpfile old "bench/$parent/audit.json" --slurpfile new "$src/audit.json" '
         def valid($audit):
             .declarations as $n |
             ($audit[0].cases|map(select(.name==$module and .sha256==$digest))) as $m |
@@ -45,6 +51,6 @@ for key in Chain Budget;do
             all(.top[]; .ticks>0 and .id>=0 and .id<$n and (.decl|length)>0);
         if (.[0]|valid($old)) and (.[1]|valid($new))
         then {module:$module,sha256:$digest,before:.[0],after:.[1]} else error("weights") end' \
-        "$tmp/weights-route" "$tmp/weights" >> "$tmp/rows"
+        "$tmp/weights-$parent" "$tmp/weights" >> "$tmp/rows"
 done
-jq -sce '{unit:"Hc.step_on calls",scope:"in-order declarations",timing:false,order:["route","relay"],repeats:2,inputs:.}' "$tmp/rows"
+jq -sce --arg a "$parent" --arg b "$target" '{unit:"Hc.step_on calls",scope:"in-order declarations",timing:false,order:[$a,$b],repeats:2,inputs:.}' "$tmp/rows"

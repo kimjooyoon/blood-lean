@@ -14,7 +14,7 @@ jq -sce --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" '
         [range(0;($first|length)) as $j | [$first[$j],$last[$j]] |
             def avg($k): map(.[$k]|tonumber)|add/length|round;
             {id:.[0][0],ns:[avg(2),avg(3)],instructions:[avg(5),avg(6)],saved:(avg(5)-avg(6))}] end;
-    . as [$s,$lib,$test,$stream,$audit,$golden,$controls,$memo] |
+    . as [$s,$lib,$test,$stream,$audit,$golden,$controls,$memo,$eq] |
     ($s|{order,official}) as $label |
     ($s.mac) as $perf |
     ($s.wtn) as $wtn |
@@ -40,6 +40,9 @@ jq -sce --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" '
       {id:"pivot-tests",body:{proofs:$test.proofs,replacements:$test.cases[1:],planned:$test.steps.planned,
         checked:$test.steps.checked,stream:($stream.cases|length),golden:$golden.declarations,
         controls:($controls.cases|length),targets:["pivot-check","pivot-coverage","verify-pivot"]}},
+      {id:"pivot-equality",body:($eq+{result:["accept","reject"],oracle:"kernel-ref",
+        rules:["Eq.rec","proof irrelevance","no equality reflection"],changed_rules:false,
+        source_paper:"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/67/Consolidating-Equality-in-a-Proof-Irrelevant-Universe"})},
       {id:"pivot-proof",body:{model:"bench/pivot/Pivot.lean",lemmas:["sound","complete","merge"],
         implementation_proved:false,program:"bench/pivot/pivot.blood",slots:1,
         guards:["expression","declaration visibility","levels","constructor","arity","positive natural"],
@@ -50,7 +53,9 @@ jq -sce --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" '
         full_lambda_dag:false}}
     ] as $p |
     [{id:"pivot",body:{v:1,official:false,order:$s.order,next:($p|map(.id))}}]+$p end' \
-    "$src"/{summary,library,test,stream,audit,golden,controls}.json agent/memo.json > "$tmp/index"
+    "$src"/{summary,library,test,stream,audit,golden,controls}.json agent/memo.json "$src/equality.json" > "$tmp/index"
+jq -sce -f bench/relay/work.jq "$tmp/index" "$src"/{weights,trace,kernel}.json > "$tmp/work"
+mv "$tmp/work" "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn pivot_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"
