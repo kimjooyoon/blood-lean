@@ -114,16 +114,34 @@ struct KernelDelta {
     vsLean: f64 = 0.0,
 }
 
-priv fn scratch_kernel_table(run: ScratchKernel, key: str = "all") -> str
+priv fn scratch_kernel_table(data: Vec<ScratchKernel>, key: str = "all") -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
-    ensure(run.v == 1 && !run.official && run.source == source_key()? && run.patch == file_key(TRIAL_KEY)? &&
-        run.revisions.len() == 2 && run.revisions[0] == PR691_REV && run.revisions[1] == PR695_REV &&
-        run.binaries.len() == 4 && run.visits.len() == SK_ROUNDS * 8 && !run.cpu.is_empty() && !run.os.is_empty() &&
-        !run.lean.is_empty() && !run.compiler.is_empty(), "scratch_kernel")?
-    let seen = Set.new<str>()
-    for exe in run.binaries { ensure(round_sha(exe) && seen.insert(exe.clone()), "scratch_exe")? }
+    ensure(data.len() == 1 || data.len() == 2, "scratch_series")?
+    for run in data {
+        ensure(run.v == 1 && !run.official && run.source == source_key()? && run.patch == file_key(TRIAL_KEY)? &&
+            run.revisions.len() == 2 && run.revisions[0] == PR691_REV && run.revisions[1] == PR695_REV &&
+            run.binaries.len() == 4 && run.visits.len() == SK_ROUNDS * 8 && !run.cpu.is_empty() && !run.os.is_empty() &&
+            !run.lean.is_empty() && !run.compiler.is_empty(), "scratch_kernel")?
+        let seen = Set.new<str>()
+        for exe in run.binaries { ensure(round_sha(exe) && seen.insert(exe.clone()), "scratch_exe")? }
+    }
+    if data.len() == 2 {
+        let x = data[0]
+        let y = data[1]
+        ensure(x.cpu == y.cpu && x.os == y.os && x.compiler == y.compiler && x.lean == y.lean &&
+            x.binaries[0] == y.binaries[0], "scratch_platform")?
+        let different = false
+        for i in 0..x.visits.len() {
+            ensure(x.visits[i].ns.len() == SK_REPS && y.visits[i].ns.len() == SK_REPS, "scratch_visit")?
+            for j in 0..SK_REPS {
+                if x.visits[i].ns[j] != y.visits[i].ns[j] { different = true; break }
+            }
+            if different { break }
+        }
+        ensure(different, "scratch_duplicate")?
+    }
     let out = "module\tdecls\troots\truns\tlean_ns\tpr691_ns\tpr695_ns\ttrial_ns\tpr695_over_pr691_x\ttrial_over_pr695_x\ttrial_over_lean_x\twins_695_691\twins_trial_695\n"
-    let at = 0u64
+    let offset = 0u64
     let summary = KernelDelta { module:key.clone() }
     let items = scratch_inputs("wtn")?
     for pin in items {
@@ -132,24 +150,28 @@ priv fn scratch_kernel_table(run: ScratchKernel, key: str = "all") -> str
         let series: Vec<Vec<u64>> = [[],[],[],[]]
         let wins = 0u64
         let next = 0u64
-        for r in 0..SK_ROUNDS {
-            let times = [0u64,0u64,0u64,0u64]
-            for j in 0..4 {
-                let v = run.visits[at]
-                let n = scratch_order(r,j)
-                ensure(v.tool == n && v.module == pin.name && v.export_sha256 == pin.sha256 && v.checked == checked &&
-                    v.roots == roots && v.ns.len() == SK_REPS && v.workers == (if n == 0 { 0u64 } else { 8u64 }),
-                    "scratch_visit")?
-                for x in v.ns {
-                    ensure(x > 0 && x < 180_000_000_000, "scratch_clock")?
-                    series[n].push(x)
+        for run in data {
+            let at = offset
+            for r in 0..SK_ROUNDS {
+                let times = [0u64,0u64,0u64,0u64]
+                for j in 0..4 {
+                    let v = run.visits[at]
+                    let n = scratch_order(r,j)
+                    ensure(v.tool == n && v.module == pin.name && v.export_sha256 == pin.sha256 && v.checked == checked &&
+                        v.roots == roots && v.ns.len() == SK_REPS && v.workers == (if n == 0 { 0u64 } else { 8u64 }),
+                        "scratch_visit")?
+                    for x in v.ns {
+                        ensure(x > 0 && x < 180_000_000_000, "scratch_clock")?
+                        series[n].push(x)
+                    }
+                    times[n] = median(v.ns)
+                    at += 1
                 }
-                times[n] = median(v.ns)
-                at += 1
+                if times[2] < times[1] { wins += 1 }
+                if times[3] < times[2] { next += 1 }
             }
-            if times[2] < times[1] { wins += 1 }
-            if times[3] < times[2] { next += 1 }
         }
+        offset += SK_ROUNDS * 4
         let a = scratch_mid(series[0])
         let b = scratch_mid(series[1])
         let c = scratch_mid(series[2])
@@ -159,7 +181,7 @@ priv fn scratch_kernel_table(run: ScratchKernel, key: str = "all") -> str
                 summary.decls += checked
                 summary.roots += roots
                 summary.runs += series[0].len()
-                summary.pairs += SK_ROUNDS
+                summary.pairs += SK_ROUNDS * data.len()
                 summary.wins += next
                 summary.lean_ns += a
                 summary.pr691_ns += b
@@ -184,11 +206,19 @@ pub fn scratch_kernel(args: Vec<str>) -> str
     fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure, leaner.KernelError } {
     if args.len() == 1 {
         let run = scratch_kernel_run()?
-        let _ = scratch_kernel_table(run)?
-        return "${std.json.encode(run)}\n"
+        let encoded = std.json.encode(run)
+        let _ = scratch_kernel_table([move run])?
+        return "$encoded\n"
     }
-    ensure(args.len() == 2 || args.len() == 3, "scratch_arguments")?
-    let key = if args.len() == 2 { "all" } else { args[2] }
-    let raw = std.sys.Fs.read_regular_bounded_nofollow(args[1],262144)?
-    scratch_kernel_table(std.json.decode<ScratchKernel>(std.text.from_utf8_lossy(raw.view_of()))?,key)?
+    let pair = args.len() == 5 && args[1] == "pool"
+    ensure(args.len() == 2 || args.len() == 3 || pair, "scratch_arguments")?
+    let key = if args.len() == 2 { "all" } else { args[args.len() - 1] }
+    let data = Vec.new<ScratchKernel>()
+    let first = if pair { 2u64 } else { 1u64 }
+    let end = if pair { 4u64 } else { 2u64 }
+    for i in first..end {
+        let raw = std.sys.Fs.read_regular_bounded_nofollow(args[i],262144)?
+        data.push(std.json.decode<ScratchKernel>(std.text.from_utf8_lossy(raw.view_of()))?)
+    }
+    scratch_kernel_table(data,key)?
 }

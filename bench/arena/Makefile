@@ -145,7 +145,7 @@ coverage local-table bottleneck memory-table: $(STANDINGS)
 export PR
 submission: $(STANDINGS)
 	@set -eu; dir=$$(mktemp -d .build/submission.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
-	$(STANDINGS) --submission "$${PR:-695}" "$$dir"
+	$(STANDINGS) --submission "$${PR:-696}" "$$dir"
 
 .PHONY: copy-check
 .build/copy-check/sha256: $(SOURCES) $(BLOOD) $(KERNEL) bench/arena/copy.sh bench/arena/copy_audit.blood

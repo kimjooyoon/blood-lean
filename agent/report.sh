@@ -12,6 +12,20 @@ result total agent/transfers.json | jq -e '
 result wtn agent/transfers.json | jq -e '
     .cells==338 and .accepted==24 and .rejected==314 and .inferences==24 and .calls==2' >/dev/null
 jq -e '.rebuild | .archive+.added+.accepted==505 and .mathlib and .binders==1456' agent/local.json >/dev/null
+measure=.build/agent/measure
+"$measure" kernel pool agent/kernel.json agent/repeat.json all > "$tmp/pooled"
+cmp "$tmp/pooled" agent/pooled.tsv
+"$measure" kernel pool agent/repeat.json agent/kernel.json all > "$tmp/swapped"
+cmp "$tmp/swapped" "$tmp/pooled"
+if "$measure" kernel pool agent/kernel.json agent/kernel.json total > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+test ! -s "$tmp/out"
+grep -qx scratch_duplicate "$tmp/err"
+for change in '.cpu="other"' '.os="other"' '.compiler="other"' '.binaries[0]=.patch' '.visits[-1].roots+=1' '.visits[-1].ns[2]=0'; do
+    jq -c "$change" agent/repeat.json > "$tmp/mutant"
+    if "$measure" kernel pool agent/kernel.json "$tmp/mutant" total > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+    test ! -s "$tmp/out"
+    grep -q '^scratch_' "$tmp/err"
+done
 for change in 'reverse' 'del(.[1])' '.[0].format="groups"' '.[0].accepted+=1' '.[0].inferences=1' \
     '.[1].individual_ns=[0,1,2]' '.[1].median_x=0' '.[1].mcp.calls=0' '.[-1].named.request_bytes=0' \
     '.[3].rows_sha256=.[0].rows_sha256' '.[2].plain_bytes+=1' '.[-1].packed_bytes=0'; do

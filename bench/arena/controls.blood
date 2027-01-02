@@ -25,6 +25,14 @@ priv fn board_controls() needs { std.sys.Fs }
     let data = "{\"meta\":{\"timestamp\":\"now\",\"git_revision\":\"test\"},\"checkers\":[{\"name\":$candidates,\"language\":\"blood\",\"rev\":\"${lead.rev}\",\"url\":\"${lead.url}\"},{\"name\":\"blood-lean\",\"version\":null},{\"name\":\"dnf\"}],\"tests\":$labels],\"results\":$rows]}"
     let files = Set.new<str>()
     let playable = Vec.new<ArenaTask>()
+    let limited = data.replace("mathlib", "pr-only").replace("\"size\":42", "\"size\":42,\"compare-perf\":true")
+    let tasks = Vec.new<ArenaTask>()
+    let trial = score_matrix(limited, "", files, mut tasks, true)?
+    let .Some(mine) = trial.ours else { fail Failure { label:"pr_ours" } }
+    let last = trial.standings[2]
+    ensure(trial.matched_perf == 65 && (mine.matched_perf_instructions ?? 0) == 780000000000 &&
+        (mine.matched_perf_max_rss ?? 0) == 2048 && !mine.virtual_s.is_some() &&
+        last.matched_perf_ok == 64 && !last.matched_perf_instructions.is_some() && !last.matched_perf_max_rss.is_some(), "pr_partial")?
     let board = score_matrix(data, "", files, mut playable)?
     let .Some(ours) = board.ours else { fail Failure { label:"official_ours" } }
     ensure(board.standings.len() == 3 && board.good == 65 && board.leader.rank == 1 && ours.rank == 2 &&
@@ -36,6 +44,8 @@ priv fn board_controls() needs { std.sys.Fs }
     let present = score_matrix(pinned, "", files, mut playable)?
     let second = score_matrix(pinned.replace(PR691_REV, PR695_REV), "", files, mut playable)?
     ensure((second.standings[1].blood ?? "") == PR695_BLOOD, "round_compiler")?
+    let third = score_matrix(pinned.replace(PR691_REV, PR696_REV), "", files, mut playable)?
+    ensure((third.standings[1].blood ?? "") == PR696_BLOOD, "fused_compiler")?
     let other = score_matrix(pinned.replace(PR691_REV, "next"), "", files, mut playable)?
     ensure((present.standings[1].blood ?? "") == PR691_BLOOD && !other.standings[1].blood.is_some() &&
            !ours.blood.is_some(), "submitted_compiler")?

@@ -64,7 +64,8 @@
       "ratio": "baseline_ns/trial_ns",
       "next": [
         "process",
-        "checks"
+        "checks",
+        "pool"
       ]
     },
     "arena": {
@@ -86,7 +87,8 @@
       "next": [
         "phases",
         "process",
-        "checks"
+        "checks",
+        "pr"
       ]
     },
     "process": {
@@ -257,7 +259,9 @@
       "next": [
         "kernel",
         "arena",
-        "transfers"
+        "transfers",
+        "pool",
+        "pr"
       ]
     },
     "fusion": {
@@ -363,6 +367,56 @@
       "next": [
         "fusion",
         "arena"
+      ]
+    },
+    "pool": {
+      "command": "agent-pool",
+      "files": [
+        "kernel.json",
+        "repeat.json"
+      ],
+      "table": "pooled.tsv",
+      "keys": [
+        "total",
+        "all",
+        "Chain",
+        "Budget"
+      ],
+      "unit": "ns",
+      "builds": 2,
+      "aggregation": "sum_of_module_medians_over_raw_samples",
+      "pairs": "per_module_per_cycle",
+      "scope": "kernel",
+      "next": [
+        "kernel",
+        "arena"
+      ]
+    },
+    "pr": {
+      "pr": [
+        695,
+        696
+      ],
+      "stage": "pull_request",
+      "mathlib": false,
+      "scope": "matching_name_sha256_outcome",
+      "table": "round-pr-table",
+      "key": "test_name",
+      "replay": "round-pr",
+      "cpu": "round-pr-cpu",
+      "peers": "round-pr-peers",
+      "status": "submission",
+      "published": "round-live",
+      "verify": "verify-round-pr",
+      "files": [
+        "../bench/round/pr.json",
+        "../bench/round/pr.tsv",
+        "../bench/round/pr-cpu.tsv",
+        "../bench/round/pr-peers.tsv"
+      ],
+      "next": [
+        "arena",
+        "delta"
       ]
     }
   }

@@ -47,17 +47,22 @@ agent-result:
 .PHONY: agent-report
 agent-report: $(SB)/measure $(SB)/split
 	@sh agent/report.sh
-	@$(MAKE) -s -f agent/Makefile agent-delta | jq -e '.arena.pr==[691,695] and .local.wtn_kernel.runs==112 and .local.transfers.cells==83318' >/dev/null
+	@$(MAKE) -s -f agent/Makefile agent-delta | jq -e '.arena.pr==[691,695] and .pull_request.pr==[695,696] and .pull_request.mathlib==false and .local.wtn_kernel.runs==112 and .local.wtn_pooled.runs==224 and .local.transfers.cells==83318' >/dev/null
 
 verify-agent: agent-report
 
-.PHONY: agent-delta
-agent-delta: $(SB)/measure
+.PHONY: agent-pool agent-delta
+agent-pool: $(SB)/measure
+	@$(SB)/measure kernel pool agent/kernel.json "$${FILE:-agent/repeat.json}" "$${KEY:-total}"
+
+agent-delta: $(SB)/measure $(RB)/compare
 	@set -eu; tmp=$$(mktemp -d $(SB)/delta.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(RB)/compare pr-table 695 696 bench/round/pr.json "" > "$$tmp/pr"; cmp "$$tmp/pr" bench/round/pr.tsv; \
 	$(SB)/measure kernel agent/kernel.json total > "$$tmp/total"; \
+	$(SB)/measure kernel pool agent/kernel.json agent/repeat.json total > "$$tmp/pool"; \
 	jq -ce --arg key total --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq agent/transfers.json > "$$tmp/grid"; \
 	jq -ce --slurpfile runs agent/transfers.json -f agent/batch.jq agent/batch.json > "$$tmp/wire"; \
-	jq -sce -f agent/delta.jq "$$tmp/total" bench/round/merged.json bench/arena/published.json agent/extras.json agent/kernel.json "$$tmp/grid" "$$tmp/wire"
+	jq -sce -f agent/delta.jq "$$tmp/total" bench/round/merged.json bench/arena/published.json agent/extras.json agent/kernel.json "$$tmp/grid" "$$tmp/wire" "$$tmp/pool" bench/round/pr.json agent/ci.json
 
 .PHONY: agent-counts agent-counts-public agent-counts-mathlib agent-stats agent-batch agent-batch-public agent-batch-check
 

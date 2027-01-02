@@ -5,6 +5,8 @@ const PR691_REV: str = "7dcca38378cc3c7acce8625c9ece306f94be1681"
 const PR691_BLOOD: str = "0.0.29"
 const PR695_REV: str = "5bae479db033831b308dda58f6b5b9c97d242f6e"
 const PR695_BLOOD: str = "0.0.29"
+const PR696_REV: str = "e642869f50d8ff521cbc2be570c80afc3cdd6b32"
+const PR696_BLOOD: str = "0.0.29"
 const ARENA_RATE: u64 = 6_000_000_000
 
 @derive(std.Json)
@@ -179,7 +181,13 @@ priv fn finish_board(mut out: ArenaBoard, mut scores: Vec<ArenaStanding>) {
     }
     out.leader = scores[0].clone()
 }
-priv fn score_matrix(data: [u8], archive: str, local: Set<str>, mut playable: Vec<ArenaTask>) -> ArenaBoard
+priv fn score_matrix(data: [u8], archive: str, local: Set<str>, mut playable: Vec<ArenaTask>, pr: bool = false) -> ArenaBoard
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    let times = Map.new<str,u64>()
+    score_with_times(data,archive,local,mut playable,pr,mut times)?
+}
+
+priv fn score_with_times(data: [u8], archive: str, local: Set<str>, mut playable: Vec<ArenaTask>, pr: bool, mut times: Map<str,u64>) -> ArenaBoard
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
     let stream = std.json.Cursor.new(data)
     let .Some(doc) = stream.next_doc()? else { fail Failure { label: "no_results" } }
@@ -189,6 +197,7 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>, mut playable: Ve
     let pins = arena_peers()?
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:PR691_REV, blood:PR691_BLOOD })
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:PR695_REV, blood:PR695_BLOOD })
+    pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:PR696_REV, blood:PR696_BLOOD })
     let ids = Map.new<str,u64>()
     let scores = Vec.new<ArenaStanding>()
     loop {
@@ -228,18 +237,21 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>, mut playable: Ve
         if accept { out.good += 1 } else { out.bad += 1 }
         let key = if accept { "good/$name.ndjson" } else { "bad/$name.ndjson" }
         let sha = sample.field("sha256")?.as_str()?
-        if !local.contains(key) {
-            out.missing.push(ArenaCase { name:move name, sha256:move sha, size:sample.field("size")?.as_u64()? })
-        } else if file_key("$archive/$key")? != sha { out.changed += 1 }
-        else {
-            if accept { out.matched_good += 1 } else { out.matched_bad += 1 }
-            if sample.get_field("compare-perf")? is .Some(flag) && flag.as_bool()? {
-                perf[labels.len() - 1] = true
-                playable.push(ArenaTask { file:move key, sha256:move sha })
+        if !pr {
+            if !local.contains(key) {
+                out.missing.push(ArenaCase { name:move name, sha256:move sha, size:sample.field("size")?.as_u64()? })
+                continue
             }
+            if file_key("$archive/$key")? != sha { out.changed += 1; continue }
+            if accept { out.matched_good += 1 } else { out.matched_bad += 1 }
+        }
+        if sample.get_field("compare-perf")? is .Some(flag) && flag.as_bool()? {
+            perf[labels.len() - 1] = true
+            playable.push(ArenaTask { file:move key, sha256:move sha })
         }
     }
-    ensure(targets.contains("mathlib"), "mathlib")?
+    ensure(targets.contains("mathlib") != pr, "mathlib")?
+    if pr { ensure(!playable.is_empty(), "pr_perf")? }
     out.matched_perf = playable.len()
     let cells = ids.len() * labels.len()
     ensure(cells <= data.len(), "matrix_size")?
@@ -258,7 +270,15 @@ priv fn score_matrix(data: [u8], archive: str, local: Set<str>, mut playable: Ve
         if perf[j] && ((labels[j] == "accept" && status == "accepted") || (labels[j] == "reject" && status == "rejected")) {
             let n = arena_u64(item, "instructions")?
             let r = arena_u64(item, "max_rss")?
-            if n is .Some(ticks) && r is .Some(rss) {
+            if n is .Some(ticks) && r is .Some(rss) && ticks > 0 && rss > 0 {
+                if pr {
+                    let seconds = item.field("wall_time")?.as_f64()?
+                    ensure(seconds > 0.0 && seconds < 86400.0, "pr_clock")?
+                    let ns = (seconds * 1000000000.0 + 0.5).to_u64()
+                    let prior = times.lookup(scores[i].checker) ?? 0
+                    ensure(ns > 0 && prior <= std.u64.MAX - ns, "pr_elapsed")?
+                    let _ = times.insert(scores[i].checker.clone(),prior + ns)
+                }
                 let sum = scores[i].matched_perf_instructions ?? 0
                 ensure(ticks <= std.u64.MAX - sum, "instruction_sum")?
                 scores[i].matched_perf_instructions = .Some(sum + ticks)
