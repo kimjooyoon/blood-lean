@@ -9,12 +9,20 @@ stage=$(mktemp -d "$out/agent.XXXXXXXX")
 trap 'rm -r "$stage"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$stage/"
 apply_kernel "$stage"
-verify_hashes agent/wire.sha256
-patch -s -f -F0 -d "$stage" -p1 <agent/wire.patch
-cp agent/transfers.blood "$stage/src/"
+if test "$1" != counts; then
+    verify_hashes agent/wire.sha256
+    patch -s -f -F0 -d "$stage" -p1 <agent/wire.patch
+    cp agent/transfers.blood "$stage/src/"
+fi
 case "$1" in
     blood-lean) entry=blood_lean.main ;;
-    probe) entry=blood_lean.transfers.main; cp agent/probe.blood agent/entry.blood "$stage/src/" ;;
+    counts)
+        entry=blood_lean.fusion.main
+        patch -s -f -F0 -d "$stage/vendor/leaner" -p1 <agent/observe.patch
+        cp agent/counts.blood "$stage/vendor/leaner/src/fusion.blood"
+        cp agent/count_main.blood "$stage/src/entry2.blood"
+        cp agent/count_cli.blood "$stage/src/fusion.blood" ;;
+    probe) entry=blood_lean.transfers.main; cp agent/batch.blood agent/probe.blood agent/entry.blood "$stage/src/" ;;
     *) exit 2 ;;
 esac
 (cd "$stage" && "$kit" build "$entry" --release --opt 3 --lto full --offline -o bin)

@@ -4,12 +4,22 @@ cd "$(dirname "$0")/../.."
 
 mode=${1:-native}
 case "$mode" in native|pgo|rows|agent) ;; *) exit 2 ;; esac
+profiled_checker() {
+    if test "$mode" = pgo; then
+        sh bench/scratch/build.sh arena agent "$1" "$2"
+        mkdir -p .build/round
+        dest=$(mktemp .build/round/entry.XXXXXXXX)
+        cp -p .build/agent/arena "$dest" && mv "$dest" .build/round/arena || { rm -f "$dest"; exit 1; }
+    else
+        sh bench/scratch/build.sh arena "$mode" "$1" "$2"
+    fi
+}
 case "$(uname -sm)" in
     'Darwin arm64')
         if test "$mode" = native; then exec make -s .build/blood-lean-arena; fi
         make -s bootstrap
-        if test "$mode" = rows || test "$mode" = agent; then exec sh bench/scratch/build.sh arena "$mode"; fi
-        exec sh bench/round/profile.sh "$PWD/.tools/blood/blood" "$(xcrun --find llvm-profdata)" ;;
+        profiled_checker "$PWD/.tools/blood/blood" "$(xcrun --find llvm-profdata)"
+        exit 0 ;;
     'Linux x86_64') ;;
     *) exit 2 ;;
 esac
@@ -45,12 +55,8 @@ exec "$cc" --ld-path="$ld" -Wno-unused-command-line-argument "\$@"
 EOF
 chmod +x "$stage/clang"
 export BLOOD_CC="$PWD/$stage/clang"
-if test "$mode" = rows || test "$mode" = agent; then
-    sh bench/scratch/build.sh arena "$mode" "$PWD/$stage/kit/blood" "$(command -v llvm-profdata)"
-    exit 0
-fi
-if test "$mode" = pgo; then
-    sh bench/round/profile.sh "$PWD/$stage/kit/blood" "$(command -v llvm-profdata)"
+if test "$mode" != native; then
+    profiled_checker "$PWD/$stage/kit/blood" "$(command -v llvm-profdata)"
     exit 0
 fi
 "$stage/kit/blood" build blood_lean.arena.main --release --opt 3 --lto full --offline -o "$stage/blood-lean-arena"

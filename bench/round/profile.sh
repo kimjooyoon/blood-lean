@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../.."
 kit=$1
 profdata=$2
 out=.build/round
+case "${3:-arena}" in arena|arena-695) ;; *) exit 2 ;; esac
 mkdir -p "$out"
 stage=$(mktemp -d "$out/train.XXXXXXXX")
 trap 'rm -r "$stage"' EXIT
@@ -26,4 +27,4 @@ build --pgo use="$PWD/$stage/kernel.profdata" -o "$stage/kernel" >"$stage/log" 2
 cat "$stage/log" >&2
 awk '/pgo: [1-9][0-9]* stale fn|top stale:|profile data may be out of date/ {bad=1} END {exit bad}' "$stage/log"
 "$stage/kernel" "$gold"
-mv "$stage/kernel" "$out/arena"
+mv "$stage/kernel" "$out/${3:-arena}"

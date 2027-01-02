@@ -1,0 +1,109 @@
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -5218 +5218,5 @@
+-            if t == 0 { t = h.infer_app(env, e, fr)? }
++            if t == 0 && v == 0 && need {
++                let pair = h.infer_value(env, e, fr)?
++                t = pair.to_u32()
++                v = (pair >> 32).to_u32()
++            } else if t == 0 { t = h.infer_app(env, e, fr)? }
+@@ -5403,0 +5408,12 @@
++    h.application(env, e, fr, false)?.to_u32()
++}
++
++@inline(never)
++@overflow(wrap)
++fn Hc.infer_value(mut h: Hc, env: Env, e: u32, fr: u64) -> u64 fails { HcStop } {
++    h.application(env, e, fr, true)?
++}
++
++@inline(always)
++@overflow(wrap)
++fn Hc.application(mut h: Hc, env: Env, e: u32, fr: u64, both: bool) -> u64 fails { HcStop } {
+@@ -5416,0 +5433,3 @@
++    let argc = i
++    let base = 0u32
++    let values: [u32; 16] = [0; 16]
+@@ -5418,0 +5438,5 @@
++        if both && argc < 16 {
++            let key = fr_key(head, (env.base_exprs[expr_index(head.to_u64())].flags & FLAG_HAS_PARAM_UNIV) != 0, fr)
++            let ent = h.atoms[in_table(hc_slot(key) & h.atoms_mask, h.atoms.len())]
++            if ent.key == key && ent.val != HC_SUCC && h.nodes[node_index(ent.val.to_u64())].tag == V_CONST { base = ent.val }
++        }
+@@ -5422,0 +5447 @@
++        let shared = at.val
+@@ -5425 +5450,5 @@
+-            t = h.infer_app(env, head, fr)?
++            if both && shared == 0 && (env.base_exprs[expr_index(e.to_u64())].flags & FLAG_CONST_HEAD) != 0 {
++                let pair = h.infer_value(env, head, fr)?
++                t = pair.to_u32()
++                shared = (pair >> 32).to_u32()
++            } else { t = h.infer_app(env, head, fr)? }
+@@ -5427 +5456 @@
+-            h.keep_type(at, t)
++            if both && shared != 0 { h.keep_read(at, shared, t) } else { h.keep_type(at, t) }
+@@ -5428,0 +5458,8 @@
++        if both && shared != 0 {
++            let prev = h.nodes[node_index(shared.to_u64())]
++            if prev.tag == V_APP && prev.c.to_u64()+argc < 16 && h.nodes[node_index(prev.a.to_u64())].tag == V_CONST && prev.a != HC_SUCC {
++                base = prev.a
++                for j in 0..prev.c.to_u64() { values[j & 15] = h.args[prev.b.to_u64()+j] }
++                argc += prev.c.to_u64()
++            }
++        }
+@@ -5430,0 +5468,4 @@
++        if both && argc < 16 && ht == EXPR_BVAR {
++            let v = h.var(fr, env.base_exprs[expr_index(head.to_u64())].a)?
++            if h.nodes[node_index(v.to_u64())].tag == V_LOCAL { base = v }
++        }
+@@ -5440,0 +5482 @@
++            base = 0
+@@ -5447 +5489,2 @@
+-        let need = (env.base_exprs[expr_index(p.b.to_u64())].info & 1) != 0
++        let dependent = (env.base_exprs[expr_index(p.b.to_u64())].info & 1) != 0
++        let need = dependent || (both && base != 0)
+@@ -5468 +5511,5 @@
+-                    t1 = h.infer_app(env, e1, fr)?
++                    if need && arg == 0 {
++                        let pair = h.infer_value(env, e1, fr)?
++                        t1 = pair.to_u32()
++                        arg = (pair >> 32).to_u32()
++                    } else { t1 = h.infer_app(env, e1, fr)? }
+@@ -5487 +5534,2 @@
+-        if !need {
++        if both { values[(argc-i-1) & 15] = arg }
++        if !dependent {
+@@ -5502,0 +5551 @@
++            base = 0
+@@ -5541 +5590 @@
+-            need = (mb & 1) != 0
++            need = (mb & 1) != 0 || (both && base != 0)
+@@ -5562 +5611,5 @@
+-                        t1 = h.infer_app(env, e1, fr)?
++                        if need && arg == 0 {
++                            let pair = h.infer_value(env, e1, fr)?
++                            t1 = pair.to_u32()
++                            arg = (pair >> 32).to_u32()
++                        } else { t1 = h.infer_app(env, e1, fr)? }
+@@ -5580,0 +5634 @@
++            if both { values[(argc-i-1) & 15] = arg }
+@@ -5585 +5639,11 @@
+-    t
++    if both && base != 0 {
++        let x = hc_app_start(base)
++        let j = argc
++        while j != 0 {
++            j -= 1
++            x = hc_app_mix(x, values[j & 15])
++        }
++        let app = h.small_spine(base, values, argc, hc_done(x))
++        return (app.to_u64() << 32) | t.to_u64()
++    }
++    t.to_u64()
+@@ -5609 +5673,5 @@
+-                t = h.infer_app(env, e, fr)?
++                if v == 0 {
++                    let pair = h.infer_value(env, e, fr)?
++                    t = pair.to_u32()
++                    v = (pair >> 32).to_u32()
++                } else { t = h.infer_app(env, e, fr)? }

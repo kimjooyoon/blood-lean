@@ -4,3 +4,4 @@
 b69a08cfee890174ceca9edf7d500f5bf9a92f66718d411dba7c62db7b5b1b5e  bench/rows/slots.patch
 8c12434f348584662a94f13f8cd822f7f54c831bccc0fd30e825e0b7429e21f2  bench/scratch/growth.patch
 15d4a1224fb9e4716d02c021b1cbd47d9df56e8e2edd7c8deebd88bd35719588  agent/kernel.patch
+92413449c8c363368ea8761e0a0cbf6ec36843f9a6e7536ac5c04d061efb1911  agent/fusion.patch

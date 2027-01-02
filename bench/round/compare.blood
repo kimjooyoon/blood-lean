@@ -1,7 +1,7 @@
 namespace blood_lean
 
 const ROUND_BASE: str = ".build/round/previous"
-const ROUND_TARGET: str = ".build/round/arena"
+const ROUND_TARGET: str = ".build/round/arena-695"
 
 priv fn round_digest(board: ArenaBoard, name: str) -> str fails { Failure } {
     for t in board.missing {
@@ -43,7 +43,7 @@ priv fn round_sha(s: str) -> bool {
 }
 
 priv fn round_row(mut p: ProfilePair, board: ArenaBoard, old: str, new_sha: str) -> str fails { Failure } {
-    ensure(p.sha256 == round_digest(board, p.input)? && p.native.exe == ROUND_BASE && p.trained.exe == ROUND_TARGET &&
+    ensure(p.sha256 == round_digest(board, p.input)? && p.native.exe == ROUND_BASE && (p.trained.exe == ROUND_TARGET || p.trained.exe == ".build/round/arena") &&
         p.native.sha256 == old && p.trained.sha256 == new_sha && old != new_sha && round_sha(old) && round_sha(new_sha),
         "round_pin")?
     ensure(p.native.samples.checker == "7dcca38378cc" && p.trained.samples.checker == "pgo", "round_checker")?

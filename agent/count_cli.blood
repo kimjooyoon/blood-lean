@@ -1,0 +1,26 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct FusionReport {
+    decls: u64,
+    exprs: u64,
+    partitions: u64,
+    pass: Vec<leaner.FusionCount> = [],
+}
+
+pub fn fusion_cli(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    ensure(args.len()==1,"fusion_input")?
+    let env = read_env(args[0])?
+    let cfg = policy(8)
+    cfg.permit_all_axioms = true
+    let validated = leaner.run_env(env,cfg)?
+    ensure(validated.total_decls == env.decls.len(),"fusion_env")?
+    let report = FusionReport { decls:env.decls.len(),exprs:env.base_exprs.len(),partitions:cfg.num_threads }
+    for mode in 0u64..3 {
+        let row = leaner.fusion_counts(env,cfg,mode)?
+        report.pass.push(move row)
+    }
+    std.json.encode(report)
+}

@@ -1,0 +1,39 @@
+--- a/src/hc.blood
++++ b/src/hc.blood
+@@ -216,0 +217,12 @@
++    let hit = h.lookup_observed(id,m,params,fr)
++    h.fusion.reads += 1
++    if hit.val == 0 && hit.ty == 0 {
++        h.fusion.misses += 1
++        if h.many[hit.slot].val != 0 || h.many[hit.slot].ty != 0 { h.fusion.occupied += 1 }
++    }
++    hit
++}
++
++@inline(always)
++@overflow(wrap)
++fn Hc.lookup_observed(mut h: Hc, id: u32, m: u64, params: bool, fr: u64) -> Found {
+@@ -457,0 +470 @@
++    fusion: FusionCount = FusionCount {},
+@@ -2539,0 +2553 @@
++    h.fusion.evaluations += 1
+@@ -5414 +5428,12 @@
+-    h.application(env, e, fr, true)?
++    if h.fusion.mode == 0 { return h.application(env,e,fr,false)? }
++    let pair = h.application(env, e, fr, true)?
++    let result = (pair >> 32).to_u32()
++    h.fusion.both += 1
++    if result != 0 {
++        h.fusion.reused += 1
++        if h.fusion.mode == 2 {
++            let other = h.eval_app(env,e,fr)?
++            if result == other { h.fusion.equal += 1 }
++        }
++    }
++    pair
+@@ -5432,0 +5458 @@
++    h.fusion.inferences += 1
+@@ -5645,0 +5672,3 @@
++        if ht == EXPR_APP { h.fusion.prefix += 1 }
++        if ht == EXPR_BVAR { h.fusion.local_head += 1 }
++        h.fusion.arguments += argc

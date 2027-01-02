@@ -34,7 +34,10 @@
         "layout",
         "checks",
         "build",
-        "transfers"
+        "transfers",
+        "fusion",
+        "batch",
+        "phases"
       ],
       "summary": "agent-delta"
     },
@@ -81,6 +84,7 @@
         "../bench/arena/published.tsv"
       ],
       "next": [
+        "phases",
         "process",
         "checks"
       ]
@@ -104,14 +108,19 @@
         "cli",
         "mcp-stdio"
       ],
-      "requests": "messages.ndjson",
+      "requests": [
+        "messages.ndjson",
+        "test.sh",
+        "batch.blood"
+      ],
       "comparison": "bytes",
       "context": "context.json",
       "summary": "kernel/total",
       "next": [
         "transfers",
         "kernel",
-        "arena"
+        "arena",
+        "batch"
       ]
     },
     "layout": {
@@ -133,6 +142,7 @@
         "u32x4"
       ],
       "proofs": [
+        "Fusion.lean",
         "Pack.lean",
         "../bench/rows/Keys.lean",
         "../bench/packed/Lanes.lean",
@@ -146,7 +156,11 @@
         "agent-check",
         "agent-large",
         "agent-report",
-        "verify-agent"
+        "verify-agent",
+        "agent-counts-public",
+        "agent-counts",
+        "agent-counts-mathlib",
+        "agent-batch-check"
       ],
       "data": "local.json",
       "negative": "collisions.blood",
@@ -159,13 +173,18 @@
     "build": {
       "commands": [
         "make -s -f agent/Makefile",
-        "sh bench/arena/build.sh agent"
+        "sh bench/arena/build.sh agent",
+        "sh bench/arena/build.sh pgo"
       ],
       "cli": ".build/agent/blood-lean",
       "arena": ".build/agent/arena",
       "train": "../bench/round/Golden.ndjson.gz",
       "threads": 8,
-      "default": false
+      "default": false,
+      "release": ".build/round/arena",
+      "control": ".build/round/arena-695",
+      "control_commit": "5bae479db033831b308dda58f6b5b9c97d242f6e",
+      "cli_sha256": "6e4f640e30fde6c333ed55e49a0227c9545a26846b21fc88385ac6a850bde584"
     },
     "transfers": {
       "tool": "transfers",
@@ -217,7 +236,10 @@
       "named": "wtn_module_with_sorted_names",
       "unit": "bytes",
       "kernel": false,
-      "probe_sha256": "c028a36110442c764a94b5202a5b4d0af7a58bd9f9fcb5b9cc5f34a4ad0e0e66"
+      "probe_sha256": "2e404e486c687befdd6075288f129233ada950db2cd1b7a2ac63e59ff846e6bb",
+      "next": [
+        "batch"
+      ]
     },
     "delta": {
       "command": "agent-delta",
@@ -236,6 +258,111 @@
         "kernel",
         "arena",
         "transfers"
+      ]
+    },
+    "fusion": {
+      "read": "agent-stats",
+      "keys": [
+        "mathlib",
+        "Chain",
+        "Budget",
+        "golden",
+        "all"
+      ],
+      "data": "counts.json",
+      "run": [
+        "agent-counts-public",
+        "agent-counts",
+        "agent-counts-mathlib"
+      ],
+      "scope": "fixed_partitions",
+      "workers": 8,
+      "policy": "arena",
+      "timing": false,
+      "pass": [
+        "separate",
+        "fused",
+        "fused+eval_app_id_check"
+      ],
+      "occupied": "miss_in_nonempty_slot",
+      "proofs": [
+        "Fusion.lean"
+      ],
+      "stack": "stack.sha256",
+      "probe": "observe.patch",
+      "next": [
+        "arena",
+        "kernel"
+      ]
+    },
+    "batch": {
+      "tool": "transfers_set",
+      "cli": "transfers-set MANIFEST",
+      "startup": [
+        "mcp-set MANIFEST",
+        "mcp-scope REF_DIR CAND_DIR MODULE ..."
+      ],
+      "run": [
+        "agent-batch-public",
+        "agent-batch"
+      ],
+      "read": "agent-cost",
+      "data": "batch.json",
+      "order": [
+        "one_session_per_export",
+        "one_bound_session"
+      ],
+      "units": "utf8_bytes_with_lf",
+      "wire": "tools/call",
+      "with_start": [
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "manifest": "PairSpec[]",
+      "wire_includes_manifest": false,
+      "checks": [
+        "byte_identical_grid",
+        "oracle_rows_sha256"
+      ],
+      "next": [
+        "transfers",
+        "agent"
+      ]
+    },
+    "phases": {
+      "run": "agent-phases",
+      "read": "agent-phase-report",
+      "inputs": "phase.json",
+      "scope": "mathlib",
+      "controls": [
+        695,
+        "agent"
+      ],
+      "train": "../bench/round/Golden.ndjson.gz",
+      "workers": 8,
+      "modes": [
+        "parse",
+        "check",
+        "check",
+        "parse",
+        "parse",
+        "check"
+      ],
+      "order": "alternating_per_mode_index",
+      "timing": "median_on_full_pass",
+      "counter": "full_median_minus_parse_median",
+      "memory": "max_on_full_pass",
+      "units": [
+        "ns",
+        "retired_instructions",
+        "bytes"
+      ],
+      "official": false,
+      "next": [
+        "fusion",
+        "arena"
       ]
     }
   }

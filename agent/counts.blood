@@ -1,0 +1,48 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct FusionCount {
+    pub mode: u64 = 0,
+    pub checked: u64 = 0,
+    pub fallback: u64 = 0,
+    pub inferences: u64 = 0,
+    pub evaluations: u64 = 0,
+    pub reads: u64 = 0,
+    pub misses: u64 = 0,
+    pub occupied: u64 = 0,
+    pub both: u64 = 0,
+    pub reused: u64 = 0,
+    pub prefix: u64 = 0,
+    pub local_head: u64 = 0,
+    pub arguments: u64 = 0,
+    pub equal: u64 = 0,
+}
+
+pub fn fusion_counts(env: Env, cfg: CheckConfig, mode: u64) -> FusionCount
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let n = cfg.num_threads
+    if n < 2 || n > env.decls.len() || !env.regions.list.is_empty() || env.bare_apps || hc2_there(true) {
+        fail KernelError.make("FusionLayout","")
+    }
+    let order = work_ranges(env,0,env.decls.len(),n)
+    let out = FusionCount { mode }
+    for i in 0..n {
+        let tc = TypeChecker.new(env)
+        let hc = fast_engine(env,cfg,Hc2.off())
+        let start = range_start(order[i])
+        let end = order[i].end
+        if start != out.checked || end <= start || end > env.decls.len() { fail KernelError.make("FusionRange","") }
+        std.mem.swap(mut hc[0].fusion,mut out)
+        for j in start..end {
+            check_single_decl(mut tc,mut hc[0],env,j.to_u32(),cfg)?
+            hc[0].fusion.checked += 1
+        }
+        std.mem.swap(mut hc[0].fusion,mut out)
+        out.fallback += hc[0].gave_up
+    }
+    if out.checked != env.decls.len() || out.prefix + out.local_head > out.reused ||
+        out.reads < out.misses || out.misses < out.occupied || out.reused > out.both ||
+        out.arguments < out.reused || out.arguments > 15*out.reused ||
+        (mode == 2 && out.equal != out.reused) { fail KernelError.make("FusionInvariant","") }
+    move out
+}

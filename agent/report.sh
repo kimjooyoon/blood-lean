@@ -20,3 +20,29 @@ for change in 'reverse' 'del(.[1])' '.[0].format="groups"' '.[0].accepted+=1' '.
     test ! -s "$tmp/out"
     grep -q 'transfer_report' "$tmp/err"
 done
+jq -ce --arg key all -f agent/counts.jq agent/counts.json > "$tmp/stats"
+jq -e 'map(.decls)==[2330,1931,1594,838926] and all(.[]; .evaluations_saved>0 and .lookups_saved>0)' "$tmp/stats" >/dev/null
+jq -se '
+    (.[0]|map(.export_sha256)) == ([(.[1][]|select(.module=="golden" or .module=="Chain" or .module=="Budget")|.export_sha256)] +
+        [.[2].cases[]|select(.name=="mathlib")|.sha256])' agent/counts.json agent/transfers.json agent/extras.json >/dev/null
+for change in '.[0].pass[2].equal-=1' '.[1].pass[0].checked-=1' '.[2].pass[1].reused=0' '.[3].pass[1].occupied=999999999'; do
+    jq -c "$change" agent/counts.json > "$tmp/mutant"
+    if jq -ce --arg key all -f agent/counts.jq "$tmp/mutant" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+    grep -q 'fusion_counts' "$tmp/err"
+done
+for change in '.bound.calls=5' '.single.request_bytes-=1' '.single_start.calls=1' '.cells-=1' '.manifest_bytes=0'; do
+    jq -c "$change" agent/batch.json > "$tmp/mutant"
+    if jq -ce --slurpfile runs agent/transfers.json -f agent/batch.jq "$tmp/mutant" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+    grep -q 'batch_frames' "$tmp/err"
+done
+jq -se '.[0].runs[0].source_sha256==.[1].source and .[0].patch==.[1].patch and
+    .[0].runs[0].input_sha256==([.[1].cases[]|select(.name=="mathlib")][0].sha256)' agent/phase.json agent/extras.json >/dev/null
+.build/agent/split read agent/phase.json > "$tmp/phase"
+jq -e 'length==2 and all(.[]; .read_ns>0 and .kernel_ns>0 and .full_retired>.parse_retired)' "$tmp/phase" >/dev/null
+for change in '.official=true' '.runs[1]=.runs[0]' '.runs[0].input_sha256=.patch' '.runs[1].records[1].work.checked-=1' \
+    '.runs[0].records[1].work.kernel_ns=0' '.runs[0].summary.read_ns+=1' '.runs[0].records|=reverse'; do
+    jq -c "$change" agent/phase.json > "$tmp/mutant"
+    if .build/agent/split read "$tmp/mutant" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+    test ! -s "$tmp/out"
+    grep -q '^phase_' "$tmp/err"
+done

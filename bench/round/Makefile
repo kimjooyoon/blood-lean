@@ -4,8 +4,8 @@ RD := bench/round
 RB := .build/round
 ROUND_DEPS := $(SOURCES) $(KERNEL) $(BLOOD) bench/arena/build.sh $(RD)/profile.sh $(RD)/Golden.ndjson.gz
 
-$(RB)/arena: $(ROUND_DEPS)
-	@sh bench/arena/build.sh pgo >&2
+$(RB)/arena-695: $(ROUND_DEPS)
+	@sh $(RD)/profile.sh "$$PWD/$(BLOOD)" "$$(xcrun --find llvm-profdata)" arena-695 >&2
 
 $(RB)/compare: $(ROUND_DEPS) $(RD)/Makefile $(wildcard $(RD)/*.blood) $(wildcard bench/arena/*.blood)
 	@set -eu; mkdir -p $(RB); root=$$PWD; tmp=$$(mktemp -d $(RB)/compare.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
@@ -15,7 +15,7 @@ $(RB)/compare: $(ROUND_DEPS) $(RD)/Makefile $(wildcard $(RD)/*.blood) $(wildcard
 	mv "$$tmp/compare" "$@"
 
 .PHONY: round-compare round-table round-fixture verify-round
-round-compare: $(RB)/arena $(RB)/compare
+round-compare: $(RB)/arena-695 $(RB)/compare
 	@sh $(RD)/compare.sh
 
 round-table: $(RB)/compare

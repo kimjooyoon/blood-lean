@@ -1,6 +1,6 @@
 def math: [.cases[] | select(.name=="mathlib")] | if length==1 then .[0] else error("mathlib_count") end;
 def med: sort | .[1];
-. as [$kernel,$merged,$board,$local,$raw,$transfers] |
+. as [$kernel,$merged,$board,$local,$raw,$transfers,$wire] |
 ($merged | math) as $m | ($local | math) as $a |
 if ($raw.revisions != [$merged.baseline,$merged.candidate]) or ($merged.candidate != $board.ours.rev) or
    ($merged.results_sha256[1] != $board.results_sha256) or ($m.after != $board.ours.instructions) or
@@ -17,6 +17,7 @@ if ($raw.revisions != [$merged.baseline,$merged.candidate]) or ($merged.candidat
              instructions:[($a.before.instructions|med),($a.after.instructions|med)],
              peak_bytes:[($a.before.max_rss|max),($a.after.max_rss|max)]},
     wtn_kernel:$kernel,
+    batch:$wire,
     transfers:($transfers | {cells,speed_x,payload_x,calls,wire_bytes})}
 }
 end

@@ -1,0 +1,1 @@
+{"sets":5,"cells":83318,"manifest_bytes":10906,"single_start":{"calls":10,"request_bytes":1265,"response_bytes":10525},"bound_start":{"calls":2,"request_bytes":253,"response_bytes":1693},"single":{"calls":5,"request_bytes":10933,"response_bytes":3031},"bound":{"calls":1,"request_bytes":96,"response_bytes":2677}}

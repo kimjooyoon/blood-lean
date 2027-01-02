@@ -177,3 +177,18 @@ priv fn grid_cli(args: Vec<str>) -> u8
     std.sys.Stdio.write_out("$data\n")?
     if err { 2 } else { 0 }
 }
+
+priv fn grid_many(pairs: PairBatch, start: u64, stop: u64, candidate: bool) -> (str,u8) {
+    if start >= stop || stop > pairs.items.len() { return ("{\"error\":\"pair\"}",2) }
+    let out = "["
+    for i in start..stop {
+        let p = pairs.items[i]
+        let index = if candidate { p.right } else { p.left }
+        let (data,bad) = grid_query(pairs.snapshots[index],p.roots,"")
+        if bad { return ("{\"pair\":$i,\"result\":$data}",2) }
+        if i != start { out.push(",") }
+        out.push(data)
+    }
+    out.push("]")
+    (move out,0)
+}

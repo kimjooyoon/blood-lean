@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := agent
 TRIAL := agent
-TRIAL_DEPS := agent/stack.sha256 agent/kernel.patch bench/packed/lanes.patch bench/dispatch/cycle.patch bench/stride/work.patch bench/rows/slots.patch
+TRIAL_DEPS := agent/stack.sha256 agent/kernel.patch agent/fusion.patch bench/packed/lanes.patch bench/dispatch/cycle.patch bench/stride/work.patch bench/rows/slots.patch
 include bench/scratch/Makefile
 
 AG_DEPS := $(SG_BASE) agent/build.sh agent/transfers.blood agent/wire.patch agent/wire.sha256
@@ -10,18 +10,18 @@ agent: $(SB)/blood-lean
 $(SB)/blood-lean: $(AG_DEPS)
 	@sh agent/build.sh blood-lean >&2
 
-$(SB)/probe: $(AG_DEPS) agent/entry.blood agent/probe.blood
+$(SB)/probe: $(AG_DEPS) agent/entry.blood agent/probe.blood agent/batch.blood
 	@sh agent/build.sh probe >&2
 
 $(SB)/audit: agent/collisions.blood
 agent-proof: agent-keys
 agent-keys:
-	@for proof in bench/packed/Lanes.lean bench/stride/Stride.lean bench/rows/Keys.lean agent/Pack.lean; do lean -DwarningAsError=true "$$proof" || exit 1; done
+	@for proof in bench/packed/Lanes.lean bench/stride/Stride.lean bench/rows/Keys.lean agent/Pack.lean agent/Fusion.lean; do lean -DwarningAsError=true "$$proof" || exit 1; done
 
 agent-tools: agent $(BIN)
 	@sh agent/test.sh
 
-agent-check: agent-tools agent-coverage
+agent-check: agent-tools agent-coverage agent-counts agent-batch-check
 agent-coverage: $(SB)/lab-trial $(REF) $(BIN) corpus-checks
 	@set -eu; tmp=$$(mktemp -d $(SB)/coverage.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	$(SB)/lab-trial smoke > "$$tmp/smoke"; jq -e '.smoke=="ok"' "$$tmp/smoke" >/dev/null; \
@@ -29,12 +29,12 @@ agent-coverage: $(SB)/lab-trial $(REF) $(BIN) corpus-checks
 	$(SB)/lab-trial schedule all > "$$tmp/schedule"; cmp "$$tmp/schedule" bench/scheduling.json; \
 	$(SB)/lab-trial semantics all > "$$tmp/semantics"; cmp "$$tmp/semantics" bench/semantics.json
 
-agent-extras: $(SB)/arena $(RB)/arena $(SB)/measure replay-inputs
+agent-extras: $(SB)/arena $(RB)/arena-695 $(SB)/measure replay-inputs
 	@set -eu; tmp=$$(mktemp -d $(SB)/extra.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	$(SB)/measure run extras "$$tmp"
 
 agent-entry:
-	@sh bench/arena/entry.sh agent
+	@sh bench/arena/entry.sh pgo
 
 agent-transfers: $(EXPORT)
 agent-public agent-transfers: $(SB)/probe $(REF) corpus-checks
@@ -45,7 +45,7 @@ agent-result:
 	@jq -ce --arg key "$${KEY:-all}" --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq "$${FILE:-agent/transfers.json}"
 
 .PHONY: agent-report
-agent-report: $(SB)/measure
+agent-report: $(SB)/measure $(SB)/split
 	@sh agent/report.sh
 	@$(MAKE) -s -f agent/Makefile agent-delta | jq -e '.arena.pr==[691,695] and .local.wtn_kernel.runs==112 and .local.transfers.cells==83318' >/dev/null
 
@@ -56,4 +56,52 @@ agent-delta: $(SB)/measure
 	@set -eu; tmp=$$(mktemp -d $(SB)/delta.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	$(SB)/measure kernel agent/kernel.json total > "$$tmp/total"; \
 	jq -ce --arg key total --slurpfile pins tests/fixtures/semantics.json -f agent/result.jq agent/transfers.json > "$$tmp/grid"; \
-	jq -sce -f agent/delta.jq "$$tmp/total" bench/round/merged.json bench/arena/published.json agent/extras.json agent/kernel.json "$$tmp/grid"
+	jq -ce --slurpfile runs agent/transfers.json -f agent/batch.jq agent/batch.json > "$$tmp/wire"; \
+	jq -sce -f agent/delta.jq "$$tmp/total" bench/round/merged.json bench/arena/published.json agent/extras.json agent/kernel.json "$$tmp/grid" "$$tmp/wire"
+
+.PHONY: agent-counts agent-counts-public agent-counts-mathlib agent-stats agent-batch agent-batch-public agent-batch-check
+
+$(SB)/counts: $(SG_BASE) agent/build.sh agent/observe.patch agent/count_main.blood agent/count_cli.blood agent/counts.blood
+	@sh agent/build.sh counts >&2
+
+agent-counts-public: $(SB)/counts
+	@sh agent/count.sh golden
+
+agent-counts: agent-counts-public $(EXPORT)
+	@for module in Chain Budget; do sh agent/count.sh "$$module" || exit 1; done
+
+agent-counts-mathlib: $(SB)/counts
+	@sh agent/count.sh mathlib
+
+agent-stats:
+	@jq -ce --arg key "$${KEY:-mathlib}" -f agent/counts.jq agent/counts.json
+
+agent-batch: $(EXPORT)
+agent-batch-public agent-batch: $(SB)/probe corpus-checks
+	@set -eu; tmp=$$(mktemp -d $(SB)/batch.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(SB)/probe $(if $(filter agent-batch-public,$@),batch-public,batch) "$$tmp"
+
+agent-batch-check: $(SB)/probe corpus-checks $(EXPORT)
+	@set -eu; tmp=$$(mktemp -d $(SB)/checkbatch.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	$(SB)/probe batch "$$tmp" > "$$tmp/live"; cmp "$$tmp/live" agent/batch.json
+
+.PHONY: agent-cost
+agent-cost:
+	@jq -ce --slurpfile runs agent/transfers.json -f agent/batch.jq agent/batch.json
+
+.PHONY: agent-phases agent-phase-report
+$(SB)/phase-695 $(SB)/phase-agent: $(SG_BASE) agent/phase.sh bench/arena/trace.blood bench/arena/phases.blood bench/arena/layout.blood bench/round/Golden.ndjson.gz
+	@sh agent/phase.sh $(@F) >&2
+
+$(SB)/split: $(SG_BASE) $(wildcard bench/arena/*.blood) agent/phase.blood agent/phase_main.blood
+	@set -eu; mkdir -p $(SB); tmp=$$(mktemp -d $(SB)/split.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	cp -R src vendor package.blood package.lock workspace.blood "$$tmp/"; \
+	cp bench/arena/*.blood agent/phase.blood agent/phase_main.blood "$$tmp/src/"; \
+	kit=$$PWD/$(BLOOD); (cd "$$tmp" && "$$kit" build blood_lean.phase.main --release --opt 1 --offline -o bin >&2); mv "$$tmp/bin" $@
+
+agent-phases: $(SB)/phase-695 $(SB)/phase-agent $(SB)/split
+	@set -eu; tmp=$$(mktemp -d $(SB)/phases.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
+	sh bench/arena/replay-input.sh mathlib "$$tmp"; $(SB)/split run "$$tmp/good/mathlib.ndjson"
+
+agent-phase-report: $(SB)/split
+	@$(SB)/split read "$${FILE:-agent/phase.json}"

@@ -17,7 +17,7 @@ rows-agent: $(SB)/cli $(BIN)
 rows-check: rows-agent
 
 .PHONY: rows-extras
-rows-extras: $(SB)/arena $(RB)/arena $(SB)/measure replay-inputs
+rows-extras: $(SB)/arena $(RB)/arena-695 $(SB)/measure replay-inputs
 	@set -eu; tmp=$$(mktemp -d $(SB)/extra.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	$(SB)/measure run extras "$$tmp"
 

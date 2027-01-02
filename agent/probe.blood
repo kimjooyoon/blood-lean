@@ -193,9 +193,12 @@ priv fn grid_run(tmp: str, pin: TransferPin) -> TransferRun
 pub fn grid_report(args: Vec<str>) -> str
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
     fails { Failure, std.sys.IoError, std.Malformed, std.json.Bad, leaner.KernelError } {
-    ensure(args.len() == 2 && (args[0] == "all" || args[0] == "public"),"grid_args")?
+    ensure(args.len()==2,"grid_args")?
+    let batch = args[0]=="batch" || args[0]=="batch-public"
+    ensure(batch || args[0]=="all" || args[0]=="public","grid_args")?
     let pins = std.json.decode<Vec<TransferPin>>(std.sys.Fs.read_text(SEMANTIC_PINS)?)?
     ensure(pins.len() == 5,"grid_pins")?
+    if batch { return batch_stats(args[1],pins,args[0]=="batch")? }
     let reports: Vec<TransferRun> = []
     for pin in pins {
         if args[0] == "public" && (pin.module == "Chain" || pin.module == "Budget") { continue }

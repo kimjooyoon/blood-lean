@@ -40,13 +40,13 @@ $(TRIAL)-check: $(TRIAL)-test $(SB)/arena $(SB)/binders $(LAB) .build/arena-2027
 $(TRIAL)-large: $(SB)/arena replay-inputs
 	@sh $(SG)/extra.sh $(TRIAL)
 
-$(TRIAL)-run: $(SB)/arena $(RB)/arena $(SB)/measure $(EXPORT) .build/arena-2027-01-01/sha256
+$(TRIAL)-run: $(SB)/arena $(RB)/arena-695 $(SB)/measure $(EXPORT) .build/arena-2027-01-01/sha256
 	@set -eu; tmp=$$(mktemp -d $(SB)/run.XXXXXXXX); trap 'rm -r "$$tmp"' EXIT; \
 	if ! test -f .build/arena-extended/list; then sh bench/arena/export.sh >&2; fi; \
 	for key in perf/grind-ring-5 perf/unit-like-eta-fail; do sh bench/arena/replay-input.sh "$$key" "$$tmp" >&2; done; \
 	$(SB)/measure run ci "$$tmp"
 
-$(TRIAL)-local: $(SB)/arena $(RB)/arena $(SB)/measure
+$(TRIAL)-local: $(SB)/arena $(RB)/arena-695 $(SB)/measure
 	@$(SB)/measure run wtn -
 
 $(TRIAL)-kernel: .build/scratch/lab-691 .build/scratch/lab-695 $(SB)/lab-trial $(SB)/measure $(REF)

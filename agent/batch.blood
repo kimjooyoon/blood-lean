@@ -1,0 +1,88 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct BatchStats {
+    sets: u64,
+    cells: u64 = 0,
+    manifest_bytes: u64,
+    single_start: Wire = Wire {},
+    bound_start: Wire = Wire {},
+    single: Wire = Wire {},
+    bound: Wire = Wire {},
+}
+
+priv fn grid_frame(mut phase: u8, frame: str, snap: Option<Snapshot>, pairs: PairBatch, mut wire: Wire)
+    -> str fails { std.json.Bad, Failure } {
+    let reply = rpc(mut phase,frame,snap,.None,pairs)?
+    wire.request_bytes += frame.len()+1
+    if !reply.is_empty() {
+        ensure(std.json.Cursor.new(reply).get_field("result")?.is_some(),"grid_frame")?
+        wire.calls += 1
+        wire.response_bytes += reply.len()+1
+    }
+    move reply
+}
+
+priv fn grid_session(snap: Option<Snapshot>, pairs: PairBatch, mut start: Wire, mut calls: Wire, tool: str, params: str)
+    -> str fails { std.json.Bad, Failure } {
+    let phase = 0u8
+    let init = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"batch","version":"1"}}}"#
+    let ready = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
+    let list = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#
+    let _ = grid_frame(mut phase,init,snap,pairs,mut start)?
+    ensure(grid_frame(mut phase,ready,snap,pairs,mut start)?.is_empty(),"grid_ready")?
+    let tools = grid_frame(mut phase,list,snap,pairs,mut start)?
+    ensure(phase==2 && tools.contains("\"name\":\"$tool\""),"grid_tools")?
+    let frame = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$params}}"
+    let reply = grid_frame(mut phase,frame,snap,pairs,mut calls)?
+    let result = std.json.Cursor.new(reply).field("result")?
+    ensure(!result.field("isError")?.as_bool()?,"grid_session")?
+    let content = result.field("content")?
+    let .Some(item) = content.next_elem()? else { fail Failure { label:"grid_payload" } }
+    item.field("text")?.as_str()?
+}
+
+priv fn batch_stats(tmp: str, pins: Vec<TransferPin>, local: bool) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, Failure, std.json.Bad, leaner.KernelError } {
+    let specs = Vec.new<PairSpec>()
+    for pin in pins {
+        let name = pin.module
+        let wtn = name == "Chain" || name == "Budget"
+        if wtn && !local { continue }
+        let file = if wtn { "$STORE/$name.ndjson" } else { ".build/$name/kernel.ndjson" }
+        let roots = if wtn { scoped_export(tmp,name)? } else {
+            std.json.Cursor.new(std.sys.Fs.read_text(".build/$name/index.json")?).field("roots")?.decode<Vec<str>>()?
+        }
+        ensure(file_key(file)? == pin.export_sha256 && roots.len() == pin.roots,"grid_inventory")?
+        specs.push(PairSpec { reference:file.clone(),candidate:file,roots:move roots })
+    }
+    let manifest = std.json.encode(specs)
+    let bound = load_pairs(manifest)?
+    let stats = BatchStats { sets:specs.len(),manifest_bytes:manifest.len()+1 }
+    ensure(bound.snapshots.len() == specs.len() && bound.items.len() == specs.len(),"grid_count")?
+    let answer = grid_session(.None,bound,mut stats.bound_start,mut stats.bound,"transfers_set","{}")?
+    let stream = std.json.Cursor.new(answer)
+    let i = 0u64
+    for snap in move bound.snapshots {
+        let .Some(part) = stream.next_elem()? else { fail Failure { label:"grid_part" } }
+        let params = "{\"roots\":${std.json.encode(specs[i].roots)}}"
+        let single = grid_session(.Some(move snap),PairBatch {},mut stats.single_start,mut stats.single,
+                                  "transfers",params)?
+        ensure(std.text.from_utf8_lossy(part.raw()?) == single,"grid_identical")?
+        let w = std.json.decode<GridWire>(single)?
+        let bits = unpack_grid(w)?
+        ensure(w.n == pins[i].roots && w.roots.is_empty(),"grid_shape")?
+        let digest = std.crypto.Sha256.new()
+        for row in 0..w.n {
+            let line = ""
+            for col in 0..w.n { line.push(if bits[row*w.n+col] == 0 { "0" } else { "1" }) }
+            digest.update("$line\n")
+        }
+        ensure(hex32(digest.finish()) == pins[i].rows_sha256,"grid_oracle_rows")?
+        stats.cells += w.n*w.n
+        i += 1
+    }
+    ensure(!stream.next_elem()?.is_some(),"grid_extra")?
+    std.json.encode(stats)
+}
