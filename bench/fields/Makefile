@@ -38,7 +38,8 @@ fields-smoke: $(FS_BIN)/smoke $(RD)/Golden.ndjson.gz $(FS)/golden.json
 	@bash $(PV)/equality.sh smoke fields | cmp - $(PV)/equality.json
 
 fields-proof: compose-proof
-	@lean -DwarningAsError=true $(FS)/Fields.lean
+	@set -eu; tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	lean -DwarningAsError=true $(FS)/Fields.lean > "$$tmp"; cmp "$$tmp" $(FS)/oracle.json
 
 $(FS_BIN)/reject: $(FS_BASE) $(RL)/weigh.blood $(RL)/weigh_main.blood $(FS)/reject.blood $(FS)/reject.sh
 	@bash $(FS)/reject.sh build
@@ -55,7 +56,7 @@ fields-coverage: $(FS_BIN)/lab-trial $(REF) $(BIN) corpus-checks
 	$(FS_BIN)/lab-trial schedule all > "$$tmp/schedule"; cmp "$$tmp/schedule" bench/scheduling.json; \
 	$(FS_BIN)/lab-trial semantics all > "$$tmp/semantics"; cmp "$$tmp/semantics" bench/semantics.json
 
-fields-check: fields-build fields-proof fields-audit $(FS_BIN)/smoke $(FS_BIN)/shadow $(FS_BIN)/binders $(BIN) $(LAB) $(EXPORT) $(REF)
+fields-check: fields-build fields-proof fields-audit fields-masks $(FS_BIN)/smoke $(FS_BIN)/shadow $(FS_BIN)/binders $(BIN) $(LAB) $(EXPORT) $(REF)
 	@$(MAKE) -s -f bench/binders/Makefile .build/binders/oracle >&2
 	@bash bench/lens/wire.sh $(FS_BIN)/blood-lean | cmp - bench/lens/wire.json
 	@bash $(RT)/test.sh full fields | cmp - $(RT)/test.json
@@ -119,3 +120,16 @@ fields-weights: $(FS_BIN)/weights
 
 fields-trace: $(FS_BIN)/lab-trial
 	@bash $(RL)/trace.sh fields
+
+.PHONY: fields-masks
+$(FS_BIN)/masks: $(FS_BASE) $(RL)/weigh.blood $(RL)/weigh_main.blood $(FS)/masks.blood $(FS)/masks.sh
+	@bash $(FS)/masks.sh build
+
+fields-masks: $(FS_BIN)/masks .build/arena-2027-01-01/sha256 $(RD)/Golden.ndjson.gz $(FS)/FieldsTest.ndjson.gz
+	@bash $(FS)/masks.sh | cmp - $(FS)/masks.json
+	@jq -c 'del(.rows)' $(FS)/masks.json
+
+.PHONY: fields-limits
+fields-limits: bootstrap .build/arena-2027-01-01/sha256
+	@bash $(FS)/limits.sh | cmp - $(FS)/limits.json
+	@jq -c 'del(.rows)' $(FS)/limits.json

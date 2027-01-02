@@ -1,0 +1,11 @@
+namespace blood_lean
+
+pub fn weights(file: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let env = read_env(file)?
+    let cfg = policy(1)
+    cfg.permit_all_axioms = file.starts_with(".build/arena-")
+    cfg.max_depth = 16_384
+    let report = leaner.weights(env,cfg)?
+    std.json.encode(report)
+}

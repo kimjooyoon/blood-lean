@@ -60,7 +60,7 @@ priv fn ci_limit(d: CiDelta, board: ArenaBoard, times: Map<str,u64>, metric: str
     move out
 }
 
-priv fn ci_target(file: str, id: str, peak: bool = false) -> str
+priv fn ci_target(file: str, id: str, peak: bool = false, gap: bool = false) -> str
     needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed, Failure } {
     let pin = ci_pin(id)?
     let a = ci_read(file,pin)?
@@ -78,6 +78,7 @@ priv fn ci_target(file: str, id: str, peak: bool = false) -> str
     let result = CiTarget { run:pin.run.clone(), candidates:board.checkers, complete:eligible,
         cases:d.matched, labels:a.labeled, instructions:ci_limit(d,board,times,"instructions")?,
         wall_ns:ci_limit(d,board,times,"wall_ns")? }
+    if gap { return ci_gap(raw.view_of(),a,result)? }
     "${std.json.encode(result)}\n"
 }
 
@@ -118,6 +119,7 @@ priv fn ci_labels(left: str, right: str, old_id: str, new_id: str) -> str
 }
 
 priv fn ci_target_controls(d: CiDelta) fails { Failure } {
+    gap_controls()?
     let board = ArenaBoard { leader:ArenaStanding { checker:"" },results_sha256:"",revision:"",
         timestamp:"",checkers:5 }
     let times = Map.new<str,u64>()

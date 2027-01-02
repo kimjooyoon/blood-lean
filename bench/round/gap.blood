@@ -1,0 +1,106 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct GapCase {
+    name: str,
+    peer_run: str,
+    wall_ns: Vec<u64>,
+    instructions: Vec<u64>,
+    peak_bytes: Vec<u64>,
+    gap_ns: u64,
+}
+
+@derive(std.Json)
+struct GapReport {
+    run: str,
+    order: Vec<str>,
+    mathlib: bool = false,
+    published_rank: bool = false,
+    candidates: u64,
+    complete: u64,
+    position: u64,
+    matched: u64 = 0,
+    same_run: u64 = 0,
+    peer_runs: Vec<str> = [],
+    wins: u64 = 0,
+    ties: u64 = 0,
+    wall_ns: Vec<u64> = [0,0],
+    must_save_ns: u64,
+    total_gap_ns: u64 = 0,
+    min_cases_to_beat_at_peer_time: Option<u64> = .None,
+    top: Vec<GapCase> = [],
+}
+
+priv fn gap_rank(mut out: GapReport, move rows: Vec<GapCase>) fails { Failure } {
+    rows.sort_by { a,b =>
+        if a.gap_ns>b.gap_ns { .Less } else if a.gap_ns<b.gap_ns { .Greater } else { a.name.cmp(b.name) }
+    }
+    let n = 0u64
+    let covered = 0u64
+    for row in rows {
+        ensure(row.wall_ns.len()==2 && row.wall_ns[0]>row.wall_ns[1] &&
+            row.gap_ns==row.wall_ns[0]-row.wall_ns[1],"gap_order")?
+        if covered<out.must_save_ns { n += 1; covered += row.gap_ns }
+        out.total_gap_ns += row.gap_ns
+        if out.top.len()<5 { out.top.push(row.clone()) }
+    }
+    if covered>=out.must_save_ns { out.min_cases_to_beat_at_peer_time = .Some(n) }
+}
+
+priv fn ci_gap(raw: [u8], own: CiRun, t: CiTarget) -> str fails { std.json.Bad, std.Malformed, Failure } {
+    let lim = t.wall_ns
+    let cursor = std.json.Cursor.new(raw)
+    let .Some(doc) = cursor.next_doc()? else { fail Failure { label:"gap_document" } }
+    let results = doc.field("results")?
+    let names = Set.new<str>()
+    let runs = Set.new<str>()
+    let rows = Vec.new<GapCase>()
+    let out = GapReport { run:t.run.clone(), order:["blood-lean",lim.peer.clone()], candidates:t.candidates,
+        complete:t.complete, position:lim.position, must_save_ns:lim.must_save }
+    loop {
+        let .Some(item) = results.next_elem()? else { break }
+        if item.field("checker")?.as_str()? != lim.peer { continue }
+        let name = item.field("test")?.as_str()?
+        let .Some(i) = own.by_name.lookup(name) else { fail Failure { label:"gap_join" } }
+        let a = own.rows[i]
+        if !a.compare { continue }
+        let run = item.field("github_run_id")?.as_str()?
+        let secs = item.field("wall_time")?.as_f64()?
+        let ins = item.field("instructions")?.as_u64()?
+        let rss = item.field("max_rss")?.as_u64()?
+        ensure(names.insert(name.clone()) && !run.is_empty() && a.actual==item.field("status")?.as_str()? &&
+            secs>0.0 && secs<86400.0 && ins>0 && rss>0,"gap_case")?
+        let ns = (secs*1000000000.0+0.5).to_u64()
+        ensure(ns>0 && out.matched<100000,"gap_time")?
+        if runs.insert(run.clone()) { out.peer_runs.push(run.clone()) }
+        if run==t.run { out.same_run += 1 }
+        out.matched += 1
+        out.wall_ns[0] += a.wall_ns
+        out.wall_ns[1] += ns
+        if a.wall_ns<ns { out.wins += 1; continue }
+        if a.wall_ns==ns { out.ties += 1; continue }
+        rows.push(GapCase { name, peer_run:run, wall_ns:[a.wall_ns,ns], instructions:[a.instructions,ins],
+            peak_bytes:[a.rss,rss], gap_ns:a.wall_ns-ns })
+    }
+    ensure(out.matched==t.cases && out.wall_ns[0]==lim.total && out.wall_ns[1]==lim.best,"gap_total")?
+    out.peer_runs.sort()
+    gap_rank(mut out,move rows)?
+    "${std.json.encode(out)}\n"
+}
+
+priv fn gap_controls() fails { Failure } {
+    let rows = Vec.new<GapCase>()
+    for n in ["z","x","a","w","y","b"] {
+        let gap = if n=="w" { 2u64 } else { 3u64 }
+        rows.push(GapCase { name:n.clone(), peer_run:"A", wall_ns:[gap+1,1],
+            instructions:[3,5], peak_bytes:[2,1], gap_ns:gap })
+    }
+    for required in [0u64,1,3,4,15,16,17,18] {
+        let out = GapReport { run:"B", order:["us","peer"], candidates:4, complete:2, position:1,
+            must_save_ns:required }
+        gap_rank(mut out,rows.clone())?
+        ensure(out.top.len()==5 && out.top[0].name=="a" && out.top[4].name=="z" && out.total_gap_ns==17 &&
+            (out.min_cases_to_beat_at_peer_time ?? 99)==(if required>17 { 99u64 } else { (required+2)/3 }),
+            "gap_bound")?
+    }
+}

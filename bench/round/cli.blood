@@ -46,8 +46,8 @@ pub fn round_cli(args: Vec<str>) -> str
         return ci_group(ci_data(args[3],false,args[1],args[2])?,args[4])?
     }
     if args.len() == 5 && args[0] == "pr-labels" { return ci_labels(args[3],args[4],args[1],args[2])? }
-    if args.len() == 3 && (args[0] == "pr-target" || args[0] == "pr-peak") {
-        return ci_target(args[2],args[1],args[0]=="pr-peak")?
+    if args.len() == 3 && (args[0] == "pr-target" || args[0] == "pr-peak" || args[0] == "pr-gap") {
+        return ci_target(args[2],args[1],args[0]=="pr-peak",args[0]=="pr-gap")?
     }
     if args.len() == 4 && (args[0] == "pr-speed" || args[0] == "pr-speed-cost") {
         return ci_speed(args[3],args[1],args[2],args[0]=="pr-speed-cost")?

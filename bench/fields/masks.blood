@@ -1,0 +1,77 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct MaskCounts {
+    expressions: u64,
+    pages: u64,
+    compact: u64 = 0,
+    closed: u64 = 0,
+    wide: u64 = 0,
+    probes: u64 = 0,
+}
+
+fn audit_reverse(x: u64) -> u64 {
+    let y = 0u64
+    let z = x
+    while z != 0 {
+        let bit = std.u64.trailing_zeros(z)
+        y |= 1u64 << (63-bit)
+        z &= z-1
+    }
+    y
+}
+
+@overflow(wrap)
+pub fn weights(env: Env, cfg: CheckConfig) -> MaskCounts fails { KernelError } {
+    if cfg.num_threads!=1 || !env.indexed || !env.regions.list.is_empty() { fail KernelError.make("MaskMode","") }
+    let n = env.base_exprs.len()
+    let pages = 1u64
+    for e in env.base_exprs {
+        if e.tag==EXPR_BVAR { pages = std.num.max(pages,1+e.a.to_u64()/64) }
+    }
+    if pages>1024 || n>2_000_000 { fail KernelError.make("MaskBounds","") }
+    let out = MaskCounts { expressions:n, pages }
+    let words = Vec.filled<u64>(n,0)
+    let ranges = Vec.filled<u32>(n,0)
+    let carry = Vec.filled<u8>(n,0)
+    for p in 0..pages {
+        let page = pages-p-1
+        for i in 0..n {
+            let e = env.base_exprs[i]
+            let w = 0u64
+            if e.tag==EXPR_BVAR && e.a.to_u64()/64==page {
+                w = 1u64 << (63-e.a.to_u64()%64)
+            } else if e.tag==EXPR_APP {
+                w = words[expr_index(e.a.to_u64())] | words[expr_index(e.b.to_u64())]
+            } else if e.tag==EXPR_LAM || e.tag==EXPR_FORALL || e.tag==EXPR_LET {
+                let body = expr_index(if e.tag==EXPR_LET { e.d.to_u64() } else { e.c.to_u64() })
+                w = words[expr_index(e.b.to_u64())] | (words[body]<<1) | carry[body].to_u64()
+                if e.tag==EXPR_LET { w |= words[expr_index(e.c.to_u64())] }
+            } else if e.tag==EXPR_PROJ {
+                w = words[expr_index(e.c.to_u64())]
+            }
+            words[i] = w
+            if w!=0 && ranges[i]==0 { ranges[i] = (page*64+64-std.u64.trailing_zeros(w)).to_u32() }
+            let wide = (e.info >> 63)!=0
+            if page!=0 {
+                if w!=0 && !wide { fail KernelError.make("MaskHigh","") }
+                continue
+            }
+            let expected = audit_reverse(w)
+            let width = ranges[i].to_u64()
+            if loaded_range(e).to_u64()!=width { fail KernelError.make("MaskRange","") }
+            if wide {
+                out.wide += 1
+                let cover = (1u64 << std.num.min(width,62))-1
+                if width==0 || e.info!=(0x8000000000000000 | cover) { fail KernelError.make("MaskWide","") }
+            } else {
+                out.compact += 1
+                if w==0 { out.closed += 1 }
+                if width>62 || expected!=e.info { fail KernelError.make("MaskMismatch","") }
+                out.probes += 62
+            }
+        }
+        if page!=0 { for i in 0..n { carry[i] = (words[i]>>63).to_u8() } }
+    }
+    out
+}

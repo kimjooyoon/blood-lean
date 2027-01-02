@@ -8,7 +8,7 @@ bash bench/route/verify.sh verify fields
 bash bench/relay/library.sh fields | cmp - "$src/library.json"
 bash bench/compose/pairs.sh fields | cmp - "$src/pairs.json"
 jq -sce --slurpfile prev bench/compose/audit.json '
-    . as [$s,$lib,$p,$a,$r,$b,$t,$work,$stream,$gold,$controls] |
+    . as [$s,$lib,$p,$a,$r,$b,$t,$work,$stream,$gold,$controls,$trials,$masks,$oracle] |
     ($s|{order,official}) as $label |
     ($lib|{n:.samples_per_binary,ns:.mean_wall_ns,instructions:.mean_instructions,rss:.max_rss,x:.wall_x}) as $ml |
     ($a.cases|INDEX(.sha256)) as $now |
@@ -18,7 +18,7 @@ jq -sce --slurpfile prev bench/compose/audit.json '
            $u.lazy.nodes!=$w.before.nodes or $w.after.declarations!=$q.declarations or
            $q.shadow.fired!=$q.shadow.compared or $q.shadow.paths!=$q.shadow.path_replays
         then error("work") else
-        {id:("fields-"+($w.module|ascii_downcase)),body:($label+{module:$w.module,decls:$q.declarations,
+        {id:("fields-counts-"+($w.module|ascii_downcase)),body:($label+{module:$w.module,decls:$q.declarations,
           ticks:[$w.before.ticks,$w.after.ticks],nodes:[$w.before.nodes,$w.after.nodes],
           grouped:$q.shadow.grouped,paths:$q.shadow.paths,sha256:$w.sha256})} end] as $modules |
     ($a | {serial,grouped,paths,path_replays,path_steps,fired,compared,composed,restored,split}) as $shadow |
@@ -45,13 +45,34 @@ jq -sce --slurpfile prev bench/compose/audit.json '
         {id:"fields-tests",body:{roots:$t.roots,cases:($t.cases|length),accepted:($t.cases|map(select(.[2]==0))|length),
             grouped:$t.audit.shadow.grouped,paths:$t.audit.shadow.paths,golden:$gold.declarations,
             stream:($stream.cases|length),controls:($controls.cases|length),targets:["fields-check","fields-coverage","verify-fields","fields-repro"]}},
+        {id:"fields-limits",body:($trials|del(.rows)+{target:"fields-limits",
+            largest:(.rows|max_by(.ticks[1]-.ticks[0])),heaviest:(.rows|max_by(.ticks[0]))})},
         {id:"fields-scope",body:{wtn:"fresh kernel",includes:["declarations","roots"],excludes:["load","identity","cache"],
             platform:"macos-arm64",parent:"compose",baseline:"f089416890a5",units:["ns","bytes"],published_rank:false}},
+        {id:"fields-mask-audit",body:($masks|del(.rows)+{target:"fields-masks",word_bits:64,compact_bits:62,
+            wide_rule:"conservative prefix",algorithm:"reversed bit order, high pages first"})},
+        {id:"fields-mask",body:($oracle+{model:"Lean.Expr",constructors:12,
+            oracles:["Lean.Expr.instantiate","Lean.Expr.hasLooseBVar"],
+            lemmas:["subst_agree","mask_sound","masked_subst","word_mask","word_subst"],
+            assumes:["accepted selector","matching free-variable mask"],kernel_proved:false})},
         {id:"fields-research",body:{rule:"demand-driven simultaneous substitution",model:"bench/fields/Fields.lean",
-            lemmas:["slot","inside","outside","demand","nested","tags","fits","replay"],verified_kernel:false,
-            related:["https://doi.org/10.1017/S0956796800000186","https://adam.chlipala.net/papers/EnginePOPL27/"]}}
+            lemmas:["slot","inside","outside","demand","nested","tags","fits","replay","extend_map","run_map","select_path"],verified_kernel:false,
+            related:["https://doi.org/10.1017/S0956796800000186","https://adam.chlipala.net/papers/EnginePOPL27/",
+            "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/94/Fully-Dependent-Abstract-Machines"]}}
     ] + $modules | .[0].body.next=map(.id)[1:] end' \
-    "$src"/{summary,library,pairs,audit,replay,reject,test,weights,stream,golden,controls}.json > "$tmp/index"
+    "$src"/{summary,library,pairs,audit,replay,reject,test,weights,stream,golden,controls,limits,masks,oracle}.json > "$tmp/basic"
+jq -sce -f bench/relay/work.jq "$tmp/basic" "$src"/{weights,trace,kernel}.json > "$tmp/work"
+jq -ec --slurpfile trace "$src/trace.json" --slurpfile work "$src/weights.json" '
+    def median: sort|((.[2]+.[3])/2|floor);
+    [$trace[0].inputs[] | . as $t |
+        ($work[0].inputs[]|select(.sha256==$t.sha256)|.after.top|INDEX(.id|tostring)) as $names |
+        ($t.probes[1:]|group_by(.[0])|sort_by(-length,.[0][0])|first) as $mode |
+        ($names[$mode[0][0]|tostring].decl) as $name |
+        if $name==null then error("trace_name") else
+        {module:$t.module,frequent:$name,count:($mode|length),slowest_median_ns:($t.probes[1:]|map(.[1])|median),
+          kernel_median_ns:($t.probes[1:]|map(.[2])|median)} end] as $priority |
+    . + [{id:"fields-critical",body:{parallel:true,workers:8,excluded_from_speed:true,warmup:1,samples:6,
+        metric:"slowest declaration per run",modules:$priority}}] | .[0].body.next=map(.id)[1:]' "$tmp/work" > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn fields_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"
