@@ -1,0 +1,116 @@
+namespace leaner
+
+@derive(std.Json)
+pub struct OwnerRun {
+    pub sha256: str,
+    pub widths: Vec<u64> = [],
+    pub ends: Vec<u64> = [],
+}
+
+@derive(std.Json)
+pub struct OwnedWork {
+    pub decls: u64 = 0,
+    pub stolen: u64 = 0,
+    pub types: u64 = 0,
+    pub values: u64 = 0,
+    pub retypes: u64 = 0,
+    pub revalues: u64 = 0,
+    pub wraps: u64 = 0,
+    pub resets: u64 = 0,
+    pub peak_repeats: u64 = 0,
+    pub peak_work: u64 = 0,
+}
+
+pub fn capture_owners(env: Env, move cfg: CheckConfig, digest: str) -> OwnerRun
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    let n = cfg.num_threads
+    let count = env.decls.len()
+    if n != 8 || !can_prepare(env, n) || count == 0 { fail KernelError.make("OwnerMode", "") }
+    let base = 8 + 8 * n
+    cfg.trace = Vec.zeroed_atomic_u64(base + count)
+    cfg.retry_depth = true
+    let stats = run_env(env, cfg)?
+    if stats.total_decls != count { fail KernelError.make("Count", "") }
+    let out = OwnerRun { sha256: digest.clone() }
+    for i in 0..n {
+        let at = 8 + 8 * i
+        let slots = load_at(cfg.trace, at + 3)
+        if load_at(cfg.trace, at + 4) != 0 || slots == 0 { fail KernelError.make("WorkerShape", "") }
+        out.widths.push(slots)
+    }
+    let last = 0u64
+    for i in 0..count {
+        let tag = load_at(cfg.trace, base + i) & 255
+        if tag == 0 || tag > n { fail KernelError.make("OwnerCoverage", "") }
+        if last != 0 && tag != last { out.ends.push(i * 16 + last) }
+        last = tag
+    }
+    out.ends.push(count * 16 + last)
+    out
+}
+
+fn expand_owners(env: Env, run: OwnerRun) -> Vec<u64> fails { KernelError } {
+    let n = env.decls.len()
+    let owners = Vec.with_capacity<u64>(n)
+    let last = 0u64
+    for entry in run.ends {
+        let end = entry >> 4
+        let tag = entry & 15
+        if end > n || end <= owners.len() || tag == 0 || tag > 8 || tag == last { fail KernelError.make("OwnerSpan", "") }
+        last = tag
+        while owners.len() < end { owners.push(tag - 1) }
+    }
+    if owners.len() != n { fail KernelError.make("OwnerMissing", "") }
+    owners
+}
+
+pub fn owned_work(env: Env, cfg: CheckConfig, run: OwnerRun, widths: Vec<u64>, sorted: bool) -> OwnedWork
+    needs { Pages } fails { KernelError } {
+    let n = cfg.num_threads
+    if n != 8 || widths.len() != n || !can_prepare(env, n) { fail KernelError.make("OwnerMode", "") }
+    let owners = expand_owners(env, run)?
+    let ranges = work_ranges(env, 0, env.decls.len(), n)
+    let lower = chunk_size_for(env.decls.len(), n)
+    for part in 0..n {
+        let start = range_start(ranges[part])
+        let step = std.num.max(lower, ranges[part].step)
+        for i in start..ranges[part].end {
+            if (i - start) % step != 0 && owners[i] != owners[i - 1] { fail KernelError.make("OwnerChunk", "") }
+        }
+    }
+    let out = OwnedWork {}
+    for w in 0..n {
+        let tc = TypeChecker.new(env)
+        let hc = fast_engine(env, cfg, Hc2.off())
+        let slots = widths[w]
+        if slots < 2048 || slots > 32768 || (slots & (slots - 1)) != 0 { fail KernelError.make("OwnerSlots", "") }
+        hc[0].retry_depth = true
+        hc[0].trace.seen = many_memo(131072)
+        hc[0].many = many_memo(slots)
+        hc[0].many_mask = slots - 1
+        let previous = 0u64
+        for j in 0..n {
+            let k = if sorted { j } else { (w + j) % n }
+            for i in range_start(ranges[k])..ranges[k].end {
+                if owners[i] != w { continue }
+                if i < previous { out.wraps += 1 }
+                previous = i
+                check_single_decl(mut tc, mut hc[0], env, i.to_u32(), cfg)?
+                out.decls += 1
+                if k != w { out.stolen += 1 }
+            }
+        }
+        if hc[0].gave_up != 0 { fail KernelError.make("OwnerFallback", "") }
+        if hc[0].trace.full { fail KernelError.make("OwnerCapacity", "") }
+        let r = hc[0].trace.r
+        out.resets += r.resets
+        out.types += r.types
+        out.values += r.values
+        out.retypes += r.retypes
+        out.revalues += r.revalues
+        out.peak_repeats = std.num.max(out.peak_repeats, r.retypes + r.revalues)
+        out.peak_work = std.num.max(out.peak_work, r.types + r.values)
+    }
+    if out.decls != env.decls.len() { fail KernelError.make("OwnerCount", "") }
+    out
+}

@@ -1,0 +1,147 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct ReadStudy {
+    module: str,
+    sha256: str,
+    rows: Vec<leaner.ReadCounts>,
+}
+
+@derive(std.Json)
+struct Placement {
+    price: u64,
+    total: u64 = 0,
+    repeats: u64 = 0,
+    scales: Vec<u64> = [],
+    penalties: Vec<u64> = [],
+}
+
+@derive(std.Json)
+struct CapacityStudy {
+    studies: Vec<ReadStudy>,
+    allocation: Placement,
+    replays: u64,
+}
+
+fn read_offer(a: ReadStudy, b: ReadStudy, price: u64) -> Placement {
+    let choice = Placement { price }
+    for w in 0u64..8 {
+        let best = 0u64
+        let scale = 0u64
+        for k in 0u64..5 {
+            let x = a.rows[w + k * 8]
+            let y = b.rows[w + k * 8]
+            let penalty = x.retypes + x.revalues + y.retypes + y.revalues + price * x.scale
+            if scale == 0 || penalty < best {
+                best = penalty
+                scale = x.scale
+            }
+        }
+        choice.penalties.push(best)
+        choice.scales.push(scale)
+        choice.total += scale
+        choice.repeats += best - price * scale
+    }
+    choice
+}
+
+fn read_optimum(a: ReadStudy, b: ReadStudy) -> Placement fails { leaner.KernelError } {
+    if a.rows.len() != 40 || b.rows.len() != 40 { fail leaner.KernelError.make("InputCount", "") }
+    for i in 0u64..40 {
+        let scale = 1u64 << (i / 8)
+        if a.rows[i].scale != scale || b.rows[i].scale != scale ||
+            a.rows[i].slots != b.rows[i].slots || a.rows[i].slots != a.rows[0].slots * scale {
+            fail leaner.KernelError.make("Capacity", "")
+        }
+    }
+    let lo = 0u64
+    let hi = 1u64
+    for w in 0u64..8 {
+        let x = a.rows[w]
+        let y = b.rows[w]
+        hi += x.retypes + x.revalues + y.retypes + y.revalues
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if read_offer(a, b, mid).total <= 32 { hi = mid } else { lo = mid + 1 }
+    }
+    let offer = read_offer(a, b, lo)
+    if offer.total != 32 { fail leaner.KernelError.make("DualGap", "") }
+    offer
+}
+
+fn capacity_file(name: str) -> str { ".build/wtn/$name.ndjson" }
+
+fn owner_capture() -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let out: Vec<leaner.OwnerRun> = []
+    for name in ["Chain","Budget"] {
+        let input = capacity_file(name)
+        let digest = file_key(input)?
+        for i in 0u64..8 {
+            out.push(leaner.capture_owners(read_env(input)?, policy(8), digest)?)
+        }
+        if file_key(input)? != digest { fail leaner.KernelError.make("OwnerInput", "") }
+    }
+    std.json.encode(out)
+}
+
+fn owner_replay(file: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    let raw = try { std.sys.Fs.read_text(file)? } catch { _ => { fail leaner.KernelError.make("OwnerRead", "") } }
+    let runs = try { std.json.decode<Vec<leaner.OwnerRun>>(raw)? }
+        catch { _ => { fail leaner.KernelError.make("OwnerFormat", "") } }
+    if runs.len() != 32 { fail leaner.KernelError.make("OwnerRuns", "") }
+    let out: Vec<leaner.OwnedWork> = []
+    let k = 0u64
+    for name in ["Chain","Budget"] {
+        let input = capacity_file(name)
+        let digest = file_key(input)?
+        let env = read_env(input)?
+        let _ = leaner.run_env(env, policy(8))?
+        for j in 0u64..2 {
+            for i in 0u64..8 {
+                let row = 16*j + 8*k + i
+                if runs[row].sha256 != digest || runs[row].widths != runs[16*j].widths {
+                    fail leaner.KernelError.make("OwnerIdentity", "")
+                }
+                for sorted in [false,true] {
+                    for which in [0u64,16] {
+                        out.push(leaner.owned_work(env, policy(8), runs[row], runs[which].widths, sorted)?)
+                    }
+                }
+            }
+        }
+        if file_key(input)? != digest { fail leaner.KernelError.make("OwnerInput", "") }
+        k += 1
+    }
+    std.json.encode(out)
+}
+
+pub fn weights(file: str) -> str
+    needs { std.sys.Fs, std.tasks.Tasks, leaner.Pages } fails { std.sys.IoError, leaner.KernelError } {
+    if file == "--capture" { return owner_capture()? }
+    if file.ends_with(".json") { return owner_replay(file)? }
+    if file != "--wtn" { return std.json.encode(leaner.retention(read_env(file)?, policy(8), [])?) }
+    let studies: Vec<ReadStudy> = []
+    for name in ["Chain","Budget"] {
+        let input = capacity_file(name)
+        let digest = file_key(input)?
+        let env = read_env(input)?
+        let rows = leaner.retention(env, policy(8), [])?
+        studies.push(ReadStudy { module: name.clone(), sha256: move digest, rows: move rows })
+    }
+    let allocation = read_optimum(studies[0], studies[1])?
+    let replays = 0u64
+    for study in studies {
+        let input = capacity_file(study.module)
+        let rows = leaner.retention(read_env(input)?, policy(8), allocation.scales)?
+        if file_key(input)? != study.sha256 || rows.len() != 8 { fail leaner.KernelError.make("Replay", "") }
+        for i in 0u64..8 {
+            let band = std.u64.trailing_zeros(allocation.scales[i])
+            if rows[i] != study.rows[band * 8 + i] || rows[i].fallback != 0 { fail leaner.KernelError.make("Mismatch", "") }
+            replays += 1
+        }
+    }
+    std.json.encode(CapacityStudy { studies: move studies, allocation: move allocation, replays })
+}

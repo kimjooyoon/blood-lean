@@ -1,0 +1,31 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -394,3 +394,4 @@
+ @overflow(wrap)
+-fn Hc.found_many(h: Hc, a: u64, v: simd<u32, 4>) -> Found {
++fn Hc.found_many(mut h: Hc, a: u64, v: simd<u32, 4>) -> Found {
++    if h.trace.seen.len() > 0 { h.trace.r.lookups += 1 }
+     let slot = in_table(hash_wide(v, a) & h.many_mask, h.many.len())
+@@ -405,2 +406,3 @@
+ fn Hc.keep_read(mut h: Hc, at: Found, val: u32, ty: u32) {
++    h.trace.observe(at, val, ty, h.many[at.slot])
+     put_wide(mut h.many[in_table(at.slot, h.many.len())], at.vals, at.key, val, ty)
+@@ -411,2 +413,3 @@
+ fn Hc.keep_type(mut h: Hc, at: Found, ty: u32) {
++    h.trace.observe(at, 0, ty, h.many[at.slot])
+     if h.many[in_table(at.slot, h.many.len())].a == at.key && same_wide(h.many[at.slot], at.vals) {
+@@ -447,2 +450,3 @@
+ pub struct Hc {
++    trace: Retention = Retention {},
+     branches: BranchMeter = BranchMeter {},
+@@ -932,2 +936,3 @@
+ fn Hc.clear(mut h: Hc) {
++    h.trace.reset_seen()
+     h.branches.plan.expr = HC_NO
+--- a/vendor/leaner/src/lanes.blood
++++ b/vendor/leaner/src/lanes.blood
+@@ -550,3 +550,3 @@
+             if !cfg.trace.is_empty() {
+-                store_at(cfg.trace, pos + 3, buf.hc[0].nodes.len())
++                store_at(cfg.trace, pos + 3, buf.hc[0].many.len())
+                 store_at(cfg.trace, pos + 4, buf.hc[0].gave_up)

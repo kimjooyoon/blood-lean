@@ -1,0 +1,49 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -733,3 +733,3 @@
+ @inline(always)
+-fn Hc.for_work(env: Env, workers: u64, all: u64, seen: u64) -> Hc {
++fn Hc.for_work(env: Env, workers: u64, all: u64, seen: u64, scale: u64 = 2) -> Hc {
+     let share = 1u64
+@@ -769,3 +769,3 @@
+         evals: slots * 2, keep: HC_KEEP_NODES / share, decls: env.decls.len(), least,
+-    })
++    }, scale)
+ }
+@@ -821,3 +821,4 @@
+ @inline(always)
+-fn Hc.with_sizes(env: Env, z: HcSizes) -> Hc {
++fn Hc.with_sizes(env: Env, z: HcSizes, scale: u64 = 2) -> Hc {
++    let count = z.evals / 4 * scale
+     let reads = z.reads
+@@ -844,3 +845,3 @@
+         evals: read_memo(at_least(z.evals / 64, z.least)),
+-        many: many_memo(at_least(z.evals / 2, z.least / 4)),
++        many: many_memo(at_least(count, z.least / 4)),
+         far: nowhere(),
+@@ -920,3 +921,3 @@
+         evals_mask: z.evals / 64 - 1,
+-        many_mask: z.evals / 2 - 1,
++        many_mask: count - 1,
+         eqs_mask: (slots >> 1) - 1,
+--- a/vendor/leaner/src/check.blood
++++ b/vendor/leaner/src/check.blood
+@@ -240,3 +240,3 @@
+ @inline(never)
+-fn fast_engine(env: Env, cfg: CheckConfig, move second: Hc2) -> Vec<Hc> needs { Pages } {
++fn fast_engine(env: Env, cfg: CheckConfig, move second: Hc2, scale: u64 = 2) -> Vec<Hc> needs { Pages } {
+     let v = Vec.with_capacity<Hc>(1)
+@@ -250,3 +250,3 @@
+         else if cfg.num_threads > 1 && env.base_exprs.len() > 1_048_576 { Hc.for_work(env, cfg.num_threads, 1_048_576, env.base_exprs.len()) }
+-        else { Hc.for_workers(env, cfg.num_threads) })
++        else { Hc.for_work(env, cfg.num_threads, env.base_exprs.len(), env.base_exprs.len(), scale) })
+     // The second engine has used what there is, and leaves too little for these tables to be worth it.
+--- a/vendor/leaner/src/lanes.blood
++++ b/vendor/leaner/src/lanes.blood
+@@ -518,3 +518,5 @@
+             buffers[i - 1].with { mut state =>
+-                let hc = fast_engine(env, cfg, Hc2.off())
++                let width = n / 8
++                let scale = if i <= 2 * width { 1u64 } else if i > n - width { 4u64 } else { 2u64 }
++                let hc = fast_engine(env, cfg, Hc2.off(), scale)
+                 hc[0].retry_depth = cfg.retry_depth

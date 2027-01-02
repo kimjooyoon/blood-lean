@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 profile=${2:-reserve}
-case "$profile" in reserve|congruent) parent=fields ;; frontier) parent=congruent ;; *) exit 2 ;; esac
+case "$profile" in reserve|congruent) parent=fields ;; frontier) parent=congruent ;; retention) parent=frontier ;; *) exit 2 ;; esac
 out=.build/$profile
 src=bench/$profile
 work=$(mktemp -d "$out/run.XXXXXXXX")

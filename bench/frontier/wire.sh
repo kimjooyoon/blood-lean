@@ -52,9 +52,21 @@ jq -e 'INDEX(.id) as $ix |
         next:["frontier-target","frontier-gap","frontier-peers-1"]})' ../index >/dev/null
 measure frontier-linux frontier-target frontier-rates frontier-gap >> ../score
 measure frontier-arena >> ../score
+jq -e 'INDEX(.id) as $ix |
+    $ix["frontier-allocation"].body as $a |
+    $ix["frontier-trial"].body as $s |
+    $ix["frontier-ownership"].body as $d |
+    $ix["frontier-retention"].body == {
+        order:$s.order,submitted:$s.submitted,fixed_repeats:$a.repeats,minimum:$a.bound,
+        kernel_roots_ns:$s.wtn.ns,wins:$s.wtn.wins,pairs:$s.wtn.pairs,peak_process_bytes:$s.wtn.peak_process_bytes,
+        performance_cases:$s.mac.matched,local_ns:$s.mac.ns,mathlib:$s.mac.mathlib,
+        observed:{samples:$d.captures,repeats:$d.repeats[:2],fills:$d.fills[:2],peak_wins:$d.wins.peak},
+        next:["frontier-ownership","frontier-allocation","frontier-capacity","frontier-trial","frontier-replay"]}' ../index >/dev/null
+measure frontier-allocation frontier-trial frontier-ownership >> ../score
+measure frontier-retention >> ../score
 jq -sce --slurpfile pages ../index '
     def saves($n): .[0].calls==$n and .[1].calls==1 and .[1].mcp_bytes<.[0].mcp_bytes and .[1].cli_bytes<.[0].cli_bytes;
-    if (.[0:2]|saves(3)) and (.[2:4]|saves(4))
+    if (.[0:2]|saves(3)) and (.[2:4]|saves(4)) and (.[4:6]|saves(3))
     then {unit:"UTF-8",includes_handshake:false,cli:"stdout with LF",mcp:"request and reply with LF",
-        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]}}
+        nodes:($pages[0]|length),before:.[0],after:.[1],arena:{before:.[2],after:.[3]},retention:{before:.[4],after:.[5]}}
     else error("wire") end' ../score

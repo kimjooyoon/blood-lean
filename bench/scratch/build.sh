@@ -26,7 +26,10 @@ case "$1" in
             if test "$profile" = fold || test "$profile" = burst || test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then
                 previous=redex
                 constant=REDEX_REV
-                if test "$target_profile" = frontier; then
+                if test "$target_profile" = retention; then
+                    previous=frontier
+                    constant=FRONTIER_REV
+                elif test "$target_profile" = frontier; then
                     previous=congruent
                     constant=CONGRUENT_REV
                 elif test "$target_profile" = reserve || test "$with_congruence" = yes; then

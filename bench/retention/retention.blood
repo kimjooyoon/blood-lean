@@ -1,0 +1,162 @@
+namespace leaner
+
+@derive(Copy, std.Eq, std.Json)
+pub struct ReadCounts {
+    pub scale: u64 = 0,
+    pub start: u64 = 0,
+    pub end: u64 = 0,
+    pub slots: u64 = 0,
+    pub resets: u64 = 0,
+    pub lookups: u64 = 0,
+    pub writes: u64 = 0,
+    pub keys: u64 = 0,
+    pub types: u64 = 0,
+    pub values: u64 = 0,
+    pub retypes: u64 = 0,
+    pub revalues: u64 = 0,
+    pub zero: u64 = 0,
+    pub one: u64 = 0,
+    pub two: u64 = 0,
+    pub three: u64 = 0,
+    pub four: u64 = 0,
+    pub evictions: u64 = 0,
+    pub evicted_types: u64 = 0,
+    pub fallback: u64 = 0,
+}
+
+struct Retention {
+    seen: Vec<ManyEnt> = [],
+    r: ReadCounts = ReadCounts {},
+    used: u64 = 0,
+    full: bool = false,
+}
+
+fn Retention.reset_seen(mut x: Retention) {
+    let n = x.seen.len()
+    if n == 0 { return }
+    x.used = 0
+    x.r.resets += 1
+    x.seen = many_memo(n)
+}
+
+fn trace_seed(at: Found) -> u64 {
+    let w = std.simd.u32x4.to_array(at.vals)
+    hc_slot(at.key ^ hc_id_key(w[1], w[0]).wrapping_mul(HC_MUL) ^ hc_id_key(w[3], w[2]).wrapping_mul(HC_MUL2))
+}
+
+fn Retention.observe(mut x: Retention, at: Found, val: u32, ty: u32, old: ManyEnt) {
+    let n = x.seen.len()
+    if n == 0 || x.full { return }
+    x.r.writes += 1
+    let w = std.simd.u32x4.to_array(at.vals)
+    if w[3] != 0 { x.r.four += 1 }
+    else if w[2] != 0 { x.r.three += 1 }
+    else if w[1] != 0 { x.r.two += 1 }
+    else if w[0] != 0 { x.r.one += 1 }
+    else { x.r.zero += 1 }
+    if (old.val != 0 || old.ty != 0) && (old.a != at.key || !same_wide(old, at.vals)) {
+        x.r.evictions += 1
+        if old.ty != 0 { x.r.evicted_types += 1 }
+    }
+    let seed = trace_seed(at)
+    for j in 0..n {
+        let i = (seed + j) & (n - 1)
+        let e = x.seen[i]
+        if e.val == 0 && e.ty == 0 {
+            if val == 0 && ty == 0 { x.full = true; return }
+            x.used += 1
+            if x.used > n / 2 { x.full = true; return }
+            x.r.keys += 1
+        } else if e.a != at.key || !same_wide(e, at.vals) { continue }
+        if at.ty == 0 && ty != 0 {
+            x.r.types += 1
+            if e.ty != 0 { x.r.retypes += 1 }
+        }
+        if at.val == 0 && val != 0 {
+            x.r.values += 1
+            if e.val != 0 { x.r.revalues += 1 }
+        }
+        if (at.ty != 0 && e.ty == 0) || (at.val != 0 && e.val == 0) { x.full = true; return }
+        put_wide(mut x.seen[i], at.vals, at.key, e.val | val, e.ty | ty)
+        return
+    }
+    x.full = true
+}
+
+fn retention_audit() fails { KernelError } {
+    let x = Retention { seen: many_memo(4) }
+    let empty = ManyEnt { a: 0, vals: no_words(), val: 0, ty: 0 }
+    let a = Found { key: 4, vals: std.simd.u32x4.from_array([4, 8, 12, 16]), slot: 0, val: 0, ty: 0 }
+    let b = a
+    b.vals = std.simd.u32x4.from_array([4, 8, 12, 32])
+    if (trace_seed(a) & 3) != (trace_seed(b) & 3) || hash_wide(a.vals, a.key) != hash_wide(b.vals, b.key) {
+        fail KernelError.make("TraceFixture", "")
+    }
+    x.observe(a, 12, 0, empty)
+    x.observe(b, 24, 28, ManyEnt { a: 4, vals: a.vals, val: 12, ty: 0 })
+    x.observe(a, 40, 44, ManyEnt { a: 4, vals: b.vals, val: 24, ty: 28 })
+    a.val = 40
+    x.observe(a, 40, 48, empty)
+    if x.full || x.r.keys != 2 || x.r.types != 3 || x.r.values != 3 || x.r.retypes != 1 ||
+       x.r.revalues != 1 || x.r.evictions != 2 || x.r.evicted_types != 1 {
+        fail KernelError.make("TraceConflict", "")
+    }
+    x.reset_seen()
+    a.val = 0
+    x.observe(a, 12, 16, empty)
+    if x.full || x.used != 1 || x.r.keys != 3 || x.r.resets != 1 || x.r.retypes != 1 || x.r.revalues != 1 {
+        fail KernelError.make("TraceReset", "")
+    }
+    x.observe(b, 4, 8, empty)
+    b.key = 8
+    x.observe(b, 4, 8, empty)
+    if !x.full { fail KernelError.make("TraceLimit", "") }
+}
+
+pub fn retention(env: Env, cfg: CheckConfig, allocation: Vec<u64>) -> Vec<ReadCounts>
+    needs { std.tasks.Tasks, Pages } fails { KernelError } {
+    retention_audit()?
+    let workers = cfg.num_threads
+    if workers != 8 || !env.regions.list.is_empty() || env.bare_apps { fail KernelError.make("ProfileMode", "") }
+    let stats = run_env(env, cfg)?
+    let ranges = work_ranges(env, 0, env.decls.len(), workers)
+    let out: Vec<ReadCounts> = []
+    let scales = [1u64, 2, 4, 8, 16]
+    let replay = !allocation.is_empty()
+    if replay && allocation.len() != workers { fail KernelError.make("Slots", "") }
+    for band in 0..(if replay { 1u64 } else { 5u64 }) {
+        let pos = 0u64
+        for w in 0..workers {
+            if range_start(ranges[w]) != pos { fail KernelError.make("ProfileBoundary", "") }
+            let scale = if replay { allocation[w] } else { scales[band] }
+            if scale == 0 || scale > 16 || (scale & (scale - 1)) != 0 { fail KernelError.make("Band", "") }
+            let tc = TypeChecker.new(env)
+            let hc = fast_engine(env, cfg, Hc2.off())
+            hc[0].retry_depth = true
+            let base = hc[0].many.len()
+            if base != hc[0].many_mask + 1 || base < 4 || base & (base - 1) != 0 {
+                fail KernelError.make("Mask", "")
+            }
+            if scale != 4 {
+                let n = base / 4 * scale
+                hc[0].many = many_memo(n)
+                hc[0].many_mask = n - 1
+            }
+            if std.mem.size_of<ManyEnt>() != 32 { fail KernelError.make("EntrySize", "") }
+            hc[0].trace.seen = many_memo(131072)
+            hc[0].trace.r.scale = scale
+            hc[0].trace.r.slots = hc[0].many.len()
+            hc[0].trace.r.start = pos
+            for k in pos..ranges[w].end {
+                check_single_decl(mut tc, mut hc[0], env, k.to_u32(), cfg)?
+                pos += 1
+            }
+            if hc[0].trace.full { fail KernelError.make("TraceCapacity", "") }
+            hc[0].trace.r.end = pos
+            hc[0].trace.r.fallback = hc[0].gave_up
+            out.push(hc[0].trace.r)
+        }
+        if pos != env.decls.len() || pos != stats.total_decls { fail KernelError.make("Count", "") }
+    }
+    out
+}
