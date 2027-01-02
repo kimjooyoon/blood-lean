@@ -1,0 +1,170 @@
+namespace leaner
+
+@derive(Copy,std.Json)
+pub struct Site {
+    pub eligible: u64 = 0,
+    pub bypassed: u64 = 0,
+    pub value: u64 = 0,
+    pub type_hit: u64 = 0,
+    pub both: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct Ledger {
+    pub reads: u64 = 0,
+    pub hits: u64 = 0,
+    pub misses: u64 = 0,
+    pub occupied: u64 = 0,
+    pub cold: u64 = 0,
+    pub displaced: u64 = 0,
+    pub keys: u64 = 0,
+    pub written: u64 = 0,
+    pub reread: u64 = 0,
+    pub writes: u64 = 0,
+    pub resets: u64 = 0,
+    pub eval: u64 = 0,
+    pub infer: u64 = 0,
+    pub nodes: u64 = 0,
+    pub fallback: u64 = 0,
+    pub sites: Vec<Site> = [Site {},Site {}],
+}
+
+fn Ledger.merge(mut a: Ledger, b: Ledger) {
+    a.reads += b.reads
+    a.hits += b.hits
+    a.misses += b.misses
+    a.occupied += b.occupied
+    a.cold += b.cold
+    a.displaced += b.displaced
+    a.keys += b.keys
+    a.written += b.written
+    a.reread += b.reread
+    a.writes += b.writes
+    a.resets += b.resets
+    a.eval += b.eval
+    a.infer += b.infer
+    a.nodes += b.nodes
+    a.fallback += b.fallback
+    for i in 0u64..2 {
+        a.sites[i].eligible += b.sites[i].eligible
+        a.sites[i].bypassed += b.sites[i].bypassed
+        a.sites[i].value += b.sites[i].value
+        a.sites[i].type_hit += b.sites[i].type_hit
+        a.sites[i].both += b.sites[i].both
+    }
+}
+
+@derive(Copy)
+struct HistoryRow {
+    entry: ManyEnt,
+    prev: u64,
+    observed: bool = false,
+}
+
+struct History {
+    first: Vec<u64> = [],
+    live: Vec<u64> = [],
+    rows: Vec<HistoryRow> = [],
+    stats: Ledger = Ledger {},
+    valid: bool = true,
+    candidate: bool = false,
+}
+
+fn History.reset(mut h: History) {
+    if h.first.is_empty() { return }
+    h.stats.resets += 1
+    h.rows.clear()
+    for i in 0..h.first.len() { h.first[i]=0; h.live[i]=0 }
+}
+
+fn History.locate(mut h: History, key: Found) -> u64 {
+    let p = h.first[key.slot]
+    while p>0 {
+        let item = h.rows[p-1]
+        if item.entry.a==key.key && same_wide(item.entry,key.vals) { return p-1 }
+        p = item.prev
+    }
+    let i = h.rows.len()
+    h.rows.push(HistoryRow { entry:ManyEnt { a:key.key,vals:key.vals,val:0,ty:0 },prev:h.first[key.slot] })
+    h.first[key.slot] = i+1
+    h.stats.keys += 1
+    i
+}
+
+@inline(never)
+fn History.access(mut h: History, f: Found, slot: ManyEnt) {
+    if h.first.is_empty() { return }
+    let i = h.locate(f)
+    let prev = h.rows[i]
+    let stored = prev.entry.val!=0 || prev.entry.ty!=0
+    let occupied = slot.val!=0 || slot.ty!=0
+    let exact = slot.a==f.key && same_wide(slot,f.vals)
+    h.stats.reads += 1
+    if stored && !prev.observed {
+        h.stats.reread += 1
+        h.rows[i].observed = true
+    }
+    if f.val!=0 || f.ty!=0 {
+        h.stats.hits += 1
+        if !exact || h.live[f.slot]!=i+1 || f.val!=prev.entry.val || f.ty!=prev.entry.ty ||
+            f.val!=slot.val || f.ty!=slot.ty { h.valid=false }
+    } else {
+        h.stats.misses += 1
+        if occupied {
+            h.stats.occupied += 1
+            if exact { h.valid=false }
+        }
+        if stored {
+            h.stats.displaced += 1
+            if !occupied || h.live[f.slot]==i+1 { h.valid=false }
+        } else { h.stats.cold += 1 }
+    }
+}
+
+@inline(never)
+fn History.store(mut h: History, f: Found, item: ManyEnt) {
+    if h.first.is_empty() { return }
+    let n = h.rows.len()
+    let i = h.locate(f)
+    if n==i || item.a!=f.key || !same_wide(item,f.vals) || (item.val==0 && item.ty==0) { h.valid=false }
+    h.stats.writes += 1
+    if h.rows[i].entry.val==0 && h.rows[i].entry.ty==0 { h.stats.written += 1 }
+    h.live[f.slot]=i+1
+    h.rows[i].entry=item
+}
+
+fn History.site(mut h: History, which: u64, found: Found) {
+    h.stats.sites[which].eligible += 1
+    if h.candidate { h.stats.sites[which].bypassed += 1; return }
+    if found.val!=0 { h.stats.sites[which].value += 1 }
+    if found.ty!=0 { h.stats.sites[which].type_hit += 1 }
+    if found.ty!=0 && found.val!=0 { h.stats.sites[which].both += 1 }
+}
+
+pub fn admission(env: Env, cfg: CheckConfig, candidate: bool) -> Ledger
+    needs { Pages } fails { KernelError } {
+    let n = env.decls.len()
+    if cfg.num_threads!=8 || !can_prepare(env,8) || n>65536 || !env.indexed {
+        fail KernelError.make("TraceLayout","")
+    }
+    let ranges = work_ranges(env,0,n,8)
+    let out = Ledger {}
+    let count = 0u64
+    for k in 0..ranges.len() {
+        let start = range_start(ranges[k])
+        if start!=count || start>=ranges[k].end || ranges[k].end>n { fail KernelError.make("TraceCuts","") }
+        let tc = TypeChecker.new(env)
+        let hc = fast_engine(env,cfg,Hc2.off())
+        let size = hc[0].many_mask+1
+        hc[0].history = History { first:Vec.filled<u64>(size,0),live:Vec.filled<u64>(size,0),candidate }
+        for j in start..ranges[k].end { check_single_decl(mut tc,mut hc[0],env,j.to_u32(),cfg)? }
+        count = ranges[k].end
+        if !hc[0].history.valid { fail KernelError.make("TraceEntry","") }
+        hc[0].history.stats.fallback = hc[0].gave_up
+        out.merge(hc[0].history.stats)
+    }
+    if count!=n || out.hits+out.misses != out.reads || out.cold+out.displaced != out.misses ||
+        out.displaced>out.occupied || out.occupied>out.misses || out.keys>out.cold || out.written>out.keys ||
+        out.written>out.writes || out.reread>out.written { fail KernelError.make("TraceCounts","") }
+    out
+}

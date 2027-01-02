@@ -10,9 +10,9 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
-        if test "$profile" = stream; then src=bench/stream; fi
+        case "$profile" in stream|admission) src=bench/$profile ;; esac
         cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood "$src/trial_profile.blood" bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
-        if test "$profile" = stream; then
+        if test "$profile" = stream || test "$profile" = admission; then
             git apply --unidiff-zero --directory="$tmp" -p1 < "$src/controls.patch"
             pin=$PWD/$src/controls.sha256
             (cd "$tmp" && verify_hashes "$pin")

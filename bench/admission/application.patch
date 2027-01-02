@@ -1,0 +1,26 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -2488,0 +2489,5 @@
++}
++
++@inline(always)
++fn ExprNode.cache_application(n: ExprNode, id: u32) -> bool {
++    n.is_shared() || n.d != id || n.info == 0
+@@ -2496,0 +2502,7 @@
++        let node = env.base_exprs[expr_index(e.to_u64())]
++        if !node.cache_application(e) {
++            h.enter()?
++            let result = h.eval_app(env, e, fr)?
++            h.leave()
++            return result
++        }
+@@ -5603 +5615,5 @@
+-                let at = h.find_read(env.base_exprs[expr_index(e1.to_u64())].d, env.base_exprs[expr_index(e1.to_u64())].info, (kf & FLAG_HAS_PARAM_UNIV.to_u16()) != 0, fr)
++                let node = env.base_exprs[expr_index(e1.to_u64())]
++                let save = node.cache_application(e1)
++                let at = if save {
++                    h.find_read(node.d, node.info, (kf & FLAG_HAS_PARAM_UNIV.to_u16()) != 0, fr)
++                } else { nowhere() }
+@@ -5624 +5640 @@
+-                    h.keep_read(at, arg, t1)
++                    if save { h.keep_read(at, arg, t1) }

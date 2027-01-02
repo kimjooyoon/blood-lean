@@ -1,0 +1,7 @@
+namespace blood_lean
+
+const STREAM_BASE: str = "f607f7e7098ea3e5b1ee488e2fd6b47f550e8950"
+const SCRATCH_EXE: str = ".build/admission/arena"
+const SK_TOOLS: [str; 4] = [REF,".build/agent/lab-trial",".build/stream/lab-trial",".build/admission/lab-trial"]
+const TRIAL_KEY: str = "bench/admission/input.sha256"
+const TRIAL_NAME: str = "admission"

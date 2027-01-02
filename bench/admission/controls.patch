@@ -1,0 +1,86 @@
+--- a/src/recheck.blood
++++ b/src/recheck.blood
+@@ -14,0 +15,5 @@
++    retired: u64 = 0,
++    peak_rss: u64 = 0,
++    interfaces: u64 = 0,
++    load_ns: Vec<u64> = [],
++    identity_ns: Vec<u64> = [],
+@@ -45,3 +50,7 @@
+-    let raw = try { invoke(SK_TOOLS[tool], args, 0)? } catch {
+-        _ => { fail Failure { label:"scratch_process" } },
+-    }
++    let cmd = std.sys.command("/usr/bin/time")
++    cmd.args = ["-l",SK_TOOLS[tool].clone()]
++    for arg in args { cmd.args.push(arg.clone()) }
++    std.sys.timeout(mut cmd,260_000_000_000)
++    let run = std.sys.Process.run_status(cmd)?
++    ensure(run.status == .Code { code:0 },"scratch_process")?
++    let raw = move run.stdout
+@@ -49 +58,3 @@
+-        checked:0, roots:roots.len(), workers:0, ns:[] }
++        checked:0, roots:roots.len(), workers:0, ns:[],
++        retired:read_counter(run.stderr," instructions retired")?,
++        peak_rss:read_counter(run.stderr," maximum resident set size")? }
+@@ -53,0 +65 @@
++        v.load_ns = move t.load_ns
+@@ -60,0 +73,3 @@
++        v.load_ns = move t.load_ns
++        v.identity_ns = move t.identity_ns
++        v.interfaces = t.interface_decls
+@@ -72 +87 @@
+-    let run = ScratchKernel { revisions:[PR691_REV,PR695_REV], source:source_key()?,
++    let run = ScratchKernel { revisions:[PR696_REV,STREAM_BASE], source:source_key()?,
+@@ -109,2 +124,2 @@
+-    pr691_ns: u64 = 0,
+-    pr695_ns: u64 = 0,
++    pr696_ns: u64 = 0,
++    stream_ns: u64 = 0,
+@@ -112,2 +127,2 @@
+-    vs691: f64 = 0.0,
+-    vs695: f64 = 0.0,
++    vs696: f64 = 0.0,
++    vs_stream: f64 = 0.0,
+@@ -122 +137 @@
+-            run.revisions.len() == 2 && run.revisions[0] == PR691_REV && run.revisions[1] == PR695_REV &&
++            run.revisions.len() == 2 && run.revisions[0] == PR696_REV && run.revisions[1] == STREAM_BASE &&
+@@ -143 +158 @@
+-    let out = "module\tdecls\troots\truns\tlean_ns\tpr691_ns\tpr695_ns\ttrial_ns\tpr695_over_pr691_x\ttrial_over_pr695_x\ttrial_over_lean_x\twins_695_691\twins_trial_695\n"
++    let out = "module\tdecls\troots\truns\tlean_ns\tpr696_ns\tstream_ns\ttrial_ns\tstream_over_pr696_x\ttrial_over_stream_x\ttrial_over_lean_x\twins_stream_696\twins_trial_stream\n"
+@@ -162,0 +178,6 @@
++                    let iface = if pin.name == "Chain" { 152u64 } else { 168u64 }
++                    ensure(v.retired>0 && v.peak_rss>0 && v.load_ns.len()==SK_REPS &&
++                        v.interfaces==(if n==0 {0u64} else {iface}) &&
++                        v.identity_ns.len()==(if n==0 {0u64} else {SK_REPS}),"admission_scope")?
++                    for x in v.load_ns { ensure(x>0 && x<180_000_000_000,"admission_load")? }
++                    for x in v.identity_ns { ensure(x>0 && x<180_000_000_000,"admission_identity")? }
+@@ -187,2 +208,2 @@
+-                summary.pr691_ns += b
+-                summary.pr695_ns += c
++                summary.pr696_ns += b
++                summary.stream_ns += c
+@@ -198,2 +219,2 @@
+-    summary.vs691 = summary.pr691_ns.to_f64()/elapsed
+-    summary.vs695 = summary.pr695_ns.to_f64()/elapsed
++    summary.vs696 = summary.pr696_ns.to_f64()/elapsed
++    summary.vs_stream = summary.stream_ns.to_f64()/elapsed
+--- a/src/measure.blood
++++ b/src/measure.blood
+@@ -91 +91 @@
+-        control:file_key(ROUND_TARGET)?, candidate:file_key(SCRATCH_EXE)? }
++        control:file_key(".build/admission/arena-696")?, candidate:file_key(SCRATCH_EXE)? }
+@@ -101 +101 @@
+-        let left = MacSamples { checker:"695" }
++        let left = MacSamples { checker:"696" }
+@@ -105 +105 @@
+-                scratch_sample(mut left, ROUND_TARGET, file, expected)?
++                scratch_sample(mut left, ".build/admission/arena-696", file, expected)?
+@@ -109 +109 @@
+-                scratch_sample(mut left, ROUND_TARGET, file, expected)?
++                scratch_sample(mut left, ".build/admission/arena-696", file, expected)?
+@@ -117 +117 @@
+-    ensure(out.control == file_key(ROUND_TARGET)? && out.candidate == file_key(SCRATCH_EXE)?, "scratch_executable")?
++    ensure(out.control == file_key(".build/admission/arena-696")? && out.candidate == file_key(SCRATCH_EXE)?, "scratch_executable")?
+@@ -167 +167 @@
+-        let a = scratch_stat(p.before,label,"695")?
++        let a = scratch_stat(p.before,label,"696")?

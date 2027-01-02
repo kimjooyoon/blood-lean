@@ -34,7 +34,7 @@ agent-extras: $(SB)/arena $(RB)/arena-695 $(SB)/measure replay-inputs
 	$(SB)/measure run extras "$$tmp"
 
 agent-entry:
-	@sh bench/arena/entry.sh pgo
+	@sh bench/arena/entry.sh agent
 
 agent-transfers: $(EXPORT)
 agent-public agent-transfers: $(SB)/probe $(REF) corpus-checks

@@ -1,0 +1,41 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -216,0 +217,9 @@
++    let f = h.recorded_read(id,m,params,fr)
++    let slot = h.many[f.slot]
++    h.history.access(f,slot)
++    f
++}
++
++@inline(always)
++@overflow(wrap)
++fn Hc.recorded_read(mut h: Hc, id: u32, m: u64, params: bool, fr: u64) -> Found {
+@@ -396,0 +406,2 @@
++    let item = h.many[at.slot]
++    h.history.store(at,item)
+@@ -406,0 +418,2 @@
++    let item = h.many[at.slot]
++    h.history.store(at,item)
+@@ -457,0 +471 @@
++    history: History = History {},
+@@ -917,0 +932 @@
++    h.history.reset()
+@@ -1262,0 +1278 @@
++    h.history.stats.nodes += 1
+@@ -2503 +2519,3 @@
+-        if !node.cache_application(e) {
++        let eligible = !node.cache_application(e)
++        if eligible && h.history.candidate {
++            h.history.site(0,nowhere())
+@@ -2509,0 +2528 @@
++        if eligible { h.history.site(0,at) }
+@@ -2551,0 +2571 @@
++    h.history.stats.eval += 1
+@@ -5431,0 +5452 @@
++    h.history.stats.infer += 1
+@@ -5616 +5637,2 @@
+-                let save = node.cache_application(e1)
++                let eligible = !node.cache_application(e1)
++                let save = !eligible || !h.history.candidate
+@@ -5619,0 +5642 @@
++                if eligible { h.history.site(1,at) }

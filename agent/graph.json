@@ -41,7 +41,8 @@
         "stream",
         "projection",
         "public",
-        "locality"
+        "locality",
+        "admission"
       ],
       "summary": "agent-delta"
     },
@@ -70,7 +71,8 @@
         "process",
         "checks",
         "pool",
-        "locality"
+        "locality",
+        "admission"
       ]
     },
     "arena": {
@@ -191,7 +193,8 @@
       "release": ".build/round/arena",
       "control": ".build/round/arena-695",
       "control_commit": "5bae479db033831b308dda58f6b5b9c97d242f6e",
-      "cli_sha256": "a10f24b4be0393caed5f4688c2ced72ce17aad4facc14c4149ea16281cc11993"
+      "cli_sha256": "a10f24b4be0393caed5f4688c2ced72ce17aad4facc14c4149ea16281cc11993",
+      "release_profile": "admission"
     },
     "transfers": {
       "tool": "transfers",
@@ -603,6 +606,37 @@
       "check": [
         "verify-locality",
         "locality-check"
+      ]
+    },
+    "admission": {
+      "entry": [
+        "make",
+        "-s",
+        "-f",
+        "bench/admission/Makefile",
+        "admission-node"
+      ],
+      "graph": "../bench/admission/graph.json",
+      "profile": "admission",
+      "official": false,
+      "control": "e642869f50d8",
+      "keys": [
+        "wtn",
+        "process",
+        "cache",
+        "mathlib",
+        "direct",
+        "checks",
+        "context",
+        "ci/<case>",
+        "extras/<case>",
+        "history/<module>",
+        "graph/<key>",
+        "all"
+      ],
+      "check": [
+        "verify-admission",
+        "admission-results"
       ]
     }
   }

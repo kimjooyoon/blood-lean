@@ -1,0 +1,3 @@
+07379a3a5b6dd57f51f6482107abcc703fc0f2b60ac0f7cafa495992ada2054f  bench/stream/input.sha256
+9f719293633732ace09cc6ade50fbe3771ef68a5ca2c7c029c9e156c8d26c08c  bench/stream/applied.sha256
+e85c9de8a73955e193476d9063611542d9064bba528eb6ad1098b3e7ccd820c5  bench/admission/application.patch

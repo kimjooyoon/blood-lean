@@ -1,0 +1,26 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct AdmissionRun {
+    module: str,
+    export_sha256: str,
+    roots: u64,
+    decls: u64,
+    control: leaner.Ledger,
+    candidate: leaner.Ledger,
+}
+
+pub fn watch_cli(args: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Threads, std.tasks.Tasks, leaner.Pages }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure, leaner.KernelError } {
+    ensure(args.len()==1,"locality_arguments")?
+    let key = args[0]
+    let (file,n,digest) = plan_input(key)?
+    let snap = open_snapshot(file)?
+    let _ = plan_roots(snap,key,n)?
+    let control = leaner.admission(snap.env,policy(8),false)?
+    let candidate = leaner.admission(snap.env,policy(8),true)?
+    ensure(file_key(file)?==digest,"locality_changed")?
+    return std.json.encode(AdmissionRun { module:key.clone(),export_sha256:digest.clone(),roots:n,
+        decls:snap.count,control,candidate })
+}

@@ -1,0 +1,281 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/admission/Makefile",
+    "admission-node"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "admission",
+      "official": false,
+      "reference": "stream",
+      "keys": [
+        "wtn",
+        "process",
+        "cache",
+        "mathlib",
+        "direct",
+        "checks",
+        "context",
+        "ci/<case>",
+        "extras/<case>",
+        "history/<module>",
+        "graph/<key>",
+        "all"
+      ],
+      "next": [
+        "build",
+        "policy",
+        "proof",
+        "history",
+        "wtn",
+        "direct",
+        "context",
+        "checks"
+      ]
+    },
+    "build": {
+      "run": "admission",
+      "cli": ".build/admission/blood-lean",
+      "arena": ".build/admission/arena",
+      "submit": "admission-entry",
+      "pgo": "../round/Golden.ndjson.gz",
+      "workers": 8,
+      "compiler": "blood@0.0.29",
+      "inputs": "input.sha256",
+      "outputs": "applied.sha256",
+      "next": [
+        "policy",
+        "checks"
+      ]
+    },
+    "policy": {
+      "input": "stream",
+      "file": "application.patch",
+      "sites": [
+        "eval_app",
+        "application_argument"
+      ],
+      "cache_if_any": [
+        "is_shared",
+        "d!=id",
+        "info==0"
+      ],
+      "skip": [
+        "find_read",
+        "keep_read"
+      ],
+      "training": false,
+      "inspiration": {
+        "source": "https://mrmgroup.cs.princeton.edu/papers/MICRO11_SHiP_Wu_Final.pdf",
+        "idea": "reuse_by_site",
+        "predictor": "static"
+      },
+      "next": [
+        "proof",
+        "history",
+        "direct"
+      ]
+    },
+    "proof": {
+      "run": "admission-proof",
+      "file": "Policy.lean",
+      "namespace": "Admission",
+      "lemmas": [
+        "hit",
+        "collision",
+        "preserve",
+        "fill_valid",
+        "answers",
+        "selective"
+      ],
+      "assume": [
+        "exact_key",
+        "deterministic_reference",
+        "valid_initial_cache",
+        "fixed_environment"
+      ],
+      "conclusion": "same_answers",
+      "excluded": [
+        "Blood_refinement",
+        "termination",
+        "resources"
+      ]
+    },
+    "history": {
+      "input": "history.json",
+      "output": [
+        "stream",
+        "admission"
+      ],
+      "run": "admission-history",
+      "validate": "admission-replay",
+      "keys": [
+        "wtn",
+        "total",
+        "public",
+        "golden",
+        "surface",
+        "step-tests",
+        "Chain",
+        "Budget"
+      ],
+      "workers": 8,
+      "schedule": "fixed_ranges",
+      "replay": "sequential",
+      "cold": "no_previous_write",
+      "displaced": "previous_write_missing",
+      "hits": "value_or_type",
+      "occupied": "miss_in_nonempty_slot",
+      "timed": false,
+      "release": false,
+      "next": [
+        "wtn",
+        "policy"
+      ]
+    },
+    "wtn": {
+      "run": "admission-kernel",
+      "pool": "admission-pool",
+      "files": [
+        "kernel.json",
+        "repeat.json"
+      ],
+      "order": "scratch_order",
+      "cycles_per_module_per_file": 8,
+      "reps": 7,
+      "controls": [
+        "Lean",
+        "e642869f50d8",
+        "stream",
+        "admission"
+      ],
+      "pin": "controls.sha256",
+      "reference": "Lean.kernel_ns",
+      "scope": [
+        "kernel_ns",
+        "roots_ns"
+      ],
+      "excluded": [
+        "load_ns",
+        "identity_ns",
+        "startup"
+      ],
+      "total": "sum_of_module_medians",
+      "wins": "paired_cycle_medians",
+      "next": [
+        "process",
+        "direct"
+      ]
+    },
+    "process": {
+      "scope": "WTN",
+      "command": [
+        "/usr/bin/time",
+        "-l"
+      ],
+      "retired": "sum_per_process",
+      "peak_rss": "max_bytes",
+      "includes": [
+        "load",
+        "identity",
+        "recheck",
+        "startup"
+      ]
+    },
+    "direct": {
+      "control": {
+        "pr": 696,
+        "rev": "e642869f50d8ff521cbc2be570c80afc3cdd6b32",
+        "head": "fbc676b9f45818a6c4a956e07278698ccfa77830",
+        "build": "baseline.sh"
+      },
+      "candidate": "admission",
+      "wtn": "kernel_ns+roots_ns",
+      "ci": "admission-ci",
+      "extras": "admission-extras",
+      "process": [
+        "ci.json",
+        "extras.json"
+      ],
+      "repeats": 3,
+      "order": "alternating",
+      "time": "sum_of_case_medians_ns",
+      "rss": "max_bytes",
+      "overlap": true,
+      "official": false,
+      "next": [
+        "mathlib",
+        "context",
+        "units"
+      ]
+    },
+    "mathlib": {
+      "reference": "stream",
+      "run": "admission-run",
+      "input": "release.json",
+      "pairs": 6,
+      "scope": "full_process",
+      "rss": "max_bytes",
+      "next": [
+        "direct",
+        "units"
+      ]
+    },
+    "units": {
+      "ratio": "before/after",
+      "change_ppm": "1000000*(after/before-1)",
+      "tsv_rss_ratio": "after/before",
+      "peak_rss": "bytes",
+      "ns": "nanoseconds"
+    },
+    "context": {
+      "keys": [
+        "ci/context",
+        "extras/context",
+        "ci/all",
+        "extras/all",
+        "ci/<case>",
+        "extras/<case>"
+      ],
+      "unit": "UTF8_bytes",
+      "raw": "all_samples",
+      "table": "all_case_summaries",
+      "case": "header_and_one_summary",
+      "commands": 1,
+      "excluded": [
+        "tokens",
+        "reasoning",
+        "input"
+      ]
+    },
+    "checks": {
+      "public": "verify-admission",
+      "local": "admission-results",
+      "requires": [
+        "WTN",
+        "matching_extras_binaries"
+      ],
+      "files": [
+        "checks.json",
+        "summary.json"
+      ],
+      "run": [
+        "admission-check",
+        "admission-tools",
+        "admission-coverage",
+        "admission-replay",
+        "admission-proof"
+      ],
+      "universal_equivalence": "unproved",
+      "next": [
+        "proof",
+        "direct"
+      ],
+      "extras": "FILE"
+    }
+  }
+}

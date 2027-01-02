@@ -4,11 +4,11 @@ cd "$(dirname "$0")/../.."
 mode=${1:-pgo}
 case "$mode" in
     pgo) dir=round ;;
-    rows|agent|stream) dir=$mode ;;
+    rows|agent|stream|admission) dir=$mode ;;
     *) exit 2 ;;
 esac
 git diff --quiet HEAD --
-test -z "$(git ls-files --others --exclude-standard -- src scripts bench/arena bench/round bench/scratch bench/rows bench/packed bench/dispatch bench/stride bench/stream agent)"
+test -z "$(git ls-files --others --exclude-standard -- src scripts bench/arena bench/round bench/scratch bench/rows bench/packed bench/dispatch bench/stride bench/stream bench/admission agent)"
 rev=$(git rev-parse --verify HEAD)
 cat <<EOF
 description: |
@@ -18,6 +18,7 @@ description: |
   based on expression counts. It checks every declaration, allows typed
   axioms for the Arena and rechecks inconclusive fast results by substitution.
   The build profiles a fixed export from the project's Golden.lean tests.
+version: "$(printf '%.12s' "$rev")"
 language: blood
 url: https://github.com/kimjooyoon/blood-lean
 ref: main

@@ -1,0 +1,9 @@
+--- a/src/compare.blood
++++ b/src/compare.blood
+@@ -3,3 +3,3 @@
+-const STREAM_TOOLS: [str;2] = [".build/agent/arena",".build/stream/arena"]
+-const STREAM_LABELS: [str;2] = ["696","stream"]
+-const STREAM_PIN: str = "bench/stream/input.sha256"
++const STREAM_TOOLS: [str;2] = [".build/stream/arena",".build/admission/arena"]
++const STREAM_LABELS: [str;2] = ["stream","admission"]
++const STREAM_PIN: str = "bench/admission/input.sha256"

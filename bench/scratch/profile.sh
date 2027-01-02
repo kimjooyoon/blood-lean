@@ -1,10 +1,10 @@
 case "$profile" in
-    scratch|rows|agent|stream) ;;
+    scratch|rows|agent|stream|admission) ;;
     *) exit 2 ;;
 esac
 out=.build/$profile
 src=bench/$profile
-case "$profile" in agent|stream) src=agent ;; esac
+case "$profile" in agent|stream|admission) src=agent ;; esac
 verify_hashes() {
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum -c --status "$1"
@@ -25,12 +25,18 @@ apply_kernel() {
             pin=$PWD/$src/applied.sha256
             (cd "$1/vendor/leaner" && verify_hashes "$pin")
         fi
-        if test "$profile" = stream; then
+        if test "$profile" = stream || test "$profile" = admission; then
             verify_hashes bench/stream/input.sha256
             git apply --unidiff-zero --directory="$1" -p1 bench/stream/input.patch bench/stream/gather.patch
             cp bench/stream/read.blood "$1/src/"
             pin=$PWD/bench/stream/applied.sha256
             (cd "$1" && verify_hashes "$pin")
+            if test "$profile" = admission; then
+                verify_hashes bench/admission/input.sha256
+                git apply --unidiff-zero --directory="$1" -p1 bench/admission/application.patch
+                pin=$PWD/bench/admission/applied.sha256
+                (cd "$1" && verify_hashes "$pin")
+            fi
         fi
     fi
 }
