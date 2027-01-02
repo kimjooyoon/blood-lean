@@ -44,23 +44,67 @@ theorem fieldBinder (k ih nf a : Nat) (xs : Nat → α) (bound : ih + nf ≤ a)
 inductive Term where
   | var (v : Nat)
   | app (f x : Term)
+  | bind (ty body : Term)
 
-def Live (inner ih : Nat) : Term → Prop
-  | .var v => v < inner ∨ inner + ih ≤ v
-  | .app f x => Live inner ih f ∧ Live inner ih x
+def Needs (p : Nat → Prop) : Term → Prop
+  | .var v => p v
+  | .app f x => Needs p f ∧ Needs p x
+  | .bind t body => Needs p t ∧ Needs (fun i => i = 0 ∨ p (i - 1)) body
 
-def eval (apply : α → α → α) (env : Nat → α) : Term → α
+def push (x : α) (env : Nat → α) : Nat → α
+  | 0 => x
+  | i + 1 => env i
+
+variable (apply : α → α → α) (binder : α → (α → α) → α)
+
+def eval (env : Nat → α) : Term → α
   | .var v => env v
-  | .app f x => apply (eval apply env f) (eval apply env x)
+  | .app f x => apply (eval env f) (eval env x)
+  | .bind ty body => binder (eval env ty) (fun x => eval (push x env) body)
+
+theorem support (e : Term) (p : Nat → Prop) (env env' : Nat → α)
+    (live : Needs p e) (agree : ∀ i, p i → env i = env' i) :
+    eval apply binder env e = eval apply binder env' e := by
+  induction e generalizing p env env' with
+  | var v => exact agree v live
+  | app f x hf hx =>
+    simp only [Needs] at live
+    simp only [eval, hf p env env' live.1 agree, hx p env env' live.2 agree]
+  | bind ty body ht hb =>
+    simp only [Needs] at live
+    simp only [eval, ht p env env' live.1 agree]
+    apply congrArg (binder _)
+    funext x
+    apply hb _ _ _ live.2
+    intro i hi
+    cases i with
+    | zero => rfl
+    | succ j =>
+      simp only [Nat.succ_ne_zero, false_or, Nat.add_one_sub_one] at hi
+      exact agree j hi
 
 theorem substitute (extra fields ih inner : Nat) (args ctor hole : Nat → α) (field : α)
-    (apply : α → α → α) (e : Term) (live : Live inner ih e) :
-    eval apply (read extra fields ih inner args ctor field) e =
-      eval apply (extend inner (fun _ => field) (frame extra fields ih args ctor hole)) e := by
-  induction e with
-  | var v => exact selector _ _ _ _ _ _ _ _ _ live
-  | app f x hf hx =>
-    change Live inner ih f ∧ Live inner ih x at live
-    simp only [eval, hf live.1, hx live.2]
+    (e : Term) (live : Needs (fun v => v < inner ∨ inner + ih ≤ v) e) :
+    eval apply binder (read extra fields ih inner args ctor field) e =
+      eval apply binder (extend inner (fun _ => field) (frame extra fields ih args ctor hole)) e := by
+  apply support apply binder e _ _ _ live
+  exact fun v hv => selector extra fields ih inner v args ctor hole field hv
+
+theorem skipUnused (count : Nat) (needed : Nat → Prop) [DecidablePred needed]
+    (args outer : Nat → α) (unused : α) (e : Term)
+    (live : Needs (fun i => count ≤ i ∨ needed i) e) :
+    eval apply binder (extend count (fun i => if needed i then args i else unused) outer) e =
+      eval apply binder (extend count args outer) e := by
+  apply support apply binder e _ _ _ live
+  intro i hi
+  by_cases h : i < count
+  · have useArg : needed i := hi.resolve_left (by omega)
+    simp [extend, h, useArg]
+  · simp [extend, h]
+
+theorem symmetric (w₀ w₁ c₀ c₁ : Int) :
+    2 * (w₁ * c₁ - w₀ * c₀) =
+      (w₁ - w₀) * (c₀ + c₁) + (w₀ + w₁) * (c₁ - c₀) := by
+  grind
 
 end Selection

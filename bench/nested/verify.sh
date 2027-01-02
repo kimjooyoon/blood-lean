@@ -26,6 +26,8 @@ jq -es --slurpfile labels bench/standings.json --slurpfile stream "$src/stream.j
 bash "$src/pages.sh" json > "$tmp/pages"
 jq -e --slurpfile wire "$src/wire.json" '
     (.[1].body|tojson|utf8bytelength)+1==$wire[0].cli_bytes and
+    ([.[]|select(.id=="nested-linux")|.body|tojson|utf8bytelength+1]==[$wire[0].arena.cli_bytes]) and
+    $wire[0].arena.mcp_reply_bytes<768 and
     (map(select(.id=="nested-cost"))[0].body.cli_bytes==$wire[0].cli_bytes)' "$tmp/pages" >/dev/null
 for mutation in '.official=true' '.cases[0].before.instructions[0]=0' '.cases[0].after.exit[0]=1' '.cases|=reverse' '.control=.candidate'; do
     jq -c "$mutation" "$src/ci.json" > "$tmp/bad"
@@ -39,4 +41,28 @@ for mutation in '.official=true' '.visits[0].checked+=1' '.visits[0].ns[0]=0' '.
     test ! -s "$tmp/result"
     grep -q '^scratch_' "$tmp/error"
 done
-printf '%s\n' '{"arena_mutants":5,"wtn_mutants":4,"wire":true}'
+jq -es '. as [$early,$full,$rates,$labels] |
+    $early.runs==$full.runs and $rates.runs==$full.runs and $early.labeled==$labels.identical and
+    $early.accepted==$labels.accepted and $early.rejected==$labels.rejected and
+    $early.before=={n:$full.matched,ns:$full.old_wall_ns,cpu_ns:($rates.rows|map(.cpu_ns[0])|add),
+        peak:$full.old_peak_rss,instructions:$full.old_instructions} and
+    $early.after=={n:$full.matched,ns:$full.new_wall_ns,cpu_ns:($rates.rows|map(.cpu_ns[1])|add),
+        peak:$full.new_peak_rss,instructions:$full.new_instructions}' \
+    "$src/job.json" "$src/linux.json" "$src/rates.json" "$src/labels.json" >/dev/null
+if test -f ".build/round/pr-53258454229.json" && test -f "$out/results-53262871318.zip"; then
+    bash "$src/job.sh" >/dev/null
+fi
+if test -f ".build/round/pr-53258454229.json" && test -f ".build/round/pr-53262871318.json"; then
+    .build/round/compare pr-rates 696@c4548072e920 696@d02eb47d0554 \
+        .build/round/pr-{53258454229,53262871318}.json > "$tmp/rates"
+    cmp "$tmp/rates" "$src/rates.json"
+fi
+for mutation in '.total.cpu_ns+=1' '.rows|=reverse' '.rows[1].cpu_ns[0]+=1' '.rows[0].delta.work_ns+=1'; do
+    jq -c "$mutation" "$src/rates.json" > "$tmp/bad"
+    if jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" \
+        --rawfile cpu "$src/linux-cpu.tsv" -f "$src/arena.jq" "$src/linux.json" "$src/labels.json" \
+        "$src/target.json" "$src/peak.json" "$tmp/bad" > "$tmp/output" 2> "$tmp/err"; then exit 1; fi
+    test ! -s "$tmp/output"
+    grep -q rate_scope "$tmp/err"
+done
+printf '%s\n' '{"arena_mutants":5,"wtn_mutants":4,"rate_mutants":4,"wire":true}'

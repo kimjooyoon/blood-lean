@@ -105,7 +105,7 @@ round-live: $(RB)/compare
 	if test -z "$${FILE:-}"; then \
 		FILE="$$tmp/results.json"; \
 		curl -qfsSL --retry 2 --max-time 90 --max-filesize 67108864 'https://arena.lean-lang.org/results.json' -o "$$FILE"; \
-	fi; $(RB)/compare pr-live "$${PR:-696@c4548072e920}" "$$FILE"
+	fi; $(RB)/compare pr-live "$${PR:-696@d02eb47d0554}" "$$FILE"
 
 .PHONY: verify-round-pr
 verify-round-pr: $(RB)/compare verify-round-focus

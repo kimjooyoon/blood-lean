@@ -35,7 +35,12 @@ jq -sce --arg tag "$tag" --arg query "$query" --slurpfile pages "$tmp/index" --s
     ($keys|index($query)) as $i |
     def sum3($raw;$first): ($raw|split("\n")|.[$first:$first+3]|map(size)|add);
     (if $tag=="burst" then {separate:{calls:3,cli_bytes:sum3($stdout;1),
-        mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}} else {} end) as $group |
+        mcp_request_bytes:sum3($calls;1),mcp_reply_bytes:sum3($reply;2)}}
+     elif $tag=="nested" then
+        ($keys|index("nested-linux")) as $n |
+        {arena:{query:$keys[$n],cli_bytes:($stdout|split("\n")|.[$n]|size),
+           mcp_request_bytes:($calls|split("\n")|.[$n]|size),mcp_reply_bytes:($reply|split("\n")|.[$n+1]|size)}}
+     else {} end) as $group |
     if $i==null or ($tag=="burst" and
         (($data|map(select(.query==$query))|map(.cli_bytes))!=[($stdout|split("\n")|.[$i]|size)] or
          $data[6].separate.cli_bytes!=$group.separate.cli_bytes or

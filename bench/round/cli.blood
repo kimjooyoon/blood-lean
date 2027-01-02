@@ -40,6 +40,15 @@ pub fn round_cli(args: Vec<str>) -> str
     }
     if args.len() == 4 && args[0] == "pr-impact" { return ci_impact(ci_data(args[3],false,args[1],args[2])?) }
     if args.len() == 3 && args[0] == "pr-peers" { return ci_peers(args[2],args[1])? }
+    if args.len() == 5 && args[0] == "pr-rates" {
+        let first = ci_pin(args[1])?
+        let second = ci_pin(args[2])?
+        ensure(first.run != second.run,"ci_identical")?
+        let a = ci_read(args[3],first)?
+        let b = ci_read(args[4],second)?
+        let pairs = std.json.decode<CiDelta>(ci_pairs(a,b,first,second,false)?)?
+        return ci_rates(a,b,pairs)?
+    }
     if args.len() == 5 && (args[0] == "pr" || args[0] == "pr-cpu") {
         return ci_compare(args[3],args[4],args[1],args[2],args[0]=="pr-cpu")?
     }

@@ -1,0 +1,60 @@
+namespace blood_lean
+
+@derive(std.Json)
+struct CiTimeChange {
+    wall_ns: i64 = 0,
+    cpu_ns: i64 = 0,
+    work_ns: i64 = 0,
+    cost_ns: i64 = 0,
+    wall_minus_cpu_ns: i64 = 0,
+}
+
+@derive(std.Json)
+struct CiTimeRow {
+    name: str,
+    expected: str,
+    cpu_ns: Vec<u64>,
+    delta: CiTimeChange,
+}
+
+@derive(std.Json)
+struct CiRates {
+    runs: Vec<str>,
+    rows: Vec<CiTimeRow> = [],
+    total: CiTimeChange = CiTimeChange {},
+}
+
+priv fn rate_delta(old: u64, new: u64, a: u64, b: u64, before: u64, after: u64) -> CiTimeChange fails { Failure } {
+    ensure(before>0 && after>0 && a>0 && b>0,"ci_rate_counts")?
+    let increase = after>=before
+    let diff = if increase { after-before } else { before-after }
+    let mean = (a.to_f64()/before.to_f64()+b.to_f64()/after.to_f64())/2.0
+    let shift = diff.to_f64()*mean
+    ensure(shift < 9.0e15,"ci_rate_range")?
+    let rounded = (shift+0.5).to_u64().to_i64()
+    let work = if increase { rounded } else { -rounded }
+    let cpu = b.to_i64()-a.to_i64()
+    let wall = new.to_i64()-old.to_i64()
+    CiTimeChange { wall_ns:wall, cpu_ns:cpu, work_ns:work, cost_ns:cpu-work, wall_minus_cpu_ns:wall-cpu }
+}
+
+priv fn ci_rates(a: CiRun, b: CiRun, d: CiDelta) -> str fails { Failure } {
+    let out = CiRates { runs:d.runs.clone() }
+    for row in d.cases {
+        let .Some(i) = a.by_name.lookup(row.name) else { fail Failure { label:"ci_old_test" } }
+        let .Some(j) = b.by_name.lookup(row.name) else { fail Failure { label:"ci_new_test" } }
+        let x = a.rows[i].cpu_ns
+        let y = b.rows[j].cpu_ns
+        let delta = rate_delta(row.old_ns,row.new_ns,x,y,row.before,row.after)?
+        out.total.wall_ns += delta.wall_ns
+        out.total.cpu_ns += delta.cpu_ns
+        out.total.work_ns += delta.work_ns
+        out.total.cost_ns += delta.cost_ns
+        out.total.wall_minus_cpu_ns += delta.wall_minus_cpu_ns
+        out.rows.push(CiTimeRow { name:row.name.clone(), expected:row.expected.clone(),
+            cpu_ns:[x,y], delta:move delta })
+    }
+    ensure(out.rows.len()==d.matched && out.total.wall_ns==d.new_wall_ns.to_i64()-d.old_wall_ns.to_i64(),
+        "ci_rate_scope")?
+    "${std.json.encode(out)}\n"
+}

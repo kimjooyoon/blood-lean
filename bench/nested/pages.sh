@@ -57,6 +57,12 @@ jq -sce --rawfile data "$tmp/rows" --rawfile all "$tmp/all" --rawfile modules "$
     if (.[1].body.rows|length)!=4 or any(.[];.body|size>1024) then error("nested_pages") else
     [{id:"nested",body:{v:1,profile:"nested",official:false,next:map(.id)}}]+. end end' \
     "$src/ci.json" "$tmp/wtn" "$src/audit.json" "$src/stream.json" "$src/transport.json" bench/burst/target.json > "$tmp/index"
+jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --rawfile cpu "$src/linux-cpu.tsv" -f "$src/arena.jq" \
+    "$src/linux.json" "$src/labels.json" "$src/target.json" "$src/peak.json" "$src/rates.json" > "$tmp/linux"
+jq -sce '.[0]+.[1]|.[0].body.next=map(.id)[1:]|
+    if any(.[];.body|tojson|utf8bytelength>=1024) then error("node_bytes") else . end' \
+    "$tmp/index" "$tmp/linux" > "$tmp/combined"
+mv "$tmp/combined" "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn nested_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

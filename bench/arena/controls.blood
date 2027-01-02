@@ -54,6 +54,8 @@ priv fn board_controls() needs { std.sys.Fs }
     ensure((fold.standings[1].blood ?? "") == FOLD_BLOOD, "fold_compiler")?
     let burst = score_matrix(pinned.replace(PR691_REV, BURST_REV), "", files, mut playable)?
     ensure((burst.standings[1].blood ?? "") == BURST_BLOOD, "burst_compiler")?
+    let nested = score_matrix(pinned.replace(PR691_REV, NESTED_REV), "", files, mut playable)?
+    ensure((nested.standings[1].blood ?? "") == NESTED_BLOOD, "nested_compiler")?
     let other = score_matrix(pinned.replace(PR691_REV, "next"), "", files, mut playable)?
     ensure((present.standings[1].blood ?? "") == PR691_BLOOD && !other.standings[1].blood.is_some() &&
            !ours.blood.is_some(), "submitted_compiler")?

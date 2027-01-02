@@ -75,10 +75,25 @@ nested-pages: $(NS_BIN)/blood-lean $(NS_BIN)/measure
 	@bash $(PIPE)/verify-pages.sh nested | cmp - $(NS)/wire.json
 	@cat $(NS)/wire.json
 
-verify-nested: nested-pages nested-proof nested-smoke
+verify-nested: nested-pages nested-proof nested-smoke verify-nested-linux
 	@bash $(NS)/verify.sh
 	@cd $(NS) && shasum -a 256 -c -s sha256
 
 .PHONY: nested-dist
 nested-dist: nested verify-nested
 	@sh $(NS)/dist.sh
+
+.PHONY: nested-linux nested-history verify-nested-linux nested-peers
+nested-linux: $(RB)/compare
+	@sh $(RX)/node.sh nested table
+
+nested-history: $(RB)/compare
+	@sh $(RX)/linux.sh nested --fetch
+	@bash $(NS)/job.sh --fetch >/dev/null
+	@KEY=history sh $(RX)/node.sh nested
+
+nested-peers: $(RB)/compare
+	@KEY=competitors sh $(RX)/node.sh nested
+
+verify-nested-linux: $(RB)/compare verify-round-focus
+	@sh $(RX)/linux.sh nested
