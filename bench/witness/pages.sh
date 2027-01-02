@@ -50,7 +50,7 @@ jq -sce --slurpfile stages "$src/phases.json" --slurpfile previous bench/pivot/a
         replayed:$audit.replayed,masks:$memo.masks,perturbations:$memo.changed_values}},
       {id:"witness-tests",body:{proofs:$test.proofs,replacements:$test.cases[1:],reused:$test.steps.reused,
         exact:$test.steps.exact,stream:($stream.cases|length),golden:$golden.declarations,
-        controls:($controls.cases|length),targets:["witness-check","witness-coverage","verify-witness"]}},
+        controls:($controls.cases|length),targets:["witness-check","witness-coverage","verify-witness","witness-repro"]}},
       {id:"witness-equality",body:($eq+{result:["accept","reject"],oracle:"kernel-ref",
         rules:["Eq.rec","proof irrelevance","no equality reflection"],changed_rules:false,
         source_paper:"https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/67/Consolidating-Equality-in-a-Proof-Irrelevant-Universe"})},

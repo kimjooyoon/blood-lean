@@ -7,7 +7,7 @@ WS_AGENT := $(PV_AGENT) $(WS)/graph.patch $(WS)/pages.sha256 $(WS)/pages.blood
 .PHONY: witness-build witness-smoke witness-proof witness-coverage witness-check witness-audit witness-pages witness-dist verify-witness
 witness-build: $(WS_BIN)/arena $(WS_BIN)/lab-trial $(WS_BIN)/blood-lean
 
-$(WS_BIN)/arena: $(filter-out bench/arena/build.sh,$(ROUND_DEPS))
+$(WS_BIN)/arena: $(WS)/profile.sha256 $(WS)/profile.patch $(filter-out bench/arena/build.sh,$(ROUND_DEPS))
 $(WS_BIN)/shadow: $(AP)/audit.patch $(wildcard $(AP)/audit_*.blood)
 $(WS_BIN)/binders: $(wildcard bench/binders/*.blood)
 $(WS_BIN)/arena $(WS_BIN)/shadow $(WS_BIN)/binders $(WS_BIN)/smoke: $(WS_BASE)
@@ -70,6 +70,14 @@ verify-witness: verify-witness-phases witness-proof witness-smoke witness-pages 
 	@sh $(FD)/verify-mathlib.sh witness
 	@bash $(RL)/library.sh witness | cmp - $(WS)/library.json
 	@cd $(WS) && shasum -a 256 -c -s sha256
+
+.PHONY: witness-repro
+witness-repro: bootstrap
+	@set -eu; want=$$(jq -er .candidate $(WS)/ci.json); \
+	for n in 1 2; do \
+	    sh $(SG)/build.sh arena witness >&2; \
+	    printf '%s  %s\n' "$$want" $(WS_BIN)/arena | shasum -a 256 -c -s; \
+	done; jq -cn --arg sha "$$want" '{builds:2,platform:"macos-arm64",matches_measured:true,sha256:$$sha}'
 
 witness-dist: $(WS_BIN)/arena verify-witness
 	@sh $(RT)/dist.sh witness

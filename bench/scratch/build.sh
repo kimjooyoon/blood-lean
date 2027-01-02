@@ -67,6 +67,10 @@ case "$1" in
             arena)
                 mkdir -p "$tmp/bench/round"
                 cp bench/round/profile.sh bench/round/Golden.ndjson.gz "$tmp/bench/round/"
+                if test "$target_profile" = witness && test "$(uname -sm)" = "Darwin arm64"; then
+                    verify_hashes bench/witness/profile.sha256
+                    git apply --directory="$tmp" -p1 bench/witness/profile.patch
+                fi
                 profdata=${4:-$(xcrun --find llvm-profdata)}
                 training=$profile
                 if test "$profile" = nested || test "$profile" = apart || test "$profile" = route; then training=burst; fi

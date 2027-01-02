@@ -1,0 +1,25 @@
+--- a/bench/round/profile.sh
++++ b/bench/round/profile.sh
+@@ -24,7 +24,20 @@
+ if test "${4:-}" = burst; then
+-    (cd "$stage" && env -i LLVM_PROFILE_FILE=raw/kernel.profraw ./train --serial Golden.ndjson)
++    best=0
++    for i in 1 2 3 4 5 6 7 8 9; do
++        (cd "$stage" && env -i LLVM_PROFILE_FILE=raw/kernel.profraw ./train --serial Golden.ndjson)
++        sample=$stage/sample-$i.profdata
++        "$profdata" merge -o "$sample" "$stage/raw/kernel.profraw"
++        count=0
++        for prev in "$stage"/sample-*.profdata; do
++            if cmp -s "$prev" "$sample"; then count=$((count+1)); fi
++        done
++        if test "$count" -gt "$best"; then best=$count; pick=$sample; fi
++        if test "$best" -ge 5; then break; fi
++    done
++    if test "$best" -lt 5; then echo "PGO profile varies across serial runs" >&2; fi
++    cp "$pick" "$stage/kernel.profdata"
+ else
+     LLVM_PROFILE_FILE="$PWD/$stage/raw/kernel.profraw" "$stage/train" "$gold"
++    "$profdata" merge -o "$stage/kernel.profdata" "$stage/raw/kernel.profraw"
+ fi
+-"$profdata" merge -o "$stage/kernel.profdata" "$stage/raw/kernel.profraw"
+ build --pgo use="$PWD/$stage/kernel.profdata" -o "$stage/kernel" >"$stage/log" 2>&1 || { cat "$stage/log" >&2; exit 1; }
