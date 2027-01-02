@@ -1,0 +1,141 @@
+{
+  "v": 1,
+  "entry": [
+    "make",
+    "-s",
+    "-f",
+    "bench/redex/Makefile",
+    "redex-node"
+  ],
+  "nodes": {
+    "root": {
+      "profile": "redex",
+      "official": false,
+      "reference": "admission",
+      "keys": [
+        "wtn",
+        "process",
+        "budget",
+        "kernel/<module>",
+        "ci",
+        "accepted",
+        "rejected",
+        "ci/<case>",
+        "ci/regressions",
+        "stream",
+        "stream/<case>",
+        "checks",
+        "context",
+        "graph/<key>"
+      ],
+      "next": [
+        "kernel",
+        "proof",
+        "evidence",
+        "sources"
+      ]
+    },
+    "kernel": {
+      "patch": "contract.patch",
+      "whnf": [
+        "unfold_definition",
+        "beta_spine"
+      ],
+      "recursor": [
+        "params ++ fields ++ rest",
+        "beta_spine"
+      ],
+      "consumed": "min(leading_lambdas,args.len)",
+      "body": "instantiate_rev(body,args[0..consumed])",
+      "suffix": "args[consumed..]",
+      "constant_pair": "(value << 32) | type",
+      "read_ahead": "size == 0 || size > 134217728"
+    },
+    "proof": {
+      "model": "Spine.lean",
+      "lemmas": [
+        "Redex.push",
+        "Redex.step",
+        "Redex.recursor",
+        "Redex.pair"
+      ],
+      "inputs": {
+        "binders": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          7,
+          8,
+          9,
+          15,
+          16,
+          17,
+          31,
+          48,
+          63
+        ],
+        "arguments": "0..binders+3 inclusive",
+        "terms": [
+          "bvar",
+          "app f bvar"
+        ],
+        "substitutions": [
+          "bvar",
+          "fvar"
+        ]
+      },
+      "differential": "collisions.blood",
+      "universal_equivalence": "unproved"
+    },
+    "evidence": {
+      "check": [
+        "verify-redex",
+        "redex-results",
+        "redex-stream"
+      ],
+      "measure": [
+        "redex-kernel",
+        "redex-ci"
+      ],
+      "wtn": {
+        "key": [
+          "kernel/Chain",
+          "kernel/Budget"
+        ],
+        "input": [
+          "kernel.json",
+          "repeat.json"
+        ],
+        "unit": "ns",
+        "scope": "kernel_recheck",
+        "pair": "matched_module_visit"
+      },
+      "ci": {
+        "input": "ci.json",
+        "unit": "ns",
+        "time": "sum(median(case))",
+        "instructions": "sum(median(case))",
+        "peak_rss": "max(bytes)",
+        "platform": "darwin-arm64",
+        "official": false
+      },
+      "stream": {
+        "input": "stream.json",
+        "hash": "sha256",
+        "timed": false
+      },
+      "context": {
+        "key": "ci/regressions",
+        "unit": "bytes",
+        "tokens": false
+      }
+    },
+    "sources": {
+      "lean": "https://github.com/leanprover/lean4/blob/master/src/kernel/type_checker.cpp",
+      "related": "https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/34/Efficient-Proof-Engines-with-Lambda-DAGs",
+      "arena": "https://github.com/leanprover/lean-kernel-arena/pull/696"
+    }
+  }
+}

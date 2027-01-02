@@ -43,7 +43,8 @@
         "public",
         "locality",
         "admission",
-        "quotient"
+        "quotient",
+        "redex"
       ],
       "summary": "agent-delta"
     },
@@ -676,6 +677,31 @@
       "check": [
         "verify-quotient",
         "quotient-results"
+      ]
+    },
+    "redex": {
+      "entry": [
+        "make",
+        "-s",
+        "-f",
+        "bench/redex/Makefile",
+        "redex-node"
+      ],
+      "graph": "../bench/redex/graph.json",
+      "profile": "redex",
+      "keys": [
+        "wtn",
+        "budget",
+        "ci",
+        "ci/regressions",
+        "stream",
+        "context",
+        "graph/<key>"
+      ],
+      "check": [
+        "verify-redex",
+        "redex-results",
+        "redex-stream"
       ]
     }
   }

@@ -1,0 +1,114 @@
+--- a/vendor/leaner/src/hc.blood
++++ b/vendor/leaner/src/hc.blood
+@@ -5203 +5203 @@
+-fn Hc.infer_const(mut h: Hc, env: Env, e: u32, n: ExprNode, fr: u64) -> u32 fails { HcStop } {
++fn Hc.constant_pair(mut h: Hc, env: Env, e: u32, n: ExprNode, fr: u64) -> u64 fails { HcStop } {
+@@ -5207 +5207 @@
+-    if ent.key == key && ent.q != 0 { return ent.q }
++    if ent.key == key && ent.q != 0 { return (ent.val.to_u64() << 32) | ent.q.to_u64() }
+@@ -5214 +5214 @@
+-    t
++    (v.to_u64() << 32) | t.to_u64()
+@@ -5244,3 +5244,3 @@
+-        // `infer_const` leaves the value next to the type.
+-        t = h.infer_const(env, e, env.base_exprs[expr_index(e.to_u64())], fr)?
+-        if need { v = h.eval(env, e, fr)? }
++        let pair = h.constant_pair(env, e, env.base_exprs[expr_index(e.to_u64())], fr)?
++        t = pair.to_u32()
++        if need { v = (pair >> 32).to_u32() }
+@@ -5296 +5296 @@
+-        return h.infer_const(env, e, n, fr)?
++        return h.constant_pair(env, e, n, fr)?.to_u32()
+@@ -5449 +5449,2 @@
+-        t = h.infer_const(env, head, env.base_exprs[expr_index(head.to_u64())], fr)?
++        let pair = h.constant_pair(env, head, env.base_exprs[expr_index(head.to_u64())], fr)?
++        t = pair.to_u32()
+@@ -5451,3 +5452,2 @@
+-            let key = fr_key(head, (env.base_exprs[expr_index(head.to_u64())].flags & FLAG_HAS_PARAM_UNIV) != 0, fr)
+-            let ent = h.atoms[in_table(hc_slot(key) & h.atoms_mask, h.atoms.len())]
+-            if ent.key == key && ent.val != HC_SUCC && h.nodes[node_index(ent.val.to_u64())].tag == V_CONST { base = ent.val }
++            let v = (pair >> 32).to_u32()
++            if v != HC_SUCC && h.nodes[node_index(v.to_u64())].tag == V_CONST { base = v }
+@@ -5539 +5539,2 @@
+-            let t1 = h.infer_const(env, e1, env.base_exprs[expr_index(e1.to_u64())], fr)?
++            let pair = h.constant_pair(env, e1, env.base_exprs[expr_index(e1.to_u64())], fr)?
++            let t1 = pair.to_u32()
+@@ -5541 +5542 @@
+-            if need { arg = h.eval(env, e1, fr)? }
++            if need { arg = (pair >> 32).to_u32() }
+@@ -5643 +5644,2 @@
+-                let t1 = h.infer_const(env, e1, env.base_exprs[expr_index(e1.to_u64())], fr)?
++                let pair = h.constant_pair(env, e1, env.base_exprs[expr_index(e1.to_u64())], fr)?
++                let t1 = pair.to_u32()
+@@ -5645 +5647 @@
+-                if need { arg = h.eval(env, e1, fr)? }
++                if need { arg = (pair >> 32).to_u32() }
+--- a/vendor/leaner/src/tc.blood
++++ b/vendor/leaner/src/tc.blood
+@@ -406,0 +407,15 @@
++}
++
++@inline(never)
++fn ExprStore.beta_spine(mut es: ExprStore, env: Env, head: u32, args: [u32]) -> u32 {
++    let body = head
++    let i = 0u64
++    while i < args.len() {
++        let n = es.get(env, body)
++        if n.tag != EXPR_LAM { break }
++        body = n.c
++        i += 1
++    }
++    let reduced = if i == 0 { body } else { es.instantiate_rev(env, body, args[0..i]) }
++    if i == args.len() { return reduced }
++    es.mk_app_n(env, reduced, args[i..args.len()])
+@@ -510,8 +525,5 @@
+-    let res = tc.es.mk_app_n(env, rhs, tc.args_pool.view_of()[args_base..args_base + prefix_len])
+-    if rule.nfields > 0 {
+-        let fields_start = mbase + mlen - rule.nfields.to_u64()
+-        res = tc.es.mk_app_n(env, res, tc.args_pool.view_of()[fields_start..mbase + mlen])
+-    }
+-    if major_idx + 1 < args_len {
+-        res = tc.es.mk_app_n(env, res, tc.args_pool.view_of()[args_base + major_idx + 1..args_base + args_len])
+-    }
++    let start = tc.args_pool.len()
++    for i in args_base..args_base + prefix_len { tc.args_pool.push(tc.args_pool[i]) }
++    for i in mbase + mlen - rule.nfields.to_u64()..mbase + mlen { tc.args_pool.push(tc.args_pool[i]) }
++    for i in args_base + major_idx + 1..args_base + args_len { tc.args_pool.push(tc.args_pool[i]) }
++    let res = tc.es.beta_spine(env, rhs, tc.args_pool.view_of()[start..tc.args_pool.len()])
+@@ -750,16 +762 @@
+-            let consumed = 0u64
+-            let lam_body = head
+-            while consumed < alen {
+-                let ln = tc.es.get(env, lam_body)
+-                if ln.tag == EXPR_LAM {
+-                    lam_body = ln.c
+-                    consumed += 1
+-                } else {
+-                    break
+-                }
+-            }
+-            let reduced = tc.es.instantiate_rev(env, lam_body, tc.args_pool.view_of()[base..base + consumed])
+-            if consumed < alen {
+-                reduced = tc.es.mk_app_n(env, reduced, tc.args_pool.view_of()[base + consumed..base + alen])
+-            }
+-            cur = reduced
++            cur = tc.es.beta_spine(env, head, tc.args_pool.view_of()[base..base + alen])
+@@ -902 +899 @@
+-fn TypeChecker.unfold_definition(mut tc: TypeChecker, env: Env, e: u32) -> Option<u32> fails { KernelError } {
++fn TypeChecker.unfold_definition(mut tc: TypeChecker, env: Env, e: u32, reduce: bool = false) -> Option<u32> fails { KernelError } {
+@@ -926 +923,2 @@
+-                let out = tc.es.mk_app_n(env, loc.val, tc.args_pool.view_of()[base..end])
++                let args = tc.args_pool.view_of()[base..end]
++                let out = if reduce { tc.es.beta_spine(env, loc.val, args) } else { tc.es.mk_app_n(env, loc.val, args) }
+@@ -937 +935,2 @@
+-                let out = tc.es.mk_app_n(env, body, tc.args_pool.view_of()[base..end])
++                let args = tc.args_pool.view_of()[base..end]
++                let out = if reduce { tc.es.beta_spine(env, body, args) } else { tc.es.mk_app_n(env, body, args) }
+@@ -985 +984 @@
+-            let .Some(next) = tc.unfold_definition(env, cur)? else { break }
++            let .Some(next) = tc.unfold_definition(env, cur, true)? else { break }
+--- a/src/kernel.blood
++++ b/src/kernel.blood
+@@ -160 +160 @@
+-    if size > 134_217_728 {
++    if size == 0 || size > 134_217_728 {

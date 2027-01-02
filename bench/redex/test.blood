@@ -1,0 +1,16 @@
+namespace blood_lean.growth
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, leaner.Pages } {
+        try {
+            let n = leaner.audit_spine()?
+            if n != 39856 { return 1 }
+            std.sys.Stdio.write_out("{\"beta\":$n,\"max_binders\":63,\"max_arguments\":66}\n")?
+            return 0
+        } catch {
+            leaner.KernelError { kind,msg } => { std.sys.Stdio.eprintln("$kind $msg") },
+            std.sys.IoError { .. } => { return 1 },
+        }
+    }
+    1
+}

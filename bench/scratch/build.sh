@@ -10,13 +10,19 @@ trap 'rm -r "$tmp"' EXIT
 cp -R src vendor package.blood package.lock workspace.blood "$tmp/"
 case "$1" in
     measure)
-        case "$profile" in stream|admission|quotient) src=bench/$profile ;; esac
-        cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood "$src/trial_profile.blood" bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
-        if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient; then
-            if test "$profile" = quotient; then
+        case "$profile" in stream|admission|quotient|redex) src=bench/$profile ;; esac
+        cp bench/arena/*.blood bench/round/compare.blood bench/round/delta_ci.blood bench/scratch/entry.blood bench/scratch/measure.blood bench/scratch/recheck.blood "$tmp/src/"
+        case "$profile" in
+            redex) sed 's/quotient/redex/g' bench/quotient/trial_profile.blood > "$tmp/src/trial_profile.blood" ;;
+            *) cp "$src/trial_profile.blood" "$tmp/src/" ;;
+        esac
+        if test "$profile" = stream || test "$profile" = admission || test "$profile" = quotient || test "$profile" = redex; then
+            if test "$profile" = quotient || test "$profile" = redex; then
                 git apply --unidiff-zero --directory="$tmp" -p1 bench/admission/controls.patch
             fi
-            git apply --unidiff-zero --directory="$tmp" -p1 < "$src/controls.patch"
+            controls=$src/controls.patch
+            if test "$profile" = redex; then controls=bench/quotient/controls.patch; fi
+            git apply --unidiff-zero --directory="$tmp" -p1 < "$controls"
             pin=$PWD/$src/controls.sha256
             (cd "$tmp" && verify_hashes "$pin")
         fi
@@ -32,7 +38,7 @@ case "$1" in
                 mv "$tmp/.build/round/arena" "$out/$1"
                 exit 0 ;;
             audit)
-                if test "$profile" = quotient; then src=bench/quotient; fi
+                case "$profile" in quotient|redex) src=bench/$profile ;; esac
                 cp bench/scratch/audit.blood "$tmp/vendor/leaner/src/"
                 if test "$profile" != scratch; then
                     cp "$src/collisions.blood" "$tmp/vendor/leaner/src/"

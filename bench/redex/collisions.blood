@@ -1,0 +1,48 @@
+namespace leaner
+
+fn ExprStore.nest(mut es: ExprStore, env: Env, ty: u32, e: u32, n: u32) -> u32 {
+    let r = e
+    for _ in 0..n { r = es.mk_lam(env,0,0,ty,r) }
+    r
+}
+
+pub fn audit_spine() -> u64 fails { KernelError } {
+    let env = Env.new()
+    let es = ExprStore.new(env)
+    let count = 0u64
+    for depth in [0u32,1,2,3,4,7,8,9,15,16,17,31,48,63] {
+        for width in 0..depth+4 {
+            for loose in [true,false] {
+                es.reset()
+                let ty = es.mk_fvar(0)
+                let fn_id = es.mk_fvar(1)
+                let args: Vec<u32> = []
+                for i in 0..width {
+                    let arg = if loose { es.mk_bvar(i+3) } else { es.mk_fvar(i+3) }
+                    args.push(arg)
+                }
+                let used = std.num.min(depth,width)
+                let left = depth - used
+                for j in 0..depth+3 {
+                    let initial = es.mk_bvar(j)
+                    let target = if j < left { initial } else if j >= depth {
+                        es.mk_bvar(j-used)
+                    } else if loose {
+                        es.mk_bvar(depth-1-j+3+left)
+                    } else { args[(depth-1-j).to_u64()] }
+                    for wrapped in [true,false] {
+                        let e = if wrapped { es.mk_app(env,fn_id,initial) } else { initial }
+                        let z = if wrapped { es.mk_app(env,fn_id,target) } else { target }
+                        let head = es.nest(env,ty,e,depth)
+                        let got = es.beta_spine(env,head,args.view_of())
+                        let body = es.nest(env,ty,z,left)
+                        let want = es.mk_app_n(env,body,args.view_of()[used.to_u64()..args.len()])
+                        if got != want { fail KernelError.make("BetaSpine","$depth/$width/$j") }
+                        count += 1
+                    }
+                }
+            }
+        }
+    }
+    count
+}
