@@ -8,9 +8,11 @@ result() {
 }
 result total agent/transfers.json | jq -e '
     .cells==83318 and .accepted==2025 and .rejected==81293 and .asymmetric==3 and
-    .inferences==1530 and .calls==5 and .response_bytes>.packed_bytes' >/dev/null
+    .previous_inferences==1530 and .inferences==486 and .comparisons==62349 and
+    .previous_packed_bytes==2546 and .packed_bytes==2442 and .calls==5 and .response_bytes>.packed_bytes' >/dev/null
 result wtn agent/transfers.json | jq -e '
-    .cells==338 and .accepted==24 and .rejected==314 and .inferences==24 and .calls==2' >/dev/null
+    .cells==338 and .accepted==24 and .rejected==314 and .comparisons==338 and
+    .previous_inferences==24 and .inferences==24 and .calls==2' >/dev/null
 jq -e '.rebuild | .archive+.added+.accepted==505 and .mathlib and .binders==1456' agent/local.json >/dev/null
 measure=.build/agent/measure
 "$measure" kernel pool agent/kernel.json agent/repeat.json all > "$tmp/pooled"
@@ -27,6 +29,8 @@ for change in '.cpu="other"' '.os="other"' '.compiler="other"' '.binaries[0]=.pa
     grep -q '^scratch_' "$tmp/err"
 done
 for change in 'reverse' 'del(.[1])' '.[0].format="groups"' '.[0].accepted+=1' '.[0].inferences=1' \
+    '.[0].comparisons-=1' '.[2].target_classes=0' '.[2].donor_classes+=1' '.[1].previous_packed_bytes=1' \
+    '.[0].previous_inferences+=1' '.[0].previous_ns[1]=0' '.[3].inferences+=1' \
     '.[1].individual_ns=[0,1,2]' '.[1].median_x=0' '.[1].mcp.calls=0' '.[-1].named.request_bytes=0' \
     '.[3].rows_sha256=.[0].rows_sha256' '.[2].plain_bytes+=1' '.[-1].packed_bytes=0'; do
     jq -c "$change" agent/transfers.json > "$tmp/mutant"

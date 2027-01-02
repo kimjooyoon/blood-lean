@@ -16,7 +16,7 @@ $(SB)/probe: $(AG_DEPS) agent/entry.blood agent/probe.blood agent/batch.blood
 $(SB)/audit: agent/collisions.blood
 agent-proof: agent-keys
 agent-keys:
-	@for proof in bench/packed/Lanes.lean bench/stride/Stride.lean bench/rows/Keys.lean agent/Pack.lean agent/Fusion.lean; do lean -DwarningAsError=true "$$proof" || exit 1; done
+	@for proof in bench/packed/Lanes.lean bench/stride/Stride.lean bench/rows/Keys.lean agent/Pack.lean agent/Fusion.lean agent/Projection.lean; do lean -DwarningAsError=true "$$proof" || exit 1; done
 
 agent-tools: agent $(BIN)
 	@sh agent/test.sh

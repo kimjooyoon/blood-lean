@@ -38,7 +38,8 @@
         "fusion",
         "batch",
         "phases",
-        "stream"
+        "stream",
+        "projection"
       ],
       "summary": "agent-delta"
     },
@@ -187,7 +188,7 @@
       "release": ".build/round/arena",
       "control": ".build/round/arena-695",
       "control_commit": "5bae479db033831b308dda58f6b5b9c97d242f6e",
-      "cli_sha256": "6e4f640e30fde6c333ed55e49a0227c9545a26846b21fc88385ac6a850bde584"
+      "cli_sha256": "a10f24b4be0393caed5f4688c2ced72ce17aad4facc14c4149ea16281cc11993"
     },
     "transfers": {
       "tool": "transfers",
@@ -214,12 +215,18 @@
         "target",
         "donor"
       ],
-      "order": "ABBAAB",
+      "order": "ABCBCACABABCBCACABABCBCACAB",
       "A": "body_trial_per_cell",
       "B": "infer_per_donor_per_ordered_universe_signature_then_defeq_per_cell",
       "checked": [
         "all_cells",
+        "unordered_projection_count",
+        "adjacent_prefix",
+        "representative_scope",
         "reverse",
+        "first_last_interleave",
+        "old_codec",
+        "new_codec",
         "mcp",
         "wtn_named"
       ],
@@ -239,10 +246,21 @@
       "named": "wtn_module_with_sorted_names",
       "unit": "bytes",
       "kernel": false,
-      "probe_sha256": "2e404e486c687befdd6075288f129233ada950db2cd1b7a2ac63e59ff846e6bb",
+      "probe_sha256": "53923467015e8816f1786028a50235e48cf998d3f325438c274ecb00410b2e8f",
       "next": [
+        "projection",
         "batch"
-      ]
+      ],
+      "C": "infer_per_projected_universe_block_then_defeq_per_alpha_class_pair",
+      "samples": {
+        "A": "individual_ns",
+        "B": "previous_ns",
+        "C": "grouped_ns"
+      },
+      "ratios": {
+        "speed_x": "A/C",
+        "vs_previous_x": "B/C"
+      }
     },
     "delta": {
       "command": "agent-delta",
@@ -462,6 +480,63 @@
         "kernel",
         "phases",
         "delta"
+      ]
+    },
+    "projection": {
+      "scope": "transfers",
+      "limit": 256,
+      "order": "lexicographic_universe_name_ids",
+      "prefix": {
+        "width": "donor_arity",
+        "pad": "zero",
+        "cut": "first_difference_lt_width",
+        "equal": "u64_max"
+      },
+      "representatives": {
+        "within": "same_ordered_universe_names",
+        "row": "type_expr",
+        "column": "value_expr",
+        "test": [
+          "expr_id",
+          "expr_alpha_eq_fast"
+        ]
+      },
+      "checks": "target_classes*donor_classes",
+      "encoding": {
+        "groups": "verified_partition",
+        "rank": [
+          "frequency_desc",
+          "first_index_asc"
+        ],
+        "fallback": [
+          "flip",
+          "hex"
+        ]
+      },
+      "proof": "Projection.lean",
+      "lemmas": [
+        "split_spec",
+        "criterion",
+        "instantiate",
+        "sameArgs",
+        "transfer",
+        "shorterFirst"
+      ],
+      "proof_scope": "projection_and_equal_keys_model",
+      "inspiration": {
+        "venue": "VMCAI 2027",
+        "url": "https://arxiv.org/abs/2611.29603"
+      },
+      "excludes": [
+        "hash_only",
+        "binder_permutation",
+        "rewrites",
+        "symmetry_assumption",
+        "kernel_speed"
+      ],
+      "next": [
+        "transfers",
+        "batch"
       ]
     }
   }

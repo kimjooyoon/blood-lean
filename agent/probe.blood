@@ -13,11 +13,17 @@ struct TransferRun {
     rejected: u64,
     asymmetric: u64 = 0,
     inferences: u64 = 0,
+    comparisons: u64 = 0,
+    target_classes: u64 = 0,
+    donor_classes: u64 = 0,
+    previous_inferences: u64 = 0,
+    previous_ns: Vec<u64> = [],
     individual_ns: Vec<u64> = [],
     grouped_ns: Vec<u64> = [],
     median_x: f64 = 0.0,
     plain_bytes: u64 = 0,
     packed_bytes: u64 = 0,
+    previous_packed_bytes: u64 = 0,
     mcp: Wire = Wire {},
     named: Wire = Wire {},
     format: str = "",
@@ -69,6 +75,33 @@ priv fn unpack_grid(w: GridWire) -> Vec<u8> fails { Failure } {
     move bits
 }
 
+priv fn original_grid(env: leaner.Env, ids: Vec<u64>) -> TransferGrid fails { leaner.KernelError } {
+    let n = ids.len()
+    let grid = TransferGrid { size:n,bits:Vec.filled<u8>(n*n,0) }
+    let done = Vec.filled<bool>(n,false)
+    let tc = leaner.TypeChecker.new(env)
+    for first in 0..n {
+        if done[first] { continue }
+        let target = env.decls[ids[first]]
+        let rows: Vec<u64> = []
+        for i in first..n {
+            if !done[i] && same_levels(env,target,env.decls[ids[i]]) {
+                done[i] = true
+                rows.push(i)
+            }
+        }
+        for j in 0..n {
+            let actual = donor_type(mut tc,env,target,env.decls[ids[j]])?
+            grid.inferences += 1
+            for i in rows {
+                let yes = tc.is_def_eq(env,actual,env.decls[ids[i]].type_expr)?
+                grid.bits[i*n+j] = if yes { 1 } else { 0 }
+            }
+        }
+    }
+    move grid
+}
+
 priv fn grid_individual(env: leaner.Env, ids: Vec<u64>) -> TransferGrid fails { leaner.KernelError } {
     let n = ids.len()
     let tc = leaner.TypeChecker.new(env)
@@ -82,14 +115,64 @@ priv fn grid_individual(env: leaner.Env, ids: Vec<u64>) -> TransferGrid fails { 
     move g
 }
 
-priv fn agree_grid(bits: Vec<u8>, oracle: PairOracle, reverse: bool) fails { Failure } {
+priv fn projected(env: leaner.Env, x: leaner.DeclEntry, y: leaner.DeclEntry, width: u64) -> bool {
+    for k in 0..width {
+        let left = k < x.lparams_len.to_u64()
+        let right = k < y.lparams_len.to_u64()
+        if left != right { return false }
+        if !left { return true }
+        if env.decl_lparams_pool[x.lparams_off.to_u64()+k] !=
+           env.decl_lparams_pool[y.lparams_off.to_u64()+k] { return false }
+    }
+    true
+}
+
+priv fn audit_grid(env: leaner.Env, ids: Vec<u64>, mut stat: TransferRun) fails { Failure } {
+    let (order,common) = universe_order(env,ids)
+    let checker = leaner.TypeChecker.new(env)
+    let targets = alpha_classes(false,mut checker,env,ids,order,common)
+    let donors = alpha_classes(true,mut checker,env,ids,order,common)
+    let n = ids.len()
+    let seen = Vec.filled<bool>(n,false)
+    for k in 0..n {
+        let i = order[k]
+        ensure(!seen[i],"grid_permutation")?
+        seen[i] = true
+        if targets[k] == i { stat.target_classes += 1 }
+        if donors[k] == i { stat.donor_classes += 1 }
+        for j in [targets[k],donors[k]] {
+            ensure(seen[j] && same_levels(env,env.decls[ids[j]],env.decls[ids[i]]),"grid_witness")?
+        }
+        if k == 0 || common[k] != std.u64.MAX { stat.previous_inferences += n }
+    }
+    for j in 0..n {
+        if donors[j] != order[j] { continue }
+        let width = env.decls[ids[order[j]]].lparams_len.to_u64()
+        let unique: Vec<u64> = []
+        for i in 0..n {
+            let novel = true
+            for rep in unique {
+                if projected(env,env.decls[ids[i]],env.decls[ids[rep]],width) { novel = false; break }
+            }
+            if novel { unique.push(i) }
+            if i > 0 {
+                let match_args = projected(env,env.decls[ids[order[i-1]]],env.decls[ids[order[i]]],width)
+                ensure(match_args == (common[i] >= width),"grid_prefix")?
+            }
+        }
+        stat.inferences += unique.len()
+    }
+}
+
+priv fn agree_grid(bits: Vec<u8>, oracle: PairOracle, order: Vec<u64>) fails { Failure } {
     let n = oracle.roots.len()
     ensure(bits.len() == n*n && oracle.rows.len() == n, "grid_dimensions")?
+    ensure(order.is_empty() || order.len() == n,"grid_order")?
     for i in 0..n {
-        let row = oracle.rows[if reverse { n-1-i } else { i }]
+        let row = oracle.rows[if order.is_empty() { i } else { order[i] }]
         ensure(row.len() == n,"grid_width")?
         for j in 0..n {
-            let byte = row.byte(if reverse { n-1-j } else { j })
+            let byte = row.byte(if order.is_empty() { j } else { order[j] })
             ensure(bits[i*n+j] + '0' == byte, "grid_cell")?
         }
     }
@@ -132,26 +215,38 @@ priv fn grid_run(tmp: str, pin: TransferPin) -> TransferRun
     ensure(n == pin.roots && pin.accept + pin.reject == n*n,"grid_roots")?
     let stat = TransferRun { module:name.clone(), export_sha256:pin.export_sha256.clone(), rows_sha256:pin.rows_sha256.clone(),
         oracle_sha256:pin.oracle_sha256.clone(),n,decls:snap.count, cells:n*n,accepted:pin.accept,rejected:pin.reject }
-    for k in 0u64..6 {
-        let individual = k == 0 || k == 3 || k == 4
+    audit_grid(snap.env,ids,mut stat)?
+    for k in 0u64..27 {
+        let which = (k + k/3) % 3
         let start = std.perf.now_ns()
-        let g = if individual { grid_individual(snap.env,ids)? } else { proof_grid(snap.env,ids)? }
+        let g = if which == 0 { grid_individual(snap.env,ids)? }
+                else if which == 1 { original_grid(snap.env,ids)? }
+                else { proof_grid(snap.env,ids)? }
         let elapsed = std.perf.now_ns() - start
         ensure(elapsed > 0,"grid_timer")?
-        agree_grid(g.bits,oracle,false)?
-        if individual { stat.individual_ns.push(elapsed) }
+        agree_grid(g.bits,oracle,[])?
+        if which == 0 { stat.individual_ns.push(elapsed) }
+        else if which == 1 {
+            ensure(stat.previous_inferences == g.inferences,"grid_control")?
+            if stat.previous_packed_bytes == 0 {
+                let prior = grid_encode(g,snap.count,oracle.roots,false,false)
+                agree_grid(unpack_grid(std.json.decode<GridWire>(prior)?)?,oracle,[])?
+                stat.previous_packed_bytes = prior.len()+1
+            }
+            stat.previous_ns.push(elapsed)
+        }
         else {
-            ensure(stat.inferences == 0 || stat.inferences == g.inferences,"grid_inferences")?
-            stat.inferences = g.inferences
+            ensure(stat.inferences == g.inferences,"grid_inferences")?
+            ensure(g.comparisons == stat.target_classes*stat.donor_classes && g.inferences >= stat.donor_classes &&
+                   g.inferences <= g.comparisons,"grid_classes")?
+            stat.comparisons = g.comparisons
             stat.grouped_ns.push(elapsed)
         }
     }
     stat.median_x = median(stat.individual_ns).to_f64()/median(stat.grouped_ns).to_f64()
-    let backwards: Vec<u64> = []
     let accepted = 0u64
     let digest = std.crypto.Sha256.new()
     for i in 0..n {
-        backwards.push(ids[n-i-1])
         let line = oracle.rows[i]
         digest.update("$line\n")
         for j in 0..n {
@@ -160,15 +255,29 @@ priv fn grid_run(tmp: str, pin: TransferPin) -> TransferRun
         }
     }
     ensure(hex32(digest.finish()) == pin.rows_sha256 && accepted == pin.accept,"grid_digest")?
-    let reverse = proof_grid(snap.env,backwards)?
-    agree_grid(reverse.bits,oracle,true)?
+    for mode in 0u64..2 {
+        let permutation: Vec<u64> = []
+        let permuted: Vec<u64> = []
+        for i in 0..n {
+            let j = if mode == 0 { n-1-i } else if i%2 == 0 { i/2 } else { n-1-i/2 }
+            permutation.push(j)
+            permuted.push(ids[j])
+        }
+        let other = proof_grid(snap.env,permuted)?
+        agree_grid(other.bits,oracle,permutation)?
+        ensure(other.comparisons == stat.comparisons && other.inferences == stat.inferences &&
+               stat.inferences <= stat.previous_inferences, "grid_reorder")?
+        let recoded = grid_encode(other,snap.count,[],false,true)
+        agree_grid(unpack_grid(std.json.decode<GridWire>(recoded)?)?,oracle,permutation)?
+    }
     let loaded: Option<Snapshot> = .Some(move snap)
     let encoded = grid_call(loaded,oracle.roots,"",mut stat.mcp)?
     let w = std.json.decode<GridWire>(encoded)?
     ensure(w.n == n && w.decls == stat.decls && w.inferences == stat.inferences && w.roots.is_empty(),"grid_reply")?
-    agree_grid(unpack_grid(w)?,oracle,false)?
+    agree_grid(unpack_grid(w)?,oracle,[])?
     stat.format = if !w.hex.is_empty() { "hex" } else if w.flip.is_some() { "flip" } else { "groups" }
     stat.packed_bytes = encoded.len()+1
+    ensure(stat.packed_bytes <= stat.previous_packed_bytes,"grid_cost")?
     stat.plain_bytes = std.json.encode(oracle.rows).len()+1
     if wtn {
         let named = grid_call(loaded,[],name,mut stat.named)?
@@ -181,10 +290,7 @@ priv fn grid_run(tmp: str, pin: TransferPin) -> TransferRun
         for key in scoped.roots {
             for i in 0..n { if oracle.roots[i] == key { permutation.push(i) } }
         }
-        ensure(permutation.len() == n, "grid_order")?
-        for i in 0..n { for j in 0..n {
-            ensure(recovered[i*n+j] + '0' == oracle.rows[permutation[i]].byte(permutation[j]),"grid_named_cell")?
-        } }
+        agree_grid(recovered,oracle,permutation)?
     }
     ensure(file_key(file)? == pin.export_sha256,"grid_changed")?
     stat

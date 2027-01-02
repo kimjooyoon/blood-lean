@@ -29,6 +29,6 @@ if ($raw.revisions != [$merged.baseline,$merged.candidate]) or ($merged.candidat
     wtn_kernel:$kernel,
     wtn_pooled:$pool,
     batch:$wire,
-    transfers:($transfers | {cells,speed_x,payload_x,calls,wire_bytes})}
+    transfers:($transfers | {cells,comparisons,previous_inferences,inferences,vs_previous_x,speed_x,payload_x,calls,wire_bytes})}
 }
 end

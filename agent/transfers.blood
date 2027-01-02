@@ -3,6 +3,7 @@ namespace blood_lean
 struct TransferGrid {
     size: u64,
     inferences: u64 = 0,
+    comparisons: u64 = 0,
     bits: Vec<u8>,
 }
 
@@ -46,34 +47,100 @@ priv fn theorem_ids(snap: Snapshot, roots: Vec<str>) -> Vec<u64> fails { Failure
     move ids
 }
 
+priv fn universe_split(env: leaner.Env, a: leaner.DeclEntry, b: leaner.DeclEntry) -> (u64,bool) {
+    let n = a.lparams_len.to_u64()
+    let m = b.lparams_len.to_u64()
+    for k in 0..std.num.min(n,m) {
+        let x = env.decl_lparams_pool[a.lparams_off.to_u64()+k]
+        let y = env.decl_lparams_pool[b.lparams_off.to_u64()+k]
+        if x != y { return (k,x < y) }
+    }
+    if n == m { return (std.u64.MAX,false) }
+    (std.num.min(n,m),n < m)
+}
+
+priv fn universe_order(env: leaner.Env, ids: Vec<u64>) -> (Vec<u64>,Vec<u64>) {
+    let n = ids.len()
+    let rows = Vec.with_capacity<u64>(n)
+    let common = Vec.with_capacity<u64>(n)
+    for i in 0..n {
+        let lo = 0u64
+        let hi = i
+        while lo < hi {
+            let mid = (lo+hi)/2
+            let (_,less) = universe_split(env,env.decls[ids[i]],env.decls[ids[rows[mid]]])
+            if less { hi = mid } else { lo = mid+1 }
+        }
+        rows.push(i)
+        let j = i
+        while j > lo { rows[j] = rows[j-1]; j -= 1 }
+        rows[lo] = i
+    }
+    common.push(0)
+    for i in 1..n {
+        let (k,_) = universe_split(env,env.decls[ids[rows[i-1]]],env.decls[ids[rows[i]]])
+        common.push(k)
+    }
+    (move rows,move common)
+}
+
+priv fn alpha_classes(bodies: bool, mut tc: leaner.TypeChecker, env: leaner.Env, ids: Vec<u64>, rows: Vec<u64>, common: Vec<u64>) -> Vec<u64> {
+    let groups = Vec.with_capacity<u64>(ids.len())
+    let base = 0u64
+    for k in 0..rows.len() {
+        if common[k] != std.u64.MAX { base = k }
+        let i = rows[k]
+        let now = env.decls[ids[i]]
+        let ty = if bodies { now.value_expr } else { now.type_expr }
+        let rep = i
+        for pos in base..k {
+            let j = rows[pos]
+            let old = env.decls[ids[j]]
+            let prev = if bodies { old.value_expr } else { old.type_expr }
+            if prev == ty || tc.es.expr_alpha_eq_fast(tc.ls,env,prev,ty) {
+                rep = j
+                break
+            }
+        }
+        groups.push(rep)
+    }
+    move groups
+}
+
 priv fn proof_grid(env: leaner.Env, ids: Vec<u64>) -> TransferGrid fails { leaner.KernelError } {
     let n = ids.len()
     let grid = TransferGrid { size:n,bits:Vec.filled<u8>(n*n,0) }
-    let done = Vec.filled<bool>(n,false)
+    let (rows,common) = universe_order(env,ids)
     let tc = leaner.TypeChecker.new(env)
-    for first in 0..n {
-        if done[first] { continue }
-        let target = env.decls[ids[first]]
-        let rows: Vec<u64> = []
-        for i in first..n {
-            if !done[i] && same_levels(env,target,env.decls[ids[i]]) {
-                done[i] = true
-                rows.push(i)
-            }
+    let groups = alpha_classes(false,mut tc,env,ids,rows,common)
+    let columns = alpha_classes(true,mut tc,env,ids,rows,common)
+    for index in 0..n {
+        let j = rows[index]
+        if columns[index] != j {
+            for i in 0..n { grid.bits[i*n+j] = grid.bits[i*n+columns[index]] }
+            continue
         }
-        for j in 0..n {
-            let actual = donor_type(mut tc,env,target,env.decls[ids[j]])?
-            grid.inferences += 1
-            for i in rows {
-                let yes = tc.is_def_eq(env,actual,env.decls[ids[i]].type_expr)?
-                grid.bits[i*n+j] = if yes { 1 } else { 0 }
+        let donor = env.decls[ids[j]]
+        let actual = 0u32
+        for k in 0..n {
+            let i = rows[k]
+            let target = env.decls[ids[i]]
+            if k == 0 || common[k] < donor.lparams_len.to_u64() {
+                actual = donor_type(mut tc,env,target,donor)?
+                grid.inferences += 1
             }
+            if groups[k] != i {
+                grid.bits[i*n+j] = grid.bits[groups[k]*n+j]
+                continue
+            }
+            grid.comparisons += 1
+            if tc.is_def_eq(env,actual,target.type_expr)? { grid.bits[i*n+j] = 1 }
         }
     }
     move grid
 }
 
-priv fn grid_encode(g: TransferGrid, count: u64, roots: Vec<str>, scoped: bool) -> str {
+priv fn grid_encode(g: TransferGrid, count: u64, roots: Vec<str>, scoped: bool, ranked: bool) -> str {
     let n = g.size
     let prefix = "{\"n\":$n,\"decls\":$count,\"inferences\":${g.inferences}"
     if scoped { prefix.push(",\"roots\":${std.json.encode(roots)}") }
@@ -104,6 +171,18 @@ priv fn grid_encode(g: TransferGrid, count: u64, roots: Vec<str>, scoped: bool) 
         if !partition { break }
     }
     if partition {
+        if ranked {
+            let freq = Vec.filled<u64>(n,0)
+            for index in groups { freq[index] += 1 }
+            let rank = Vec.filled<u64>(n,0)
+            for i in 0..n {
+                if freq[i] == 0 { continue }
+                for j in 0..n {
+                    if freq[j] > freq[i] || freq[j] == freq[i] && j < i { rank[i] += 1 }
+                }
+            }
+            for i in 0..n { groups[i] = rank[groups[i]] }
+        }
         let encoded = "$prefix,\"groups\":${std.json.encode(groups)}}"
         if compressed.is_empty() || encoded.len() < compressed.len() { compressed = encoded }
     }
@@ -136,7 +215,7 @@ priv fn grid_query(snap: Snapshot, roots: Vec<str>, module: str) -> (str,bool) {
         }
         let ids = theorem_ids(snap,names)?
         let g = proof_grid(snap.env,ids)?
-        (grid_encode(g,snap.count,names,scope),false)
+        (grid_encode(g,snap.count,names,scope,true),false)
     } catch {
         Failure { label } => ("{\"error\":${std.json.encode(label)}}",true),
         leaner.KernelError { kind, .. } => ("{\"error\":${std.json.encode(kind)}}",true),
