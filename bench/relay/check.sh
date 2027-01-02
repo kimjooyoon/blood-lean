@@ -1,14 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-profile=relay
+profile=${1:-relay}
+case "$profile" in relay|pivot) ;; *) exit 2 ;; esac
 . bench/redex/pins.sh
 src=$d
 old=$("$tool" pr-run "$first")
 before=.build/round/pr-$old.json
 after=.build/round/pr-$run.json
-if test -s "$before" && test -s "$out/results-$run.zip"; then bash "$src/job.sh" >/dev/null;fi
-if test -s "$before" && test -s "$after"; then bash "$src/collect.sh" >/dev/null;fi
+if test -s "$before" && test -s "$out/results-$run.zip"; then bash bench/relay/job.sh "" "$profile" >/dev/null;fi
+if test -s "$before" && test -s "$after"; then bash bench/relay/collect.sh "" "$profile" >/dev/null;fi
 jq -es '
     def stats:
         {count:length,wall_ns:[(map(.old_ns)|add//0),(map(.new_ns)|add//0)],

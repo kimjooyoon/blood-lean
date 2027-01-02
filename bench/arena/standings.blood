@@ -19,6 +19,9 @@ const FOLD_HEAD: str = "1698fc70fa2419f5c6fbf58d00a19e562aa6cada"
 const BURST_REV: str = "c4548072e92066a0d116df77b9744141d1fbda24"
 const BURST_BLOOD: str = "0.0.29"
 const BURST_HEAD: str = "c90789540d09c2895977a75a6fdad19219f79b1b"
+const PIVOT_REV: str = "5d9011a077d26182f2187ecea3b89cfc207e6334"
+const PIVOT_BLOOD: str = "0.0.29"
+const PIVOT_HEAD: str = "b09ebaa0a0f2f2353ed7239db5cc9bbd510a0f53"
 const RELAY_REV: str = "d75211d6fd8190dc564f9fbdab38683fdfedcab6"
 const RELAY_BLOOD: str = "0.0.29"
 const RELAY_HEAD: str = "677239e93e1332b7ccfff99cdc75e6fba01fe262"
@@ -230,6 +233,7 @@ priv fn score_with_times(data: [u8], archive: str, local: Set<str>, mut playable
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:APART_REV, blood:APART_BLOOD })
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:ROUTE_REV, blood:ROUTE_BLOOD })
     pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:RELAY_REV, blood:RELAY_BLOOD })
+    pins.push(ArenaPeer { checker:"blood-lean", url:CHECKER_URL, rev:PIVOT_REV, blood:PIVOT_BLOOD })
     let ids = Map.new<str,u64>()
     let scores = Vec.new<ArenaStanding>()
     loop {

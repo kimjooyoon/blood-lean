@@ -63,7 +63,7 @@ pivot-check: pivot pivot-proof pivot-audit $(PV_BIN)/smoke $(PV_BIN)/shadow $(PV
 pivot-pages: $(PV_BIN)/blood-lean $(PV_BIN)/measure $(RB)/compare
 	@bash $(PIPE)/verify-pages.sh pivot | cmp - $(PV)/wire.json
 
-verify-pivot: pivot-proof pivot-smoke pivot-pages
+verify-pivot: pivot-proof pivot-smoke pivot-pages verify-pivot-linux
 	@bash $(RT)/verify.sh verify pivot
 	@sh $(FD)/verify-mathlib.sh pivot
 	@bash $(RL)/library.sh pivot | cmp - $(PV)/library.json
@@ -99,3 +99,21 @@ pivot-weights: $(PV_BIN)/weights
 
 pivot-trace: $(PV_BIN)/lab-trial
 	@bash $(RL)/trace.sh pivot
+
+.PHONY: pivot-linux pivot-fetch pivot-peers verify-pivot-linux
+pivot-linux: $(RB)/compare
+	@sh $(RX)/node.sh pivot table
+
+pivot-fetch: $(RB)/compare
+	@bash $(RL)/collect.sh --fetch pivot
+	@bash $(RL)/job.sh --fetch pivot
+
+pivot-peers: $(RB)/compare
+	@cat $(PV)/peers.tsv
+
+verify-pivot-linux: $(RB)/compare
+	@sh $(RX)/linux.sh pivot
+	@bash $(RL)/check.sh pivot
+	@set -eu; profile=pivot; . $(RX)/pins.sh; \
+	"$$tool" pr-omit "$$first" "$$second" "$$d/linux.json" | cmp - "$$d/omission.json"; \
+	jq -es -f "$$d/omission.jq" "$$d/linux.json" "$$d/omission.json" >/dev/null

@@ -56,6 +56,16 @@ jq -sce --rawfile a "$src/ci.tsv" --rawfile b "$src/second.tsv" '
     "$src"/{summary,library,test,stream,audit,golden,controls}.json agent/memo.json "$src/equality.json" > "$tmp/index"
 jq -sce -f bench/relay/work.jq "$tmp/index" "$src"/{weights,trace,kernel}.json > "$tmp/work"
 mv "$tmp/work" "$tmp/index"
+jq -sce --rawfile table "$src/peers.tsv" --rawfile history "$src/history.tsv" --rawfile cpu "$src/linux-cpu.tsv" \
+    -f bench/nested/arena.jq "$src"/{linux,labels,target,peak,rates}.json > "$tmp/linux"
+reference=$(jq -er '.candidate[:12]' bench/round/ci.json)
+jq -sce --rawfile history "$src/history.tsv" --arg reference "$reference" -f bench/route/score.jq \
+    "$tmp/index" "$tmp/linux" "$src/linux.json" > "$tmp/scored"
+jq -ec --slurpfile omission "$src/omission.json" --slurpfile groups "$src/bands.json" 'def rename: sub("^route-";"pivot-");
+    map(if (.id|startswith("route-")) then .id|=rename |
+        if (.body.next|type)=="array" then .body.next|=map(rename)
+        elif (.body.next|type)=="string" then .body.next|=rename else . end
+        else . end) + [{id:"pivot-bands",body:$groups[0]},{id:"pivot-omit",body:$omission[0]}] | .[0].body.next=map(.id)[1:]' "$tmp/scored" > "$tmp/index"
 if [[ ${1:-} == json ]]; then cat "$tmp/index"; exit 0; fi
 printf 'namespace blood_lean\n\nfn pivot_node(key: str) -> str {\n    match key {\n'
 jq -r '.[]|"        "+(.id|tojson)+" => r#\""+(.body|tojson)+"\"#,"' "$tmp/index"

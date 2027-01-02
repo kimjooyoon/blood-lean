@@ -107,7 +107,7 @@ priv fn listed(mut s: Submission, record: ArenaStanding) {
 priv fn current_head(number: u64, expected: str, head: str) -> bool {
     if !arena_sha(head) { return false }
     if !expected.is_empty() { return head == expected }
-    number != 696 || head == RELAY_HEAD
+    number != 696 || head == PIVOT_HEAD
 }
 
 pub fn arena_submission(id: str, dir: str, expected: str = "") -> str
@@ -133,7 +133,8 @@ pub fn arena_submission(id: str, dir: str, expected: str = "") -> str
         (head != NESTED_HEAD || s.rev == NESTED_REV) &&
         (head != APART_HEAD || s.rev == APART_REV) &&
         (head != ROUTE_HEAD || s.rev == ROUTE_REV) &&
-        (head != RELAY_HEAD || s.rev == RELAY_REV),"pr_revision")?
+        (head != RELAY_HEAD || s.rev == RELAY_REV) &&
+        (head != PIVOT_HEAD || s.rev == PIVOT_REV),"pr_revision")?
     let runs = invoke("curl", ["-q","-fsSL","--max-time","20","--max-filesize","4194304",
         "-H","Cache-Control: no-cache","$api/actions/runs?event=pull_request&head_sha=$head"], 0)?
     read_runs(mut s, runs)?
@@ -158,7 +159,8 @@ pub fn arena_submission(id: str, dir: str, expected: str = "") -> str
 
 priv fn submission_controls() fails { std.json.Bad, Failure } {
     let rev = entry_rev("url: $CHECKER_URL\nrev: 0123456789abcdef0123456789abcdef01234567")?
-    ensure(current_head(696,"",RELAY_HEAD) && !current_head(696,"",ROUTE_HEAD) &&
+    ensure(current_head(696,"",PIVOT_HEAD) && !current_head(696,"",RELAY_HEAD) &&
+        current_head(696,RELAY_HEAD,RELAY_HEAD) && !current_head(696,"",ROUTE_HEAD) &&
         current_head(696,ROUTE_HEAD,ROUTE_HEAD) && !current_head(696,"",APART_HEAD) &&
         current_head(696,APART_HEAD,APART_HEAD) && !current_head(696,"",NESTED_HEAD) &&
         current_head(696,NESTED_HEAD,NESTED_HEAD) && !current_head(696,"",BURST_HEAD) &&
